@@ -1,8 +1,10 @@
 #include <ship/Context.h>
 #include <ship/resource/ResourceManager.h>
+#include <libultraship/bridge/consolevariablebridge.h>
 
 #include "Skeleton.h"
 #include "soh/OTRGlobals.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 
 extern "C" {
 #include <soh_assets.h>
@@ -150,14 +152,18 @@ void SkeletonPatcher::UpdateTunicSkeletons(SkeletonPatchInfo& skel) {
         return;
     }
 
+    const bool isSamus = (ageID == 2) && CVAR_PLAYABLE_SAMUS_VALUE;
+
     // Check if we even need updating
-    s32 skelID = ageID << 4 | tunicID;
+    s32 skelID = static_cast<s32>(isSamus) << 6 | ageID << 4 | tunicID;
     if (skelID == skel.lastSkeletonId) {
         return;
     }
 
     // Check if this is one of Link's skeletons
-    if (ageID == 2) {
+    if (isSamus) {
+        skeletonPath = PLAYABLE_SAMUS_ADULT_SKEL_PATH;
+    } else if (ageID == 2) {
         // Check what Link's current tunic is
         switch (tunicID) {
             case PLAYER_TUNIC_KOKIRI:
