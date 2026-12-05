@@ -7,3 +7,7 @@
 #define CVAR_PLAYABLE_SAMUS_VALUE CVarGetInteger(CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_DEFAULT)
 
 #define PLAYABLE_SAMUS_ADULT_SKEL_PATH "objects/object_samus/gSamusAdultSkel"
+
+struct SkelAnime;
+
+[[nodiscard]] bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime);

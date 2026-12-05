@@ -1868,7 +1868,11 @@ void SohMenu::AddMenuEnhancements() {
             "Player 1!"));
     AddWidget(path, "Playable Samus", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_PLAYABLE_SAMUS_NAME)
-        .Options(CheckboxOptions().Tooltip("Play as Samus instead of Link."));
+        .Options(CheckboxOptions().Tooltip(
+            "Play as Samus instead of Link. B fires her arm cannon instead of swinging the sword.\n\n"
+            "Hold B to charge a stronger shot and release to fire it. C-Left toggles missiles, so it can't hold "
+            "an item while playing as Samus, and its button color is locked to red.\n\n"
+            "Lock on to aim at a target, or look around with C-Up and fire to aim freely."));
     AddWidget(path, "Dogs Follow You Everywhere", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DogFollowsEverywhere"))
         .Options(CheckboxOptions().Tooltip("Allows dogs to follow you anywhere you go, even if you leave the Market."));

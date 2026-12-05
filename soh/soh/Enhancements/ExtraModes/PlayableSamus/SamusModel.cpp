@@ -1,22 +1,13 @@
 #include <libultraship/bridge/consolevariablebridge.h>
-#include <ship/Context.h>
-#include <ship/resource/ResourceManager.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
-#include "soh/resource/type/Skeleton.h"
 #include "soh/ShipInit.hpp"
 
 extern "C" {
 #include "z64.h"
 #include "macros.h"
-}
-
-[[nodiscard]] static bool IsSamusSkeleton(const SkelAnime& skelAnime) {
-    const auto samusSkel = std::static_pointer_cast<SOH::Skeleton>(
-        Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(PLAYABLE_SAMUS_ADULT_SKEL_PATH));
-    return (samusSkel != nullptr) && (skelAnime.skeleton == samusSkel->skeletonData.skeletonHeader.segment);
 }
 
 [[nodiscard]] static Gfx* GetSamusLimbDL(const SkelAnime& skelAnime, s32 limbIndex) {
@@ -25,6 +16,14 @@ extern "C" {
         return nullptr;
     }
     return ResourceMgr_LoadGfxByName(reinterpret_cast<const char*>(limb->dLists[0]));
+}
+
+// Vanilla only tracks body part positions for limbs with a DL at the current LOD, and the importer leaves LOD 1 empty.
+static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
+    for (s32 i = 0; i < skelAnime.limbCount - 1; i++) {
+        LodLimb* limb = static_cast<LodLimb*>(skelAnime.skeleton[i]);
+        limb->dLists[1] = limb->dLists[0];
+    }
 }
 
 [[nodiscard]] static bool IsFirstPersonView(const Player& player) {
@@ -65,8 +64,12 @@ static void OverrideGameplayLimb(va_list args) {
     Gfx** dList = va_arg(args, Gfx**);
     const Player* player = static_cast<Player*>(va_arg(args, void*));
 
-    if (!IsSamusSkeleton(player->skelAnime)) {
+    if (!PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
         return;
+    }
+
+    if (limbIndex == PLAYER_LIMB_ROOT) {
+        MirrorNearLodToFar(player->skelAnime);
     }
 
     if (IsFirstPersonView(*player)) {
@@ -85,7 +88,7 @@ static void OverridePauseLimb(va_list args) {
     PlayState* play = va_arg(args, PlayState*);
     const SkelAnime& pauseSkelAnime = play->pauseCtx.playerSkelAnime;
 
-    if (IsSamusSkeleton(pauseSkelAnime)) {
+    if (PlayableSamus_UsesSamusSkeleton(pauseSkelAnime)) {
         *dList = GetSamusLimbDL(pauseSkelAnime, limbIndex);
     }
 }

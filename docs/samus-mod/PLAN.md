@@ -42,10 +42,10 @@ Gaps that will probably need new VB call sites (one per vanilla behavior, added 
 
 ```
 soh/soh/Enhancements/ExtraModes/PlayableSamus/
-  PlayableSamus.h/.cpp   CVar, master toggle, shared state (morph ball active, charge level), ShipInit at the bottom
-  SamusModel.cpp         skeleton swap + limb overrides (arm cannon, pause screen, first-person hand)
-  ArmCannon.cpp          input → charge/fire, projectile actor registration
-  SamusBeamActor.cpp     custom projectile actor (ActorDB entry, collider, damage type, draw)
+  PlayableSamus.h/.cpp   CVars, PlayableSamus_UsesSamusSkeleton(), skeleton refresh on toggle
+  SamusModel.cpp         limb overrides (hands, sheath, LOD, pause screen, first-person arms)
+  ArmCannon.cpp          beam button → aim → spawn projectile
+  SamusBeam.h/.cpp       custom projectile actor (ActorDB entry, collider, damage type, draw)
   MorphBall.cpp          enter/exit, rolling movement, ball draw, bomb laying, forced exit on cutscenes
   SamusAudio.cpp         (later) voice suppression / SFX remap
 ```
@@ -94,13 +94,45 @@ soh/soh/Enhancements/ExtraModes/PlayableSamus/
 **Status: done (2026-12-04).** The user tested it in-game and confirmed it looks right.
 
 ### Milestone 3: arm cannon (power beam)
-- Activation: a dedicated button binding, or a C-item, through `VB_CHANGE_HELD_ITEM_AND_USE_ITEM` (the Roc's Feather pattern). It reuses bow/slingshot aiming so the camera and reticle come for free.
-- Projectile: a `SamusBeam` actor registered via ActorDB, with its own collider. Its damage flags match something vanilla already reacts to (seed or arrow), so eye switches, crystal switches and enemies respond.
-- New VB at the arrow-spawn site, if needed, to replace `EN_ARROW` with our actor.
-- Charge beam: hold to charge, release for a bigger shot with a different damage type.
-- Missiles (optional): spend arrows or a new counter.
+User decisions (2026-12-04): always available rather than tied to the bow, with infinite ammo. Then: **B fires the beam instead of swinging the sword** (this replaced an earlier rebindable-button design). Charge beam deferred to Milestone 3b. This means bow-gated targets (eye switches and the like) can be hit before getting the bow. It also means Samus loses every sword-only interaction: cutting grass and bushes, sword-only switches, and bosses that need the sword (notably Ganon). Both were accepted. Open question 3 (keep the sword?) is answered: no.
 
-**Done when:** Samus can shoot and charge, hit switches and kill enemies, and vanilla bow/slingshot still work when the mod is off.
+Implemented, with no `soh/src` changes:
+- **B button:** while the Samus skeleton is drawn and B holds a sword or nothing, a `VB_EXECUTE_PLAYER_ACTION_FUNC` handler clears `BTN_B` from the player's local input copy. That stops sword swings and spin attacks. Menus and text read the raw input and are unaffected. When B holds something else (the bow in shooting galleries, the fishing rod), vanilla B behavior is kept. Mashing out of grabs and swim strokes also accept A, so those still work.
+- **Firing (`ArmCannon.cpp`):** `OnPlayerUpdate` reads the raw B press, only while the Samus skeleton is drawn, B isn't disabled and a sword or nothing is on B, with an 8-frame cooldown.
+  - Firing is blocked while talking, dead, getting an item, carrying, hanging or climbing on a ledge, on a ladder, crawling, aiming an item, or in a blocking cutscene.
+  - Aim: in C-Up look mode (`unk_6AD == 1`), the beam fires from the eye along the look direction. When locked on, it aims at the target's focus. Otherwise it fires straight ahead from the right hand.
+- **Projectile (`SamusBeam.cpp`):** `En_Samus_Beam` is registered lazily in ActorDB (dynamic id) and uses `OBJECT_GAMEPLAY_KEEP`.
+  - It flies straight at 40 units/frame for 20 frames.
+  - Its swept quad AT collider uses `DMG_ARROW_NORMAL`, the same flags as a normal arrow, so eye switches, crystal switches and enemies react as they do to arrows.
+  - It dies with a hit mark and sound on any AT hit or on a projectile line test against walls.
+  - It's drawn as an orange `gEffSparklesDL` billboard (the seed-glow look) and fires with the arrow-shot sound.
+- **Firing pose:** for 12 frames after each shot, the upper-body control limb, the head and the right shoulder, forearm and hand take frame 0 of `gPlayerAnim_link_hook_wait`, the hookshot aiming pose. This uses `AnimationContext_SetLoadFrame` plus `AnimationContext_SetCopyTrue` with a partial copy map, queued from `OnPlayerUpdate` after the player's own animation copies. The legs, waist and left arm keep their current animation. The pose stops early if Samus enters a state where she can't fire. Copying the arm alone left it about 45° to the right, because the pose relies on the torso twisting sideways. The upper limb carries that twist and the head copy keeps her facing forward.
+- **Not done yet:** a beam-specific SFX, charge beam (3b) and missiles.
+
+**Done when:** Samus can shoot, hit switches and kill enemies, and vanilla bow/slingshot still work when the mod is off.
+
+**Status: done (2026-12-04).** The user tested the beam on B, the aiming and the hookshot-stance firing pose in-game and confirmed they work. Charge beam (3b), missiles and a beam SFX are still open.
+
+### Milestone 3b: charge beam and missiles
+User requests (2026-12-04): the charge beam uses the spin attack controls, with a spinning, pulsing particle at the front of the gun while charging. C-Left toggles missile mode for now. C-Left is dedicated to it (nothing else can be equipped there) and its button color is locked to red through the cosmetics editor. Missile ammo and power weren't settled with the user, so for now missiles are **infinite and explosive**. Revisit both.
+
+Implemented, with no `soh/src` changes:
+- **Charge (`ArmCannon.cpp`):** a B press still fires a normal shot right away. Holding B charges. After 8 frames the charge orb appears and the spin-attack charge sound plays (`func_800F4254`, level 1, then level 2 when full). At 40 frames it's full. Releasing B while fully charged fires a charged shot. Releasing early fires nothing extra. The firing pose holds while charging. The charge is dropped, without firing, as soon as Samus can't fire, and in missile mode. The quick spin (stick rotation plus B) isn't mapped.
+- **Charge orb (`SamusChargeOrb.cpp`):** `En_Samus_Charge` is a separate ActorDB entry with no collider. It positions itself in Draw at the cannon tip, 12 units past the right hand along the forearm→hand direction. `bodyPartsPos` is written while the player draws, and the player draws before item actors, so the orb doesn't lag behind the arm. It grows with the charge, pulses and spins faster when full, turns from orange to yellow, and kills itself once the charge ends.
+- **Shot types (`SamusBeam.cpp`):** `En_Samus_Beam` takes `SamusShotType` in `params`. Every shot now starts at the cannon tip (C-Up look mode still fires from the eye).
+  - Power beam: unchanged, `DMG_ARROW_NORMAL`.
+  - Charged beam: `DMG_SPIN_MASTER` (same damage class as a Master Sword spin), a bigger collider (25 vs 10 half-height), a bigger white-yellow sparkle and a bigger hit mark. Side effects of spin damage on specific enemies haven't been checked.
+  - Missile: `DMG_EXPLOSIVE` and a red sparkle, with a 20-frame cooldown. A direct actor hit deals explosive damage and shows a bomb explosion (`EffectSsBomb2_SpawnLayered` plus `NA_SE_IT_BOMB_EXPLOSION`). A wall or floor hit switches to a 2-frame blast: an invisible 60-radius cylinder with `AT_TYPE_PLAYER` and `DMG_EXPLOSIVE`. That opens bombable walls (`BgBreakwall` accepts `DMG_EXPLOSIVE` on its AC quad) without hurting Samus, because the player's AC is `AC_TYPE_ENEMY`. A direct hit skips the blast so the target isn't damaged twice.
+- **Missile toggle:** a raw C-Left press flips missile mode while the arm cannon is usable, C-Left isn't disabled and no message is open. It plays the camera zoom up/down sounds. Mode resets to the beam when the CVar is toggled.
+- **Dedicated C-Left (`MissileButton.cpp`):** while the Samus skeleton is drawn, `OnPlayerUpdate` clears `equips.buttonItems[1]` and `cButtonSlots[0]`. The item stays in the inventory, and child Link's C-Left (a separate equip set) is untouched. A `VB_EQUIP_ITEM_TO_C_BUTTON` handler blocks C-Left equips in the pause menu with the error sound. `BTN_CLEFT` is also cleared from the player's input copy. The handler doesn't overlap with Item Unequip on the same VB: C-Left is always empty, so Item Unequip never matches it.
+- **Red C-Left:** turning the mode on sets the cosmetics CVars `HUD.CLeftButton.Value` (255, 0, 0), `.Changed` and `.Locked`, and clears `.Rainbow`. The editor shows it as a locked custom color, so the group randomize/reset buttons skip it. A marker CVar records that the mod set it. Turning the mode off clears those cosmetics CVars, which **restores the default C-Left color, not a custom color the player had before**. The color isn't re-enforced every frame, so the per-row Reset or a manual edit in the editor still changes it until the mode is toggled again. The color applies whenever the CVar is on, child Link included, and also tints the ocarina C-Left note.
+- **Round 2 fixes (2026-12-04, from user testing):**
+  - *Shots from a stale spot (up to ~20 ft away) and the orb freezing when jumping off a ledge.* When the camera is over 160 units away, the player draws at LOD 1. Vanilla advances the body-part pointer only for limbs with a DL at the current LOD, and the XML importer leaves every `dLists[1]` null, so `bodyPartsPos` stopped updating. The far-LOD check also wrote every limb into `meleeWeaponInfo[2].base`. `SamusModel.cpp` now copies `dLists[0]` into `dLists[1]` for the Samus skeleton when the root limb is drawn. This probably affects every XML-imported custom player skeleton, so it may be worth fixing upstream in the importer.
+  - *A shot fired with the arm lowered left from the lowered hand.* The aiming pose is queued in `OnPlayerUpdate` and drawn that frame, but the shot spawned before the draw. If the pose wasn't already active, the shot now waits one frame (`RequestShot` plus `sPendingShot`). Rapid fire and charged releases still fire at once.
+  - *Muzzle flash:* every shot holds at the cannon tip for its first frame and is drawn 1.6× bigger there. It carries a glowing point light that starts big and settles to a steady glow that travels with the shot.
+  - *Charge light:* the orb carries a glowing point light whose radius (60 to 200) and brightness flicker randomly every frame. It goes from orange to yellow when full.
+  - *Impacts:* each shot type keeps its light for 10 frames after impact, fading out. A charged shot also adds a large hit mark, an `EffectSsBlast` ring, 12 sparkles and the light-arrow explosion sound. The missile blast collider now lives in the same impact window, still for 2 frames.
+- **Not done yet:** missile ammo, a missile model, a mode indicator beyond the button color and sounds, and Samus-specific SFX.
 
 ### Milestone 4: morph ball
 The hardest part. It needs its own design pass when the milestone starts.
