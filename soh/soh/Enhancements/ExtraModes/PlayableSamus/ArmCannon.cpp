@@ -171,7 +171,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
 static void ResetCharge(Player* player) {
     if (sChargeFrames != 0) {
         func_800F4254(&player->actor.projectedPos, 0);
-        SamusAudio_StopLoop();
+        SamusAudio_StopLoop(SamusLoop::Charge);
     }
     sChargeFrames = 0;
 }
@@ -196,7 +196,7 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
         Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusChargeOrb_GetActorId(), tip.x, tip.y, tip.z, 0, 0, 0, 0);
     }
 
-    if (!SamusAudio_SustainLoop(SamusSfx::ChargeStart, SamusSfx::ChargeLoop)) {
+    if (!SamusAudio_SustainLoop(SamusLoop::Charge, SamusSfx::ChargeStart, SamusSfx::ChargeLoop)) {
         func_800F4254(&player->actor.projectedPos, (sChargeFrames >= CHARGE_FULL_FRAMES) ? 2 : 1);
     }
     sBeamPoseTimer = BEAM_POSE_FRAMES;

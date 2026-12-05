@@ -2473,6 +2473,15 @@ typedef enum {
     // true
     // ```
     // #### `args`
+    // - `u16` sfxId (promoted to `int`)
+    // - `*Vec3f` pos
+    VB_PLAY_SFX,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
     // - None
     VB_PLAY_SHIEK_BLOCK_MASTER_SWORD_CS,
 

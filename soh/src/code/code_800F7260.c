@@ -3,6 +3,7 @@
 #include "vt.h"
 
 #include "soh/Enhancements/audio/AudioEditor.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 
 typedef struct {
     /* 0x00 */ u16 sfxId;
@@ -128,7 +129,7 @@ void Audio_PlaySfxGeneral(u16 sfxId, Vec3f* pos, u8 token, f32* freqScale, f32* 
     size_t i;
     SoundRequest* req;
 
-    if (!gSoundBankMuted[SFX_BANK_SHIFT(sfxId)]) {
+    if (!gSoundBankMuted[SFX_BANK_SHIFT(sfxId)] && GameInteractor_Should(VB_PLAY_SFX, true, sfxId, pos)) {
         req = &sSoundRequests[sSoundRequestWriteIndex];
         if (!gAudioSfxSwapOff) {
             for (i = 0; i < 10; i++) {

@@ -30,7 +30,7 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     return (player.unk_6AD == 1) || (player.unk_6AD == 2);
 }
 
-// Sword, shield and empty hands use Samus's own limbs; other held items keep their vanilla models.
+// Sword, shield, hookshot and empty hands use Samus's own limbs; other held items keep their vanilla models.
 [[nodiscard]] static bool UsesSamusHand(const Player& player, s32 limbIndex) {
     if (limbIndex == PLAYER_LIMB_L_HAND) {
         switch (player.leftHandType) {
@@ -50,6 +50,7 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
             case PLAYER_MODELTYPE_RH_OPEN:
             case PLAYER_MODELTYPE_RH_CLOSED:
             case PLAYER_MODELTYPE_RH_SHIELD:
+            case PLAYER_MODELTYPE_RH_HOOKSHOT:
                 return true;
             default:
                 return false;

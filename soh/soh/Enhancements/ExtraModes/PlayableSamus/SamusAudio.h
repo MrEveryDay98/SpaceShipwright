@@ -9,13 +9,28 @@ enum class SamusSfx : u8 {
     ChargedShot,
     MissileShot,
     MissileSelect,
+    Damage,
+    Jump,
+    Land,
+    LowHealth,
+    PickupHeal,
+    PickupAmmo,
+    GrappleLoop,
+    Count,
+};
+
+enum class SamusLoop : u8 {
+    Charge,
+    Grapple,
     Count,
 };
 
 // Each returns false when the sound isn't in the mod archive, so the caller can fall back to a vanilla sound.
 bool SamusAudio_Play(SamusSfx sfx);
-bool SamusAudio_SustainLoop(SamusSfx intro, SamusSfx loop);
-void SamusAudio_StopLoop();
+bool SamusAudio_PlayUnlessPlaying(SamusSfx sfx);
+bool SamusAudio_SustainLoop(SamusLoop channel, SamusSfx intro, SamusSfx loop);
+void SamusAudio_Stop(SamusSfx sfx);
+void SamusAudio_StopLoop(SamusLoop channel);
 void SamusAudio_StopAll();
 
 extern "C" void SamusAudio_Mix(s16* samples, u32 frameCount);

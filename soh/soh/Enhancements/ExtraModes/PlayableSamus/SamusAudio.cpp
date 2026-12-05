@@ -17,13 +17,16 @@
 static constexpr u32 OUTPUT_SAMPLE_RATE = 32000;
 static constexpr u32 OUTPUT_CHANNELS = 2;
 static constexpr f32 SAMUS_SFX_GAIN = 2.5f;
-static constexpr size_t MAX_VOICES = 8;
-static constexpr size_t LOOP_VOICE = 0;
+static constexpr size_t LOOP_VOICES = static_cast<size_t>(SamusLoop::Count);
+static constexpr size_t MAX_VOICES = LOOP_VOICES + 8;
 static constexpr u8 LOOP_TIMEOUT_MIXES = 6;
 
 static constexpr std::array<const char*, static_cast<size_t>(SamusSfx::Count)> sSfxPaths = {
-    "sounds/samus/beam_shot.wav",       "sounds/samus/beam_charge_start.wav", "sounds/samus/beam_charge_loop.wav",
-    "sounds/samus/beam_hyper_shot.wav", "sounds/samus/ammo_missile_shot.wav", "sounds/samus/ammo_select.wav",
+    "sounds/samus/beam_shot.wav",         "sounds/samus/beam_charge_start.wav", "sounds/samus/beam_charge_loop.wav",
+    "sounds/samus/beam_hyper_shot.wav",   "sounds/samus/ammo_missile_shot.wav", "sounds/samus/ammo_select.wav",
+    "sounds/samus/samus_damage.wav",      "sounds/samus/samus_flip_start.wav",  "sounds/samus/samus_land.wav",
+    "sounds/samus/samus_lowhealth.wav",   "sounds/samus/pickup_heal.wav",       "sounds/samus/pickup_ammo.wav",
+    "sounds/samus/beam_grapple_loop.wav",
 };
 
 using SamusSound = std::vector<s16>;
@@ -99,21 +102,45 @@ static std::mutex sVoiceMutex;
            SAMUS_SFX_GAIN;
 }
 
-bool SamusAudio_Play(SamusSfx sfx) {
+static bool StartOneShot(SamusSfx sfx, bool skipIfPlaying) {
     const SamusSound* sound = GetSound(sfx);
     if (sound == nullptr) {
         return false;
     }
 
     std::lock_guard lock(sVoiceMutex);
-    const auto free = std::find_if(sVoices.begin() + LOOP_VOICE + 1, sVoices.end(),
-                                   [](const SamusVoice& voice) { return voice.sound == nullptr; });
-    SamusVoice& voice = (free != sVoices.end()) ? *free : sVoices[LOOP_VOICE + 1];
+    const auto oneShots = sVoices.begin() + LOOP_VOICES;
+    if (skipIfPlaying &&
+        std::any_of(oneShots, sVoices.end(), [sound](const SamusVoice& voice) { return voice.sound == sound; })) {
+        return true;
+    }
+
+    const auto free =
+        std::find_if(oneShots, sVoices.end(), [](const SamusVoice& voice) { return voice.sound == nullptr; });
+    SamusVoice& voice = (free != sVoices.end()) ? *free : *oneShots;
     voice = { sound, nullptr, 0, GetSfxVolume(), 0 };
     return true;
 }
 
-bool SamusAudio_SustainLoop(SamusSfx intro, SamusSfx loop) {
+bool SamusAudio_Play(SamusSfx sfx) {
+    return StartOneShot(sfx, false);
+}
+
+bool SamusAudio_PlayUnlessPlaying(SamusSfx sfx) {
+    return StartOneShot(sfx, true);
+}
+
+void SamusAudio_Stop(SamusSfx sfx) {
+    const SamusSound* sound = GetSound(sfx);
+    std::lock_guard lock(sVoiceMutex);
+    for (auto voice = sVoices.begin() + LOOP_VOICES; voice != sVoices.end(); voice++) {
+        if ((sound != nullptr) && (voice->sound == sound)) {
+            *voice = {};
+        }
+    }
+}
+
+bool SamusAudio_SustainLoop(SamusLoop channel, SamusSfx intro, SamusSfx loop) {
     const SamusSound* introSound = GetSound(intro);
     const SamusSound* loopSound = GetSound(loop);
     if ((introSound == nullptr) || (loopSound == nullptr)) {
@@ -121,7 +148,7 @@ bool SamusAudio_SustainLoop(SamusSfx intro, SamusSfx loop) {
     }
 
     std::lock_guard lock(sVoiceMutex);
-    SamusVoice& voice = sVoices[LOOP_VOICE];
+    SamusVoice& voice = sVoices[static_cast<size_t>(channel)];
     if (voice.loop != loopSound) {
         voice = { introSound, loopSound, 0, GetSfxVolume(), 0 };
     }
@@ -129,9 +156,9 @@ bool SamusAudio_SustainLoop(SamusSfx intro, SamusSfx loop) {
     return true;
 }
 
-void SamusAudio_StopLoop() {
+void SamusAudio_StopLoop(SamusLoop channel) {
     std::lock_guard lock(sVoiceMutex);
-    sVoices[LOOP_VOICE] = {};
+    sVoices[static_cast<size_t>(channel)] = {};
 }
 
 void SamusAudio_StopAll() {
