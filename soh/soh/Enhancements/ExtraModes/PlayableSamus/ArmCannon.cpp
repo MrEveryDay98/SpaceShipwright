@@ -4,6 +4,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
@@ -109,7 +110,7 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
 
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
-           (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player);
+           (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive();
 }
 
 [[nodiscard]] static bool CanUseArmCannon(Player* player) {

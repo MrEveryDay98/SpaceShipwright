@@ -11178,7 +11178,7 @@ void Player_ProcessSceneCollision(PlayState* play, Player* this) {
 #define vWallCheckRadius float0
 #define vWallCheckHeight float1
 
-    if (this->stateFlags2 & PLAYER_STATE2_CRAWLING) {
+    if (GameInteractor_Should(VB_PLAYER_USE_CRAWL_COLLISION, this->stateFlags2 & PLAYER_STATE2_CRAWLING, this)) {
         vWallCheckRadius = 10.0f;
         vWallCheckHeight = 15.0f;
         ceilingCheckHeight = 30.0f;

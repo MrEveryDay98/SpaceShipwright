@@ -729,6 +729,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnBom`
+    // - `*PlayState`
+    VB_DRAW_BOMB,
+
+    // #### `result`
+    // ```c
     // gSaveContext.equips.buttonItems[button] < 0xF0
     // ```
     // #### `args`
@@ -2702,6 +2711,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // this->stateFlags2 & PLAYER_STATE2_CRAWLING
+    // ```
+    // #### `args`
+    // - `Player*`
+    VB_PLAYER_USE_CRAWL_COLLISION,
+
+    // #### `result`
+    // ```c
     // item == ITEM_SAW
     // ```
     // #### `args`
@@ -3196,6 +3213,14 @@ typedef enum {
     // #### `args`
     // - `s32` (Cucco index; 0 = small, 1 = big)
     VB_SPAWN_BOMBCHU_BOWLING_CUCCOS,
+
+    // #### `result`
+    // ```c
+    // this->timer < (timerMultiplier == 1.0f ? 63 : (s32)(70 * timerMultiplier - 7))
+    // ```
+    // #### `args`
+    // - `*EnBom`
+    VB_SPAWN_BOMB_FUSE_EFFECTS,
 
     // #### `result`
     // ```c

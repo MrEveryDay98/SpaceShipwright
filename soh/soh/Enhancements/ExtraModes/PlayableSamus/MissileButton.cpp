@@ -43,20 +43,26 @@ static void RestoreCLeftButtonColor() {
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
 }
 
-static void ReserveCLeftButton() {
-    if (!PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime) ||
-        (gSaveContext.equips.buttonItems[1] == ITEM_NONE)) {
+// C-Left belongs to missiles and bombs only drop from the morph ball.
+static void ReserveSamusButtons() {
+    if (!PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
         return;
     }
 
-    gSaveContext.equips.buttonItems[1] = ITEM_NONE;
-    gSaveContext.equips.cButtonSlots[0] = SLOT_NONE;
+    for (size_t button = 1; button < ARRAY_COUNT(gSaveContext.equips.buttonItems); button++) {
+        if ((button == 1) || (gSaveContext.equips.buttonItems[button] == ITEM_BOMB)) {
+            gSaveContext.equips.buttonItems[button] = ITEM_NONE;
+            gSaveContext.equips.cButtonSlots[button - 1] = SLOT_NONE;
+        }
+    }
 }
 
-static void BlockCLeftEquip(va_list args, bool* should) {
+static void BlockSamusEquips(va_list args, bool* should) {
     PlayState* play = va_arg(args, PlayState*);
+    va_arg(args, int);
+    const int cursorItem = va_arg(args, int);
 
-    if (!CHECK_BTN_ALL(play->state.input[0].press.button, BTN_CLEFT) ||
+    if ((!CHECK_BTN_ALL(play->state.input[0].press.button, BTN_CLEFT) && (cursorItem != ITEM_BOMB)) ||
         !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(play)->skelAnime)) {
         return;
     }
@@ -120,8 +126,8 @@ static void RegisterMissileButton() {
         RestoreCLeftButtonColor();
     }
 
-    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ReserveCLeftButton);
-    COND_VB_SHOULD(VB_EQUIP_ITEM_TO_C_BUTTON, CVAR_PLAYABLE_SAMUS_VALUE, { BlockCLeftEquip(args, should); });
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ReserveSamusButtons);
+    COND_VB_SHOULD(VB_EQUIP_ITEM_TO_C_BUTTON, CVAR_PLAYABLE_SAMUS_VALUE, { BlockSamusEquips(args, should); });
     COND_VB_SHOULD(VB_DRAW_C_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawMissileCount(args, should); });
     COND_VB_SHOULD(VB_DRAW_AMMO_COUNT, CVAR_PLAYABLE_SAMUS_VALUE, { ShowMissileCount(args, should); });
     COND_VB_SHOULD(VB_OVERRIDE_AMMO_COUNT, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideMissileCount(args, should); });

@@ -282,7 +282,9 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
 
     if (thisx->params == BOMB_BODY) {
         float timerMultiplier = CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f);
-        if (this->timer < (timerMultiplier == 1.0f ? 63 : (s32)(70 * timerMultiplier - 7))) {
+        if (GameInteractor_Should(VB_SPAWN_BOMB_FUSE_EFFECTS,
+                                  this->timer < (timerMultiplier == 1.0f ? 63 : (s32)(70 * timerMultiplier - 7)),
+                                  this)) {
             dustAccel.y = 0.2f;
 
             // spawn spark effect on even frames
@@ -393,20 +395,22 @@ void EnBom_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     if (thisx->params == BOMB_BODY) {
-        Gfx_SetupDL_25Opa(play->state.gfxCtx);
-        if (!CVarGetInteger(CVAR_ENHANCEMENT("DisableBombBillboarding"), 0)) {
-            Matrix_ReplaceRotation(&play->billboardMtxF);
-        }
-        func_8002EBCC(thisx, play, 0);
+        if (GameInteractor_Should(VB_DRAW_BOMB, true, this, play)) {
+            Gfx_SetupDL_25Opa(play->state.gfxCtx);
+            if (!CVarGetInteger(CVAR_ENHANCEMENT("DisableBombBillboarding"), 0)) {
+                Matrix_ReplaceRotation(&play->billboardMtxF);
+            }
+            func_8002EBCC(thisx, play, 0);
 
-        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-        gSPDisplayList(POLY_OPA_DISP++, gBombCapDL);
-        Matrix_RotateZYX(0x4000, 0, 0, MTXMODE_APPLY);
-        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-        gDPPipeSync(POLY_OPA_DISP++);
-        gDPSetEnvColor(POLY_OPA_DISP++, (s16)this->flashIntensity, 0, 40, 255);
-        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, (s16)this->flashIntensity, 0, 40, 255);
-        gSPDisplayList(POLY_OPA_DISP++, gBombBodyDL);
+            gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            gSPDisplayList(POLY_OPA_DISP++, gBombCapDL);
+            Matrix_RotateZYX(0x4000, 0, 0, MTXMODE_APPLY);
+            gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            gDPPipeSync(POLY_OPA_DISP++);
+            gDPSetEnvColor(POLY_OPA_DISP++, (s16)this->flashIntensity, 0, 40, 255);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, (s16)this->flashIntensity, 0, 40, 255);
+            gSPDisplayList(POLY_OPA_DISP++, gBombBodyDL);
+        }
         Collider_UpdateSpheres(0, &this->explosionCollider);
     }
 

@@ -1,0 +1,465 @@
+#include <algorithm>
+#include <cmath>
+
+#include <libultraship/bridge/consolevariablebridge.h>
+
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBallActor.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/ShipInit.hpp"
+
+extern "C" {
+#include "z64.h"
+#include "macros.h"
+#include "functions.h"
+#include "variables.h"
+extern PlayState* gPlayState;
+void func_80853080(Player* thisx, PlayState* play);
+}
+
+static constexpr u8 MORPH_FRAMES = 5;
+static constexpr u8 UNMORPH_FRAMES = 5;
+static constexpr f32 STICK_MAX = 60.0f;
+static constexpr f32 BALL_MAX_SPEED = 9.0f;
+static constexpr f32 BALL_SPEED_CAP = 14.0f;
+static constexpr f32 BALL_GROUND_ACCEL = 0.8f;
+static constexpr f32 BALL_AIR_ACCEL = 0.25f;
+static constexpr f32 BALL_COAST_DRAG = 0.97f;
+static constexpr f32 BALL_COAST_DECEL = 0.12f;
+static constexpr f32 BALL_SLOPE_ACCEL = 1.2f;
+static constexpr f32 BALL_MIN_SLOPE = 0.25f;
+static constexpr f32 BALL_WALL_RESTITUTION = 0.4f;
+static constexpr f32 BALL_BOUNCE_MIN_SPEED = 6.0f;
+static constexpr f32 BALL_BOUNCE_RESTITUTION = 0.35f;
+static constexpr f32 BALL_GRAVITY = -1.0f;
+static constexpr f32 BALL_MIN_VELOCITY_Y = -20.0f;
+static constexpr f32 BALL_UNMORPH_BRAKE = 0.6f;
+static constexpr f32 BALL_AIR_SPIN_DECAY = 0.99f;
+static constexpr f32 BALL_MAX_ROLL_STEP = 50.0f;
+static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
+static constexpr s16 BALL_FACING_STEP = 0x1800;
+static constexpr f32 BALL_SHADOW_SCALE = 14.0f;
+static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
+
+static constexpr u32 FORCE_UNMORPH_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
+                                            PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_ITEM_CS |
+                                            PLAYER_STATE1_IN_CUTSCENE;
+static constexpr u32 FORCE_UNMORPH_STATE2 = PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN;
+static constexpr u32 MORPH_BLOCKING_STATE1 =
+    FORCE_UNMORPH_STATE1 | PLAYER_STATE1_LOADING | PLAYER_STATE1_HOOKSHOT_FALLING | PLAYER_STATE1_INPUT_DISABLED |
+    PLAYER_STATE1_READY_TO_FIRE | PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_HANGING_OFF_LEDGE |
+    PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_JUMPING | PLAYER_STATE1_FREEFALL | PLAYER_STATE1_FIRST_PERSON |
+    PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_USING_BOOMERANG | PLAYER_STATE1_DAMAGED |
+    PLAYER_STATE1_FLOOR_DISABLED;
+static constexpr u32 MORPH_BLOCKING_STATE2 =
+    FORCE_UNMORPH_STATE2 | PLAYER_STATE2_CRAWLING | PLAYER_STATE2_OCARINA_PLAYING | PLAYER_STATE2_DIVING;
+
+struct Quaternion {
+    f32 w;
+    f32 x;
+    f32 y;
+    f32 z;
+};
+
+static MorphBallView sView;
+static u8 sPhaseTimer = 0;
+static Vec3f sVelocity = { 0.0f, 0.0f, 0.0f };
+static f32 sAppliedSpeed = 0.0f;
+static s16 sAppliedYaw = 0;
+static f32 sImpactVelocityY = 0.0f;
+static bool sWasGrounded = true;
+static s32 sGroundFloorProperty = 0;
+static Vec3f sPrevPos = { 0.0f, 0.0f, 0.0f };
+static Vec3f sSpinAxis = { 1.0f, 0.0f, 0.0f };
+static f32 sSpinAngle = 0.0f;
+static Quaternion sOrientation = { 1.0f, 0.0f, 0.0f, 0.0f };
+static ActorShadowFunc sSavedShadowDraw = nullptr;
+static f32 sSavedShadowScale = 0.0f;
+
+bool MorphBall_IsActive() {
+    return sView.phase != MorphBallPhase::Off;
+}
+
+const MorphBallView& MorphBall_GetView() {
+    return sView;
+}
+
+[[nodiscard]] static Quaternion Quaternion_Multiply(const Quaternion& a, const Quaternion& b) {
+    return { a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+             a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w };
+}
+
+[[nodiscard]] static Quaternion Quaternion_FromAxisAngle(const Vec3f& axis, f32 angle) {
+    const f32 s = sinf(angle * 0.5f);
+    return { cosf(angle * 0.5f), axis.x * s, axis.y * s, axis.z * s };
+}
+
+static void Quaternion_Normalize(Quaternion& q) {
+    const f32 length = sqrtf(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    if (length > 0.0f) {
+        q.w /= length;
+        q.x /= length;
+        q.y /= length;
+        q.z /= length;
+    }
+}
+
+static void Quaternion_ToMtxF(const Quaternion& q, MtxF& mf) {
+    mf = {};
+    mf.xx = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
+    mf.xy = 2.0f * (q.x * q.y - q.w * q.z);
+    mf.xz = 2.0f * (q.x * q.z + q.w * q.y);
+    mf.yx = 2.0f * (q.x * q.y + q.w * q.z);
+    mf.yy = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
+    mf.yz = 2.0f * (q.y * q.z - q.w * q.x);
+    mf.zx = 2.0f * (q.x * q.z - q.w * q.y);
+    mf.zy = 2.0f * (q.y * q.z + q.w * q.x);
+    mf.zz = 1.0f - 2.0f * (q.x * q.x + q.y * q.y);
+    mf.ww = 1.0f;
+}
+
+[[nodiscard]] static f32 HorizontalSpeed(const Vec3f& v) {
+    return sqrtf(v.x * v.x + v.z * v.z);
+}
+
+[[nodiscard]] static bool IsGrounded(const Player& player) {
+    return player.actor.bgCheckFlags & BGCHECKFLAG_GROUND;
+}
+
+[[nodiscard]] static bool CanMorph(const Player& player, PlayState* play) {
+    return IsGrounded(player) && !(player.stateFlags1 & MORPH_BLOCKING_STATE1) &&
+           !(player.stateFlags2 & MORPH_BLOCKING_STATE2) && (player.csAction == 0) && (player.unk_6AD == 0) &&
+           (player.meleeWeaponState == 0) && (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) &&
+           !Player_InCsMode(play);
+}
+
+[[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play) {
+    return (player.stateFlags1 & FORCE_UNMORPH_STATE1) || (player.stateFlags2 & FORCE_UNMORPH_STATE2) ||
+           (player.csAction != 0) || (play->msgCtx.msgMode != MSGMODE_NONE) || (gSaveContext.health <= 0);
+}
+
+[[nodiscard]] static bool HasRoomToStand(Player& player, PlayState* play) {
+    Vec3f pos = player.actor.world.pos;
+    CollisionPoly* poly;
+    s32 bgId;
+    f32 ceilingY;
+
+    return !BgCheck_EntityCheckCeiling(&play->colCtx, &ceilingY, &pos, player.ageProperties->ceilingCheckHeight, &poly,
+                                       &bgId, &player.actor);
+}
+
+static void UpdateView(const Player& player) {
+    sView.center = player.actor.world.pos;
+    sView.center.y += MORPH_BALL_RADIUS;
+    sView.velocity = sVelocity;
+    Quaternion_ToMtxF(sOrientation, sView.rotation);
+    switch (sView.phase) {
+        case MorphBallPhase::Morphing:
+            sView.transition = static_cast<f32>(sPhaseTimer) / MORPH_FRAMES;
+            break;
+        case MorphBallPhase::Unmorphing:
+            sView.transition = static_cast<f32>(sPhaseTimer) / UNMORPH_FRAMES;
+            break;
+        default:
+            sView.transition = 0.0f;
+            break;
+    }
+}
+
+// The skeleton isn't drawn, so its body parts are pinned to the ball for the collider, targeting and effects.
+static void PinPlayerToBall(Player& player) {
+    const Vec3f& pos = player.actor.world.pos;
+
+    for (Vec3f& part : player.bodyPartsPos) {
+        part = sView.center;
+    }
+    player.bodyPartsPos[PLAYER_BODYPART_L_FOOT].y = pos.y;
+    player.bodyPartsPos[PLAYER_BODYPART_R_FOOT].y = pos.y;
+    player.bodyPartsPos[PLAYER_BODYPART_HEAD].y = pos.y + 2.0f * MORPH_BALL_RADIUS - 10.0f;
+    player.actor.focus.pos = sView.center;
+
+    player.stateFlags2 |= PLAYER_STATE2_DISABLE_DRAW;
+    // Keeps the vanilla fall handler from switching to its own falling action while the ball is airborne.
+    player.stateFlags3 |= PLAYER_STATE3_MIDAIR;
+    player.actor.gravity = BALL_GRAVITY;
+    player.actor.minVelocityY = BALL_MIN_VELOCITY_Y;
+}
+
+static void ApplyVelocity(Player& player) {
+    const f32 speed = HorizontalSpeed(sVelocity);
+
+    if (speed > 0.01f) {
+        player.linearVelocity = speed;
+        player.yaw = Math_Atan2S(sVelocity.z, sVelocity.x);
+    } else {
+        player.linearVelocity = 0.0f;
+    }
+    if (speed > BALL_FACING_MIN_SPEED) {
+        Math_ScaledStepToS(&player.actor.shape.rot.y, player.yaw, BALL_FACING_STEP);
+    }
+
+    sAppliedSpeed = player.linearVelocity;
+    sAppliedYaw = player.yaw;
+}
+
+static void UpdateRoll(const Player& player, bool grounded) {
+    const Vec3f& pos = player.actor.world.pos;
+    const f32 dx = pos.x - sPrevPos.x;
+    const f32 dz = pos.z - sPrevPos.z;
+    const f32 distance = sqrtf(dx * dx + dz * dz);
+
+    if (grounded) {
+        if ((distance > 0.001f) && (distance < BALL_MAX_ROLL_STEP)) {
+            sSpinAxis = { dz / distance, 0.0f, -dx / distance };
+            sSpinAngle = distance / MORPH_BALL_RADIUS;
+        } else {
+            sSpinAngle = 0.0f;
+        }
+    } else {
+        sSpinAngle *= BALL_AIR_SPIN_DECAY;
+    }
+
+    if (sSpinAngle > 0.0f) {
+        sOrientation = Quaternion_Multiply(Quaternion_FromAxisAngle(sSpinAxis, sSpinAngle), sOrientation);
+        Quaternion_Normalize(sOrientation);
+    }
+    sPrevPos = pos;
+}
+
+static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
+    Actor& actor = player.actor;
+    const bool grounded = IsGrounded(player);
+
+    // Something else changed the speed (damage knockback, a ledge stop), so take it over.
+    if ((fabsf(player.linearVelocity - sAppliedSpeed) > 0.01f) || (player.yaw != sAppliedYaw)) {
+        sVelocity = { player.linearVelocity * Math_SinS(player.yaw), 0.0f,
+                      player.linearVelocity * Math_CosS(player.yaw) };
+    }
+
+    // Edges Link can't walk off stop the ball too.
+    if (!grounded && sWasGrounded && (sGroundFloorProperty == FLOOR_PROPERTY_7)) {
+        actor.world.pos.x = actor.prevPos.x;
+        actor.world.pos.z = actor.prevPos.z;
+        actor.velocity.y = 0.0f;
+        sVelocity = { 0.0f, 0.0f, 0.0f };
+    }
+
+    if ((actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) && (sImpactVelocityY < -BALL_BOUNCE_MIN_SPEED)) {
+        actor.velocity.y = -sImpactVelocityY * BALL_BOUNCE_RESTITUTION;
+        Player_PlaySfx(&player.actor, NA_SE_EV_BOMB_BOUND);
+    }
+
+    if (SamusBombs_ConsumeBombJump(play, sView.center)) {
+        actor.velocity.y = BALL_BOMB_JUMP_VELOCITY;
+    }
+
+    if (actor.bgCheckFlags & BGCHECKFLAG_WALL) {
+        const f32 normalX = Math_SinS(actor.wallYaw);
+        const f32 normalZ = Math_CosS(actor.wallYaw);
+        const f32 into = sVelocity.x * normalX + sVelocity.z * normalZ;
+        if (into < 0.0f) {
+            sVelocity.x -= (1.0f + BALL_WALL_RESTITUTION) * into * normalX;
+            sVelocity.z -= (1.0f + BALL_WALL_RESTITUTION) * into * normalZ;
+        }
+    }
+
+    f32 stickMagnitude;
+    s16 stickAngle;
+    func_80077D10(&stickMagnitude, &stickAngle, const_cast<Input*>(&input));
+    if (sView.phase == MorphBallPhase::Unmorphing) {
+        stickMagnitude = 0.0f;
+    }
+
+    if (stickMagnitude > 0.0f) {
+        const s16 inputYaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle;
+        const f32 targetSpeed = BALL_MAX_SPEED * std::min(stickMagnitude / STICK_MAX, 1.0f);
+        const f32 accel = grounded ? BALL_GROUND_ACCEL : BALL_AIR_ACCEL;
+        f32 deltaX = targetSpeed * Math_SinS(inputYaw) - sVelocity.x;
+        f32 deltaZ = targetSpeed * Math_CosS(inputYaw) - sVelocity.z;
+        const f32 delta = sqrtf(deltaX * deltaX + deltaZ * deltaZ);
+        if (delta > accel) {
+            deltaX *= accel / delta;
+            deltaZ *= accel / delta;
+        }
+        sVelocity.x += deltaX;
+        sVelocity.z += deltaZ;
+    } else if (grounded) {
+        const f32 speed = HorizontalSpeed(sVelocity);
+        const f32 coastSpeed = std::max(speed * BALL_COAST_DRAG - BALL_COAST_DECEL, 0.0f);
+        if (speed > 0.0f) {
+            sVelocity.x *= coastSpeed / speed;
+            sVelocity.z *= coastSpeed / speed;
+        }
+    }
+
+    if (grounded && (actor.floorPoly != nullptr)) {
+        const f32 slopeX = COLPOLY_GET_NORMAL(actor.floorPoly->normal.x);
+        const f32 slopeZ = COLPOLY_GET_NORMAL(actor.floorPoly->normal.z);
+        if (sqrtf(slopeX * slopeX + slopeZ * slopeZ) > BALL_MIN_SLOPE) {
+            sVelocity.x += slopeX * BALL_SLOPE_ACCEL;
+            sVelocity.z += slopeZ * BALL_SLOPE_ACCEL;
+        }
+    }
+
+    if (sView.phase == MorphBallPhase::Unmorphing) {
+        sVelocity.x *= BALL_UNMORPH_BRAKE;
+        sVelocity.z *= BALL_UNMORPH_BRAKE;
+    }
+
+    const f32 speed = HorizontalSpeed(sVelocity);
+    if (speed > BALL_SPEED_CAP) {
+        sVelocity.x *= BALL_SPEED_CAP / speed;
+        sVelocity.z *= BALL_SPEED_CAP / speed;
+    }
+
+    ApplyVelocity(player);
+    UpdateRoll(player, grounded);
+
+    sImpactVelocityY = actor.velocity.y + actor.gravity;
+    sWasGrounded = grounded;
+    if (grounded) {
+        sGroundFloorProperty = player.floorProperty;
+    }
+}
+
+static void EnsureBallActor(const Player& player, PlayState* play) {
+    if (Actor_Find(&play->actorCtx, MorphBallActor_GetActorId(), ACTORCAT_ITEMACTION) == nullptr) {
+        Actor_Spawn(&play->actorCtx, play, MorphBallActor_GetActorId(), player.actor.world.pos.x,
+                    player.actor.world.pos.y, player.actor.world.pos.z, 0, 0, 0, 0);
+    }
+}
+
+static void StartMorph(Player& player, PlayState* play) {
+    sView.phase = MorphBallPhase::Morphing;
+    sPhaseTimer = 0;
+    sVelocity = { player.linearVelocity * Math_SinS(player.yaw), 0.0f, player.linearVelocity * Math_CosS(player.yaw) };
+    sAppliedSpeed = player.linearVelocity;
+    sAppliedYaw = player.yaw;
+    sImpactVelocityY = 0.0f;
+    sWasGrounded = true;
+    sGroundFloorProperty = player.floorProperty;
+    sPrevPos = player.actor.world.pos;
+    sSpinAngle = 0.0f;
+    sOrientation =
+        Quaternion_FromAxisAngle({ 0.0f, 1.0f, 0.0f }, static_cast<f32>(BINANG_TO_RAD(player.actor.shape.rot.y)));
+
+    sSavedShadowDraw = player.actor.shape.shadowDraw;
+    sSavedShadowScale = player.actor.shape.shadowScale;
+    player.actor.shape.shadowDraw = ActorShadow_DrawCircle;
+    player.actor.shape.shadowScale = BALL_SHADOW_SCALE;
+
+    EnsureBallActor(player, play);
+    Player_PlaySfx(&player.actor, NA_SE_PL_CHANGE_ARMS);
+    Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_REFLECT_MG);
+}
+
+static void StartUnmorph(Player& player) {
+    sView.phase = MorphBallPhase::Unmorphing;
+    sPhaseTimer = 0;
+    Player_PlaySfx(&player.actor, NA_SE_PL_CHANGE_ARMS);
+}
+
+static void EndMorphBall(Player& player, PlayState* play, bool standUp) {
+    sView.phase = MorphBallPhase::Off;
+    player.stateFlags2 &= ~PLAYER_STATE2_DISABLE_DRAW;
+    player.stateFlags3 &= ~PLAYER_STATE3_MIDAIR;
+    if (sSavedShadowDraw != nullptr) {
+        player.actor.shape.shadowDraw = sSavedShadowDraw;
+        player.actor.shape.shadowScale = sSavedShadowScale;
+        sSavedShadowDraw = nullptr;
+    }
+
+    if (standUp) {
+        player.linearVelocity = 0.0f;
+        player.actor.speedXZ = 0.0f;
+        func_80853080(&player, play);
+        Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_REFLECT_MG);
+    }
+}
+
+static void UpdateMorphBall(va_list args, bool* should) {
+    Player& player = *va_arg(args, Player*);
+    const Input& input = *va_arg(args, Input*);
+    PlayState* play = gPlayState;
+
+    if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+        if (MorphBall_IsActive()) {
+            EndMorphBall(player, play, false);
+        }
+        return;
+    }
+
+    const bool togglePressed = CHECK_BTN_ALL(input.press.button, BTN_DDOWN);
+
+    if (!MorphBall_IsActive()) {
+        if (!togglePressed || !CanMorph(player, play)) {
+            return;
+        }
+        StartMorph(player, play);
+    } else if (MustUnmorph(player, play)) {
+        EndMorphBall(player, play, false);
+        return;
+    }
+
+    *should = false;
+
+    switch (sView.phase) {
+        case MorphBallPhase::Morphing:
+            if (++sPhaseTimer >= MORPH_FRAMES) {
+                sView.phase = MorphBallPhase::Rolling;
+            }
+            break;
+        case MorphBallPhase::Rolling:
+            if (togglePressed) {
+                if (HasRoomToStand(player, play)) {
+                    StartUnmorph(player);
+                } else {
+                    Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+                }
+            } else if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
+                // Raw input: the arm cannon masks B on the player's copy.
+                SamusBombs_TryDrop(player, play);
+            }
+            break;
+        case MorphBallPhase::Unmorphing:
+            if (++sPhaseTimer >= UNMORPH_FRAMES) {
+                UpdatePhysics(player, play, input);
+                EndMorphBall(player, play, true);
+                UpdateView(player);
+                return;
+            }
+            break;
+        default:
+            break;
+    }
+
+    UpdatePhysics(player, play, input);
+    UpdateView(player);
+    PinPlayerToBall(player);
+    EnsureBallActor(player, play);
+}
+
+static void UseCrawlCollision(bool* should) {
+    if (MorphBall_IsActive()) {
+        *should = true;
+    }
+}
+
+static void ResetMorphBall(void* actor) {
+    sView.phase = MorphBallPhase::Off;
+    sSavedShadowDraw = nullptr;
+}
+
+static void RegisterMorphBall() {
+    if (MorphBall_IsActive() && (gPlayState != nullptr)) {
+        EndMorphBall(*GET_PLAYER(gPlayState), gPlayState, true);
+    }
+
+    COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { UpdateMorphBall(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_USE_CRAWL_COLLISION, CVAR_PLAYABLE_SAMUS_VALUE, { UseCrawlCollision(should); });
+    COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetMorphBall);
+}
+
+static RegisterShipInitFunc initFunc(RegisterMorphBall, { CVAR_PLAYABLE_SAMUS_NAME });
