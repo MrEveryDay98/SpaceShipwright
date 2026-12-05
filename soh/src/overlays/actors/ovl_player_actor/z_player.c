@@ -5826,8 +5826,10 @@ void func_8083AA10(Player* this, PlayState* play) {
                         }
                     }
 
-                    func_8083A4A8(this, play);
-                    return;
+                    if (GameInteractor_Should(VB_PLAYER_JUMP_OFF_LEDGE, true, this)) {
+                        func_8083A4A8(this, play);
+                        return;
+                    }
                 }
 
                 if ((sPrevFloorProperty == FLOOR_PROPERTY_9) || (sYDistToFloor <= this->ageProperties->unk_34) ||
@@ -6347,6 +6349,10 @@ s32 Player_ActionHandler_10(Player* this, PlayState* play) {
 
         if (controlStickDirection <= PLAYER_STICK_DIR_FORWARD) {
             if (Player_IsZTargeting(this)) {
+                if (!GameInteractor_Should(VB_PLAYER_HOP_OR_ROLL_WHILE_TARGETING, true, this, play,
+                                           controlStickDirection)) {
+                    return 1;
+                }
                 if (this->actor.category != ACTORCAT_PLAYER) {
                     if (controlStickDirection <= PLAYER_STICK_DIR_NONE) {
                         func_808389E8(this, &gPlayerAnim_link_normal_jump, REG(69) / 100.0f, play);
@@ -6364,6 +6370,10 @@ s32 Player_ActionHandler_10(Player* this, PlayState* play) {
                 return 1;
             }
         } else {
+            if (!GameInteractor_Should(VB_PLAYER_HOP_OR_ROLL_WHILE_TARGETING, true, this, play,
+                                       controlStickDirection)) {
+                return 1;
+            }
             func_8083BCD0(this, play, controlStickDirection);
 
             if (controlStickDirection == 1 || controlStickDirection == 3) {
@@ -6451,6 +6461,9 @@ void func_8083C148(Player* this, PlayState* play) {
 s32 Player_ActionHandler_Roll(Player* this, PlayState* play) {
     if (!Player_UpdateHostileLockOn(this) && !sUpperBodyIsBusy && !(this->stateFlags1 & PLAYER_STATE1_ON_HORSE) &&
         CHECK_BTN_ALL(sControlInput->press.button, BTN_A)) {
+        if (!GameInteractor_Should(VB_PLAYER_ROLL_OR_TOGGLE_NAVI, true, this, play)) {
+            return true;
+        }
         if (Player_TryRoll(this, play)) {
             return true;
         } else if ((this->putAwayCooldownTimer == 0) && (this->heldItemAction >= PLAYER_IA_SWORD_MASTER)) {
@@ -9696,7 +9709,8 @@ void Player_Action_8084411C(Player* this, PlayState* play) {
                             func_8083EC18(this, play, sTouchedWallFlags);
                         } else if ((this->ledgeClimbType >= 2) && (this->yDistToLedge < 150.0f) &&
                                    (((this->actor.world.pos.y - this->actor.floorHeight) + this->yDistToLedge) >
-                                    (70.0f * this->ageProperties->unk_08))) {
+                                    (70.0f * this->ageProperties->unk_08)) &&
+                                   GameInteractor_Should(VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING, true, this)) {
                             AnimationContext_DisableQueue(play);
                             if (this->stateFlags1 & PLAYER_STATE1_HOOKSHOT_FALLING) {
                                 Player_PlayVoiceSfx(this, NA_SE_VO_LI_HOOKSHOT_HANG);

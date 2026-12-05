@@ -4,6 +4,7 @@
 #include "soh/Enhancements/AdultMasks.h"
 #include "soh/Enhancements/BunnyHood.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSfxSetup.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
 #include <soh/Enhancements/game-interactor/GameInteractor.h>
 #include <soh/OTRGlobals.h>
@@ -1873,6 +1874,11 @@ void SohMenu::AddMenuEnhancements() {
             "Hold B to charge a stronger shot and release to fire it. C-Left toggles missiles, so it can't hold "
             "an item while playing as Samus, and its button color is locked to red.\n\n"
             "Lock on to aim at a target, or look around with C-Up and fire to aim freely."));
+    AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
+        .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })
+        .Options(ButtonOptions().Tooltip(
+            "Renders Samus's sound effects from your own Super Metroid (Japan, USA) ROM into mods/samus-sfx.o2r."));
     AddWidget(path, "Dogs Follow You Everywhere", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DogFollowsEverywhere"))
         .Options(CheckboxOptions().Tooltip("Allows dogs to follow you anywhere you go, even if you leave the Market."));

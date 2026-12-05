@@ -297,6 +297,31 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(dr_libs)
 
+################################################################################
+# Find/download Game_Music_Emu's SNES SPC core (Playable Samus sound extraction)
+################################################################################
+if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS")
+    # SOURCE_SUBDIR has no CMakeLists.txt, so only the source is fetched and the full library isn't configured.
+    FetchContent_Declare(
+            game_music_emu
+            GIT_REPOSITORY https://github.com/libgme/game-music-emu.git
+            GIT_TAG f0d9517c5c3e0b712f553baa62e213336587d52e # 0.6.4
+            SOURCE_SUBDIR spc-core-only
+    )
+    FetchContent_MakeAvailable(game_music_emu)
+
+    add_library(snes_spc STATIC
+        ${game_music_emu_SOURCE_DIR}/gme/Snes_Spc.cpp
+        ${game_music_emu_SOURCE_DIR}/gme/Spc_Cpu.cpp
+        ${game_music_emu_SOURCE_DIR}/gme/Spc_Dsp.cpp
+    )
+    target_include_directories(snes_spc SYSTEM PUBLIC ${game_music_emu_SOURCE_DIR}/gme)
+    target_compile_definitions(snes_spc PUBLIC BLARGG_LITTLE_ENDIAN=1)
+    if(MSVC_RUNTIME_LIBRARY_STR)
+        set_target_properties(snes_spc PROPERTIES MSVC_RUNTIME_LIBRARY ${MSVC_RUNTIME_LIBRARY_STR})
+    endif()
+endif()
+
 find_package(SDL2)
 set(SDL2-INCLUDE ${SDL2_INCLUDE_DIRS})
 
@@ -716,6 +741,9 @@ endif()
 
 find_package(libzip REQUIRED)
 list(APPEND ADDITIONAL_LIBRARY_DEPENDENCIES libzip::zip)
+if(TARGET snes_spc)
+    list(APPEND ADDITIONAL_LIBRARY_DEPENDENCIES snes_spc)
+endif()
 
 if(USE_ASAN)
     target_compile_options(libultraship PRIVATE -fsanitize=address)

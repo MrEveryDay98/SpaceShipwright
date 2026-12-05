@@ -26,7 +26,7 @@ static constexpr std::array<const char*, static_cast<size_t>(SamusSfx::Count)> s
     "sounds/samus/beam_hyper_shot.wav",   "sounds/samus/ammo_missile_shot.wav", "sounds/samus/ammo_select.wav",
     "sounds/samus/samus_damage.wav",      "sounds/samus/samus_flip_start.wav",  "sounds/samus/samus_land.wav",
     "sounds/samus/samus_lowhealth.wav",   "sounds/samus/pickup_heal.wav",       "sounds/samus/pickup_ammo.wav",
-    "sounds/samus/beam_grapple_loop.wav",
+    "sounds/samus/beam_grapple_loop.wav", "sounds/samus/samus_flip.wav",
 };
 
 using SamusSound = std::vector<s16>;
@@ -164,6 +164,13 @@ void SamusAudio_StopLoop(SamusLoop channel) {
 void SamusAudio_StopAll() {
     std::lock_guard lock(sVoiceMutex);
     sVoices.fill({});
+}
+
+void SamusAudio_ReloadSounds() {
+    std::lock_guard lock(sVoiceMutex);
+    sVoices.fill({});
+    sSounds.fill(std::nullopt);
+    sSoundLoaded.fill(false);
 }
 
 // Called on the audio thread; the game update can stop without warning (pause, focus loss), so loops time out.

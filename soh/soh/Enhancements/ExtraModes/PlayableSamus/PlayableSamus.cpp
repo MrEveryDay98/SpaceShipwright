@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <array>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/resource/ResourceManager.h>
@@ -11,10 +14,31 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
+// Indexed by PLAYER_TUNIC_*.
+static constexpr std::array<const char*, 3> sAdultSkeletonPaths = {
+    PLAYABLE_SAMUS_ADULT_SKEL_PATH,
+    PLAYABLE_SAMUS_ADULT_GORON_SKEL_PATH,
+    PLAYABLE_SAMUS_ADULT_ZORA_SKEL_PATH,
+};
+
+[[nodiscard]] static std::shared_ptr<SOH::Skeleton> LoadSamusSkeleton(const char* path) {
+    return std::static_pointer_cast<SOH::Skeleton>(
+        Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(path));
+}
+
 bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime) {
-    const auto samusSkel = std::static_pointer_cast<SOH::Skeleton>(
-        Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(PLAYABLE_SAMUS_ADULT_SKEL_PATH));
-    return (samusSkel != nullptr) && (skelAnime.skeleton == samusSkel->skeletonData.skeletonHeader.segment);
+    return std::any_of(sAdultSkeletonPaths.begin(), sAdultSkeletonPaths.end(), [&skelAnime](const char* path) {
+        const auto samusSkel = LoadSamusSkeleton(path);
+        return (samusSkel != nullptr) && (skelAnime.skeleton == samusSkel->skeletonData.skeletonHeader.segment);
+    });
+}
+
+const char* PlayableSamus_GetAdultSkeletonPath(int tunic) {
+    if ((tunic > 0) && (tunic < static_cast<int>(sAdultSkeletonPaths.size())) &&
+        (LoadSamusSkeleton(sAdultSkeletonPaths[tunic]) != nullptr)) {
+        return sAdultSkeletonPaths[tunic];
+    }
+    return PLAYABLE_SAMUS_ADULT_SKEL_PATH;
 }
 
 static void RegisterPlayableSamus() {

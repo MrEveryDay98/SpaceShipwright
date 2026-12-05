@@ -7,6 +7,8 @@
 #define CVAR_PLAYABLE_SAMUS_VALUE CVarGetInteger(CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_DEFAULT)
 
 #define PLAYABLE_SAMUS_ADULT_SKEL_PATH "objects/object_samus/gSamusAdultSkel"
+#define PLAYABLE_SAMUS_ADULT_GORON_SKEL_PATH "objects/object_samus/gSamusAdultGoronTunicSkel"
+#define PLAYABLE_SAMUS_ADULT_ZORA_SKEL_PATH "objects/object_samus/gSamusAdultZoraTunicSkel"
 #define PLAYABLE_SAMUS_MISSILE_DL_PATH "objects/object_missile/gMissileDL"
 #define PLAYABLE_SAMUS_MORPH_BALL_DL_PATH "objects/object_morphball/gMorphBallDL"
 #define PLAYABLE_SAMUS_ENERGY_DL_PATH "objects/object_healthpickup/gHealthPickupDL"
@@ -15,3 +17,5 @@
 struct SkelAnime;
 
 [[nodiscard]] bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime);
+// Falls back to the base suit when the tunic's suit isn't in the mod archive.
+[[nodiscard]] const char* PlayableSamus_GetAdultSkeletonPath(int tunic);

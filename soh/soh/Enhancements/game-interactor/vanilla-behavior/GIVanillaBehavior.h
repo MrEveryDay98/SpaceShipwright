@@ -2621,6 +2621,35 @@ typedef enum {
     // - `*Player`
     VB_PLAYER_FIRST_PERSON_DECELERATE,
 
+    // Falling against a wall below a ledge up to 150 units above grabs it and hangs.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING,
+
+    // Player_ActionHandler_10: A while Z-targeting side hops, backflips, rolls, jump slashes or jumps.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    // - `*PlayState`
+    // - `s32` controlStickDirection
+    VB_PLAYER_HOP_OR_ROLL_WHILE_TARGETING,
+
+    // Running off a ledge fast enough jumps instead of falling.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_JUMP_OFF_LEDGE,
+
     // #### `result`
     // ```c
     // true
@@ -2690,6 +2719,16 @@ typedef enum {
     // - `*Input` (sControlInput)
     // - `s32` (sFloorType)
     VB_PLAYER_ROLL_CHAIN,
+
+    // Player_ActionHandler_Roll: A rolls, puts the held item away or toggles Navi.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    // - `*PlayState`
+    VB_PLAYER_ROLL_OR_TOGGLE_NAVI,
 
     // #### `result`
     // ```c

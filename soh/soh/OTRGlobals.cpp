@@ -58,6 +58,8 @@
 
 #if not defined(__SWITCH__) && not defined(__WIIU__)
 #include "Extractor/Extract.h"
+#include "Enhancements/ExtraModes/PlayableSamus/SamusSfxSetup.h"
+#include "Extractor/SuperMetroidSfx.h"
 #endif
 
 #include <fast/interpreter.h>
@@ -436,6 +438,8 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
     std::atomic<size_t> extractCount = 0, totalExtract = 0;
     // Set by the extraction thread, shown as a popup by the main thread once the task finishes
     std::atomic<bool> extractFailed = false;
+    bool offerSamusSfx = true;
+    std::vector<uint8_t> samusRom;
 
     std::string installPath = std::filesystem::absolute(Ship::Context::GetAppBundlePath()).string();
     std::string dataPath = std::filesystem::absolute(Ship::Context::GetAppDirectoryPath(appShortName)).string();
@@ -742,6 +746,31 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                     SohGui::RegisterPopup("No ROM Archives",
                                           "No ROM O2R files detected. Please generate a ROM O2R and relaunch.", "OK",
                                           "", [&]() { exit(0); });
+                } else if (offerSamusSfx && SamusSfxSetup_ShouldOfferAtBoot()) {
+                    offerSamusSfx = false;
+                    SohGui::RegisterPopup(
+                        "Samus Sounds",
+                        "Playable Samus can use the sound effects from your own Super Metroid ROM.\n"
+                        "Extract them now? You can also do this later from the Playable Samus settings.",
+                        "Yes", "No",
+                        [&]() {
+                            std::optional<SamusSfxRom> rom = SamusSfxSetup_PickRom();
+                            if (!rom.has_value()) {
+                                return;
+                            }
+                            file = rom->path;
+                            samusRom = std::move(rom->data);
+                            totalExtract = SuperMetroidSfx::GetSoundCount();
+                            extractCount = 0;
+                            extractionTask = threadPool->submit_task([&]() -> void {
+                                extractFailed = !SuperMetroidSfx::WriteArchive(
+                                    samusRom, SuperMetroidSfx::GetArchivePath(), &extractCount);
+                                samusRom.clear();
+                                extractCount = totalExtract = 0;
+                            });
+                        },
+                        [&]() { SamusSfxSetup_DeclineAtBoot(); });
+                    continue;
                 }
                 extractDone = true;
                 continue;

@@ -16,12 +16,14 @@ enum class SamusSfx : u8 {
     PickupHeal,
     PickupAmmo,
     GrappleLoop,
+    Flip,
     Count,
 };
 
 enum class SamusLoop : u8 {
     Charge,
     Grapple,
+    Spin,
     Count,
 };
 
@@ -32,5 +34,7 @@ bool SamusAudio_SustainLoop(SamusLoop channel, SamusSfx intro, SamusSfx loop);
 void SamusAudio_Stop(SamusSfx sfx);
 void SamusAudio_StopLoop(SamusLoop channel);
 void SamusAudio_StopAll();
+// Drops decoded sounds so they're read again from the archives, e.g. after a new sound archive is mounted.
+void SamusAudio_ReloadSounds();
 
 extern "C" void SamusAudio_Mix(s16* samples, u32 frameCount);

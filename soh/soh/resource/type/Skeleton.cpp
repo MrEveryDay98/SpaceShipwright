@@ -162,7 +162,7 @@ void SkeletonPatcher::UpdateTunicSkeletons(SkeletonPatchInfo& skel) {
 
     // Check if this is one of Link's skeletons
     if (isSamus) {
-        skeletonPath = PLAYABLE_SAMUS_ADULT_SKEL_PATH;
+        skeletonPath = PlayableSamus_GetAdultSkeletonPath(tunicID);
     } else if (ageID == 2) {
         // Check what Link's current tunic is
         switch (tunicID) {
