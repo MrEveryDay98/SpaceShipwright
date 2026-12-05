@@ -8,6 +8,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -168,6 +169,20 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     }
 }
 
+static void PressFire(Player* player, bool armRaised) {
+    if (!sMissileMode) {
+        RequestShot(player, SAMUS_SHOT_POWER_BEAM, armRaised);
+        return;
+    }
+
+    if (!SamusMissiles_Consume()) {
+        sBeamCooldown = MISSILE_COOLDOWN_FRAMES;
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return;
+    }
+    RequestShot(player, SAMUS_SHOT_MISSILE, armRaised);
+}
+
 static void ResetCharge(Player* player) {
     if (sChargeFrames != 0) {
         func_800F4254(&player->actor.projectedPos, 0);
@@ -232,6 +247,9 @@ static void UpdateArmCannon() {
     if (!CanUseArmCannon(player)) {
         ResetCharge(player);
         sBeamPoseTimer = 0;
+        if (sPendingShot == SAMUS_SHOT_MISSILE) {
+            SamusMissiles_Add(1);
+        }
         sPendingShot.reset();
         return;
     }
@@ -246,7 +264,7 @@ static void UpdateArmCannon() {
     UpdateMissileToggle(player, input);
 
     if ((sBeamCooldown == 0) && CHECK_BTN_ALL(input.press.button, BTN_B)) {
-        RequestShot(player, sMissileMode ? SAMUS_SHOT_MISSILE : SAMUS_SHOT_POWER_BEAM, armRaised);
+        PressFire(player, armRaised);
     }
 
     UpdateCharge(player, input, armRaised);

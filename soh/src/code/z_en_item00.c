@@ -1525,6 +1525,10 @@ s16 EnItem00_ConvertBombDropToBombchu(s16 dropId) {
  * Returns a new drop type ID or -1 to cancel the drop.
  */
 s16 func_8001F404(s16 dropId) {
+    if (!GameInteractor_Should(VB_DROP_COLLECTIBLE, true, dropId)) {
+        return -1;
+    }
+
     if (LINK_IS_ADULT) {
         if (dropId == ITEM00_SEEDS) {
             dropId = ITEM00_ARROWS_SMALL;

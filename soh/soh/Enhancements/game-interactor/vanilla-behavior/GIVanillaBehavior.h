@@ -729,6 +729,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // gSaveContext.equips.buttonItems[button] < 0xF0
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    // - `int` button (1 = C-Left, 2 = C-Down, 3 = C-Right)
+    VB_DRAW_C_BUTTON_ITEM,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`
@@ -740,6 +749,14 @@ typedef enum {
     // - `PlayState*` play
     VB_DRAW_HOOKSHOT_CHAIN,
     VB_DRAW_HOOKSHOT_TIP,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `s16` (promoted to `int`) drop id, before it's converted for age, health and owned items
+    VB_DROP_COLLECTIBLE,
 
     // #### `result`
     // ```c

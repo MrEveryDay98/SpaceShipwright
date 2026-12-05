@@ -2,8 +2,10 @@
 #include <libultraship/libultraship.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "soh/frame_interpolation.h"
 
 extern "C" {
 #include "z64.h"
@@ -11,6 +13,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha);
 }
 
 #define CVAR_CLEFT_COLOR(suffix) CVAR_COSMETIC("HUD.CLeftButton." suffix)
@@ -63,6 +66,53 @@ static void BlockCLeftEquip(va_list args, bool* should) {
                          &gSfxDefaultReverb);
 }
 
+// The empty C-Left slot reaches Interface_DrawAmmoCount as ITEM_NONE, which marks the missile count.
+static void DrawMissileCount(va_list args, bool* should) {
+    PlayState* play = va_arg(args, PlayState*);
+    const s32 button = va_arg(args, s32);
+
+    if ((button != 1) || !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(play)->skelAnime)) {
+        return;
+    }
+
+    const s16 alpha = play->interfaceCtx.cLeftAlpha;
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, alpha);
+    gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+
+    Interface_DrawAmmoCount(play, 1, alpha);
+    *should = false;
+}
+
+static void ShowMissileCount(va_list args, bool* should) {
+    const s16* item = va_arg(args, s16*);
+
+    if (*item == ITEM_NONE) {
+        *should = true;
+    }
+}
+
+static void OverrideMissileCount(va_list args, bool* should) {
+    const s16* item = va_arg(args, s16*);
+    s16* ammo = va_arg(args, s16*);
+
+    if (*item == ITEM_NONE) {
+        *ammo = SamusMissiles_GetCount();
+        *should = false;
+    }
+}
+
+static void ColorFullMissileCount(va_list args, bool* should) {
+    const s32 item = va_arg(args, s32);
+
+    if ((item == ITEM_NONE) && SamusMissiles_IsFull()) {
+        *should = true;
+    }
+}
+
 static void RegisterMissileButton() {
     if (CVAR_PLAYABLE_SAMUS_VALUE) {
         ApplyMissileButtonColor();
@@ -72,6 +122,10 @@ static void RegisterMissileButton() {
 
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ReserveCLeftButton);
     COND_VB_SHOULD(VB_EQUIP_ITEM_TO_C_BUTTON, CVAR_PLAYABLE_SAMUS_VALUE, { BlockCLeftEquip(args, should); });
+    COND_VB_SHOULD(VB_DRAW_C_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawMissileCount(args, should); });
+    COND_VB_SHOULD(VB_DRAW_AMMO_COUNT, CVAR_PLAYABLE_SAMUS_VALUE, { ShowMissileCount(args, should); });
+    COND_VB_SHOULD(VB_OVERRIDE_AMMO_COUNT, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideMissileCount(args, should); });
+    COND_VB_SHOULD(VB_COLOR_AMMO_GREEN, CVAR_PLAYABLE_SAMUS_VALUE, { ColorFullMissileCount(args, should); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterMissileButton, { CVAR_PLAYABLE_SAMUS_NAME });

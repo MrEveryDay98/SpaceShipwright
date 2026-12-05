@@ -50,7 +50,8 @@ static constexpr s16 IMPACT_LIGHT_FRAMES = 10;
 static constexpr s16 MISSILE_BLAST_FRAMES = 2;
 static constexpr s32 CHARGED_IMPACT_SPARKLES = 12;
 static constexpr f32 MISSILE_MODEL_SCALE = 0.2f;
-static constexpr f32 MISSILE_MODEL_LENGTH = 98.0f;
+static constexpr f32 MISSILE_MODEL_TIP_Y = 98.0f;
+static constexpr f32 MISSILE_MODEL_LENGTH = 126.0f;
 static constexpr s32 MISSILE_SMOKE_PUFFS = 3;
 
 static ColliderQuadInit sColliderInit = {
@@ -304,10 +305,10 @@ static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, G
     Matrix_Translate(beam.actor.world.pos.x, beam.actor.world.pos.y, beam.actor.world.pos.z, MTXMODE_NEW);
     Matrix_RotateY(BINANG_TO_RAD(beam.actor.world.rot.y), MTXMODE_APPLY);
     Matrix_RotateX(BINANG_TO_RAD(beam.actor.world.rot.x), MTXMODE_APPLY);
-    // The model points along +Y with its base at the origin; turn it to face +Z and put its tip at the actor.
+    // The model points along +Y; turn it to face +Z and put its tip at the actor.
     Matrix_RotateX(M_PI / 2, MTXMODE_APPLY);
     Matrix_Scale(MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MTXMODE_APPLY);
-    Matrix_Translate(0.0f, -MISSILE_MODEL_LENGTH, 0.0f, MTXMODE_APPLY);
+    Matrix_Translate(0.0f, -MISSILE_MODEL_TIP_Y, 0.0f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPDisplayList(POLY_OPA_DISP++, dList);
 
