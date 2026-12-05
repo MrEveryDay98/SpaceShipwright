@@ -5,6 +5,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -136,13 +137,19 @@ static void FireShot(Player* player, SamusShotType type) {
 
     switch (type) {
         case SAMUS_SHOT_CHARGED_BEAM:
-            Audio_PlayActorSound2(&player->actor, NA_SE_IT_MAGIC_ARROW_SHOT);
+            if (!SamusAudio_Play(SamusSfx::ChargedShot)) {
+                Audio_PlayActorSound2(&player->actor, NA_SE_IT_MAGIC_ARROW_SHOT);
+            }
             break;
         case SAMUS_SHOT_MISSILE:
-            Audio_PlayActorSound2(&player->actor, NA_SE_IT_SLING_SHOT);
+            if (!SamusAudio_Play(SamusSfx::MissileShot)) {
+                Audio_PlayActorSound2(&player->actor, NA_SE_IT_SLING_SHOT);
+            }
             break;
         default:
-            Audio_PlayActorSound2(&player->actor, NA_SE_IT_ARROW_SHOT);
+            if (!SamusAudio_Play(SamusSfx::BeamShot)) {
+                Audio_PlayActorSound2(&player->actor, NA_SE_IT_ARROW_SHOT);
+            }
             break;
     }
 
@@ -164,6 +171,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
 static void ResetCharge(Player* player) {
     if (sChargeFrames != 0) {
         func_800F4254(&player->actor.projectedPos, 0);
+        SamusAudio_StopLoop();
     }
     sChargeFrames = 0;
 }
@@ -188,7 +196,9 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
         Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusChargeOrb_GetActorId(), tip.x, tip.y, tip.z, 0, 0, 0, 0);
     }
 
-    func_800F4254(&player->actor.projectedPos, (sChargeFrames >= CHARGE_FULL_FRAMES) ? 2 : 1);
+    if (!SamusAudio_SustainLoop(SamusSfx::ChargeStart, SamusSfx::ChargeLoop)) {
+        func_800F4254(&player->actor.projectedPos, (sChargeFrames >= CHARGE_FULL_FRAMES) ? 2 : 1);
+    }
     sBeamPoseTimer = BEAM_POSE_FRAMES;
 }
 
@@ -200,8 +210,10 @@ static void UpdateMissileToggle(Player* player, const Input& input) {
 
     sMissileMode = !sMissileMode;
     ResetCharge(player);
-    Audio_PlaySfxGeneral(sMissileMode ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN, &gSfxDefaultPos, 4,
-                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    if (!SamusAudio_Play(SamusSfx::MissileSelect)) {
+        Audio_PlaySfxGeneral(sMissileMode ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN, &gSfxDefaultPos, 4,
+                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    }
 }
 
 static void ApplyBeamPose(Player* player) {
@@ -266,6 +278,7 @@ static void RegisterArmCannon() {
     sChargeFrames = 0;
     sMissileMode = false;
     sPendingShot.reset();
+    SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
 }
