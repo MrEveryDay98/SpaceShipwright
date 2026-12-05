@@ -17,6 +17,7 @@ extern "C" {
 #include "variables.h"
 extern PlayState* gPlayState;
 void func_80853080(Player* thisx, PlayState* play);
+s32 Player_ActionHandler_2(Player* thisx, PlayState* play);
 }
 
 static constexpr u8 MORPH_FRAMES = 5;
@@ -42,6 +43,8 @@ static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
 static constexpr s16 BALL_FACING_STEP = 0x1800;
 static constexpr f32 BALL_SHADOW_SCALE = 14.0f;
 static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
+// Far enough behind a wall that its one-sided collision no longer pushes the ball back.
+static constexpr f32 CRAWLSPACE_PASS_DEPTH = 8.0f;
 
 static constexpr u32 FORCE_UNMORPH_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
                                             PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_ITEM_CS |
@@ -227,6 +230,41 @@ static void UpdateRoll(const Player& player, bool grounded) {
     sPrevPos = pos;
 }
 
+// Crawlspace openings are closed by walls Link only crawls through, so the ball hops just behind them.
+[[nodiscard]] static bool PassThroughCrawlspaceWall(Player& player, PlayState* play) {
+    Actor& actor = player.actor;
+    if (!(actor.bgCheckFlags & BGCHECKFLAG_WALL) || (actor.wallPoly == nullptr) ||
+        !(SurfaceType_GetWallFlags(&play->colCtx, actor.wallPoly, actor.wallBgId) & WALL_FLAG_CRAWLSPACE)) {
+        return false;
+    }
+
+    const CollisionPoly& wall = *actor.wallPoly;
+    const f32 nx = COLPOLY_GET_NORMAL(wall.normal.x);
+    const f32 ny = COLPOLY_GET_NORMAL(wall.normal.y);
+    const f32 nz = COLPOLY_GET_NORMAL(wall.normal.z);
+    const f32 normalXZ = sqrtf(nx * nx + nz * nz);
+    if ((normalXZ < 0.01f) || (sVelocity.x * nx + sVelocity.z * nz >= 0.0f)) {
+        return false;
+    }
+
+    const f32 planeDist = Math3D_DistPlaneToPos(nx, ny, nz, wall.dist, &actor.world.pos);
+    const f32 step = (planeDist + CRAWLSPACE_PASS_DEPTH) / (normalXZ * normalXZ);
+    actor.world.pos.x -= nx * step;
+    actor.world.pos.z -= nz * step;
+    actor.prevPos = actor.world.pos;
+    sPrevPos = actor.world.pos;
+    return true;
+}
+
+// The ball skips the player's action handlers, so pickups that offer an item are taken here.
+[[nodiscard]] static bool TakeOfferedItem(Player& player, PlayState* play) {
+    if (player.getItemId <= GI_NONE) {
+        return false;
+    }
+    Player_ActionHandler_2(&player, play);
+    return player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM;
+}
+
 static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
     Actor& actor = player.actor;
     const bool grounded = IsGrounded(player);
@@ -245,6 +283,8 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
         sVelocity = { 0.0f, 0.0f, 0.0f };
     }
 
+    const bool passedCrawlspace = PassThroughCrawlspaceWall(player, play);
+
     if ((actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) && (sImpactVelocityY < -BALL_BOUNCE_MIN_SPEED)) {
         actor.velocity.y = -sImpactVelocityY * BALL_BOUNCE_RESTITUTION;
         Player_PlaySfx(&player.actor, NA_SE_EV_BOMB_BOUND);
@@ -254,7 +294,7 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
         actor.velocity.y = BALL_BOMB_JUMP_VELOCITY;
     }
 
-    if (actor.bgCheckFlags & BGCHECKFLAG_WALL) {
+    if ((actor.bgCheckFlags & BGCHECKFLAG_WALL) && !passedCrawlspace) {
         const f32 normalX = Math_SinS(actor.wallYaw);
         const f32 normalZ = Math_CosS(actor.wallYaw);
         const f32 into = sVelocity.x * normalX + sVelocity.z * normalZ;
@@ -411,6 +451,10 @@ static void UpdateMorphBall(va_list args, bool* should) {
             }
             break;
         case MorphBallPhase::Rolling:
+            if (TakeOfferedItem(player, play)) {
+                EndMorphBall(player, play, false);
+                return;
+            }
             if (togglePressed) {
                 if (HasRoomToStand(player, play)) {
                     StartUnmorph(player);
@@ -436,6 +480,7 @@ static void UpdateMorphBall(va_list args, bool* should) {
 
     UpdatePhysics(player, play, input);
     UpdateView(player);
+    sView.lowCeiling = !HasRoomToStand(player, play);
     PinPlayerToBall(player);
     EnsureBallActor(player, play);
 }

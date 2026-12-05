@@ -24,6 +24,8 @@ static constexpr s32 WHITE_FOG_FAR_RANGE = 6000;
 static constexpr f32 TRAIL_MIN_SPEED = 2.0f;
 static constexpr f32 TRAIL_MAX_GAP = 40.0f;
 static constexpr f32 TRAIL_HALF_WIDTH = 0.45f * MORPH_BALL_RADIUS;
+// How far behind the ball center the ribbon starts, so it trails off the back of the ball.
+static constexpr f32 TRAIL_START_BEHIND = MORPH_BALL_RADIUS;
 static constexpr s16 FLASH_FRAMES = 8;
 static constexpr s16 FLASH_LIGHT_RADIUS = 300;
 static constexpr s16 GLOW_LIGHT_RADIUS = 70;
@@ -73,25 +75,27 @@ static void MorphBallActor_UpdateTrail(MorphBallActor& ball, PlayState* play, co
     const f32 speed = sqrtf(view.velocity.x * view.velocity.x + view.velocity.z * view.velocity.z);
     const bool rolling = (view.phase == MorphBallPhase::Morphing) || (view.phase == MorphBallPhase::Rolling);
 
-    if ((trail == nullptr) || !rolling || (speed < TRAIL_MIN_SPEED)) {
+    if ((trail == nullptr) || !rolling || view.lowCeiling || (speed < TRAIL_MIN_SPEED)) {
         return;
     }
+
+    const Vec3f dir = { view.velocity.x / speed, 0.0f, view.velocity.z / speed };
+    const Vec3f start = { view.center.x - dir.x * TRAIL_START_BEHIND, view.center.y,
+                          view.center.z - dir.z * TRAIL_START_BEHIND };
 
     // The simple blure draw joins every element, so a far-off tail (after a pause or a warp) is cleared instead.
     if (trail->numElements > 0) {
         const EffectBlureElement& last = trail->elements[trail->numElements - 1];
-        const f32 dx = (last.p1.x + last.p2.x) * 0.5f - view.center.x;
-        const f32 dy = (last.p1.y + last.p2.y) * 0.5f - view.center.y;
-        const f32 dz = (last.p1.z + last.p2.z) * 0.5f - view.center.z;
+        const f32 dx = (last.p1.x + last.p2.x) * 0.5f - start.x;
+        const f32 dy = (last.p1.y + last.p2.y) * 0.5f - start.y;
+        const f32 dz = (last.p1.z + last.p2.z) * 0.5f - start.z;
         if (sqrtf(dx * dx + dy * dy + dz * dz) > TRAIL_MAX_GAP) {
             EffectBlure_InitElements(trail);
         }
     }
 
     // The ribbon faces the camera so it reads as a streak from any angle.
-    const Vec3f dir = { view.velocity.x / speed, 0.0f, view.velocity.z / speed };
-    const Vec3f toCamera = { play->view.eye.x - view.center.x, play->view.eye.y - view.center.y,
-                             play->view.eye.z - view.center.z };
+    const Vec3f toCamera = { play->view.eye.x - start.x, play->view.eye.y - start.y, play->view.eye.z - start.z };
     Vec3f side = { dir.y * toCamera.z - dir.z * toCamera.y, dir.z * toCamera.x - dir.x * toCamera.z,
                    dir.x * toCamera.y - dir.y * toCamera.x };
     const f32 sideLength = sqrtf(side.x * side.x + side.y * side.y + side.z * side.z);
@@ -101,10 +105,10 @@ static void MorphBallActor_UpdateTrail(MorphBallActor& ball, PlayState* play, co
         side = { side.x / sideLength, side.y / sideLength, side.z / sideLength };
     }
 
-    Vec3f p1 = { view.center.x + side.x * TRAIL_HALF_WIDTH, view.center.y + side.y * TRAIL_HALF_WIDTH,
-                 view.center.z + side.z * TRAIL_HALF_WIDTH };
-    Vec3f p2 = { view.center.x - side.x * TRAIL_HALF_WIDTH, view.center.y - side.y * TRAIL_HALF_WIDTH,
-                 view.center.z - side.z * TRAIL_HALF_WIDTH };
+    Vec3f p1 = { start.x + side.x * TRAIL_HALF_WIDTH, start.y + side.y * TRAIL_HALF_WIDTH,
+                 start.z + side.z * TRAIL_HALF_WIDTH };
+    Vec3f p2 = { start.x - side.x * TRAIL_HALF_WIDTH, start.y - side.y * TRAIL_HALF_WIDTH,
+                 start.z - side.z * TRAIL_HALF_WIDTH };
     EffectBlure_AddVertex(trail, &p1, &p2);
 }
 

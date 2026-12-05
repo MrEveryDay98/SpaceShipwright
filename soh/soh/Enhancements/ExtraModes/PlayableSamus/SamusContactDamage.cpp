@@ -1,0 +1,63 @@
+#include <libultraship/bridge/consolevariablebridge.h>
+
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/ShipInit.hpp"
+
+extern "C" {
+#include "z64.h"
+#include "macros.h"
+#include "functions.h"
+#include "variables.h"
+extern PlayState* gPlayState;
+}
+
+// Half a heart, in health units.
+static constexpr u32 CONTACT_DAMAGE = 8;
+static constexpr f32 CONTACT_KNOCKBACK_SPEED = 4.0f;
+static constexpr f32 CONTACT_KNOCKBACK_Y_VELOCITY = 4.0f;
+static constexpr u32 IMMUNE_STATE1 = PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_GETTING_ITEM;
+
+static Actor* sTouchedEnemy = nullptr;
+
+[[nodiscard]] static bool IsLivingEnemy(const Actor& actor) {
+    return ((actor.category == ACTORCAT_ENEMY) || (actor.category == ACTORCAT_BOSS)) && (actor.update != nullptr) &&
+           (actor.colChkInfo.health > 0);
+}
+
+// Read during the player's update, before its collider is reset for this frame's body contact check.
+static void RecordTouchedEnemy(va_list args, bool* should) {
+    const Player& player = *va_arg(args, Player*);
+    const Collider& body = player.cylinder.base;
+
+    sTouchedEnemy = nullptr;
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) &&
+        IsLivingEnemy(*body.oc)) {
+        sTouchedEnemy = body.oc;
+    }
+}
+
+// Applied after the player's update, which clears pending knockback, so the hit lands next frame.
+static void ApplyContactDamage() {
+    Actor* enemy = sTouchedEnemy;
+    sTouchedEnemy = nullptr;
+    if (enemy == nullptr) {
+        return;
+    }
+
+    const Player& player = *GET_PLAYER(gPlayState);
+    if ((player.invincibilityTimer != 0) || (player.stateFlags1 & IMMUNE_STATE1) || Player_InCsMode(gPlayState) ||
+        (gSaveContext.health <= 0)) {
+        return;
+    }
+    Actor_SetPlayerKnockbackSmall(gPlayState, enemy, CONTACT_KNOCKBACK_SPEED, enemy->yawTowardsPlayer,
+                                  CONTACT_KNOCKBACK_Y_VELOCITY, CONTACT_DAMAGE);
+}
+
+static void RegisterSamusContactDamage() {
+    sTouchedEnemy = nullptr;
+    COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { RecordTouchedEnemy(args, should); });
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ApplyContactDamage);
+}
+
+static RegisterShipInitFunc initFunc(RegisterSamusContactDamage, { CVAR_PLAYABLE_SAMUS_NAME });

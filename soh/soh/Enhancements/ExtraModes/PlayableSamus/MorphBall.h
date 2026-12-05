@@ -22,6 +22,8 @@ struct MorphBallView {
     Vec3f center = { 0.0f, 0.0f, 0.0f };
     Vec3f velocity = { 0.0f, 0.0f, 0.0f };
     MtxF rotation = {};
+    // Under a ceiling too low for Samus to stand, such as in a crawlspace.
+    bool lowCeiling = false;
 };
 
 [[nodiscard]] bool MorphBall_IsActive();
