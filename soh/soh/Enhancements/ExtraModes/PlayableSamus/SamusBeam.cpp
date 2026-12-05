@@ -1,6 +1,7 @@
 #include <optional>
 
 #include "soh/ActorDB.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/frame_interpolation.h"
@@ -48,6 +49,9 @@ static constexpr s16 MUZZLE_FLASH_FRAMES = 4;
 static constexpr s16 IMPACT_LIGHT_FRAMES = 10;
 static constexpr s16 MISSILE_BLAST_FRAMES = 2;
 static constexpr s32 CHARGED_IMPACT_SPARKLES = 12;
+static constexpr f32 MISSILE_MODEL_SCALE = 0.2f;
+static constexpr f32 MISSILE_MODEL_LENGTH = 98.0f;
+static constexpr s32 MISSILE_SMOKE_PUFFS = 3;
 
 static ColliderQuadInit sColliderInit = {
     {
@@ -127,6 +131,33 @@ static void SamusBeam_SpawnMissileExplosion(SamusBeam& beam, PlayState* play) {
 
     EffectSsBomb2_SpawnLayered(play, &beam.actor.world.pos, &velocity, &accel, 100, 19);
     SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 40, NA_SE_IT_BOMB_EXPLOSION);
+}
+
+static void SamusBeam_SpawnMissileTrail(SamusBeam& beam, PlayState* play) {
+    static Vec3f smokeVelocity = { 0.0f, 0.6f, 0.0f };
+    static Vec3f smokeAccel = { 0.0f, 0.1f, 0.0f };
+    static Color_RGBA8 smokePrimColor = { 200, 200, 200, 255 };
+    static Color_RGBA8 smokeEnvColor = { 90, 90, 90, 255 };
+    static Vec3f flameVelocity = { 0.0f, 0.0f, 0.0f };
+    static Color_RGBA8 flamePrimColor = { 255, 255, 100, 255 };
+    static Color_RGBA8 flameEnvColor = { 255, 50, 0, 0 };
+    const f32 tailOffset = MISSILE_MODEL_LENGTH * MISSILE_MODEL_SCALE / BEAM_SPEED;
+    Vec3f tail;
+
+    for (s32 i = 0; i < MISSILE_SMOKE_PUFFS; i++) {
+        const f32 t = -(static_cast<f32>(i) / MISSILE_SMOKE_PUFFS + tailOffset);
+        Vec3f pos = {
+            beam.actor.world.pos.x + beam.actor.velocity.x * t + Rand_CenteredFloat(4.0f),
+            beam.actor.world.pos.y + beam.actor.velocity.y * t + Rand_CenteredFloat(4.0f),
+            beam.actor.world.pos.z + beam.actor.velocity.z * t + Rand_CenteredFloat(4.0f),
+        };
+        func_8002836C(play, &pos, &smokeVelocity, &smokeAccel, &smokePrimColor, &smokeEnvColor, 120, 20, 12);
+    }
+
+    tail.x = beam.actor.world.pos.x - beam.actor.velocity.x * tailOffset;
+    tail.y = beam.actor.world.pos.y - beam.actor.velocity.y * tailOffset;
+    tail.z = beam.actor.world.pos.z - beam.actor.velocity.z * tailOffset;
+    func_8002836C(play, &tail, &flameVelocity, &flameVelocity, &flamePrimColor, &flameEnvColor, 80, 0, 6);
 }
 
 static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
@@ -259,12 +290,41 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
         return;
     }
 
+    if (beam.actor.params == SAMUS_SHOT_MISSILE) {
+        SamusBeam_SpawnMissileTrail(beam, play);
+    }
     SamusBeam_UpdateFlightLight(beam);
     SamusBeam_UpdateCollider(beam, play);
 }
 
+static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, Gfx* dList) {
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    Matrix_Translate(beam.actor.world.pos.x, beam.actor.world.pos.y, beam.actor.world.pos.z, MTXMODE_NEW);
+    Matrix_RotateY(BINANG_TO_RAD(beam.actor.world.rot.y), MTXMODE_APPLY);
+    Matrix_RotateX(BINANG_TO_RAD(beam.actor.world.rot.x), MTXMODE_APPLY);
+    // The model points along +Y with its base at the origin; turn it to face +Z and put its tip at the actor.
+    Matrix_RotateX(M_PI / 2, MTXMODE_APPLY);
+    Matrix_Scale(MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MTXMODE_APPLY);
+    Matrix_Translate(0.0f, -MISSILE_MODEL_LENGTH, 0.0f, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, dList);
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(thisx);
+
+    if (beam.actor.params == SAMUS_SHOT_MISSILE) {
+        Gfx* missileDL = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);
+        if (missileDL != nullptr) {
+            SamusBeam_DrawMissileModel(beam, play, missileDL);
+            return;
+        }
+    }
+
     const SamusShotInfo& info = GetShotInfo(beam);
     const f32 scale = info.drawScale * ((beam.age <= 1) ? MUZZLE_FLASH_SCALE : 1.0f);
 

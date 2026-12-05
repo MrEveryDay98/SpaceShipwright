@@ -132,7 +132,8 @@ Implemented, with no `soh/src` changes:
   - *Muzzle flash:* every shot holds at the cannon tip for its first frame and is drawn 1.6× bigger there. It carries a glowing point light that starts big and settles to a steady glow that travels with the shot.
   - *Charge light:* the orb carries a glowing point light whose radius (60 to 200) and brightness flicker randomly every frame. It goes from orange to yellow when full.
   - *Impacts:* each shot type keeps its light for 10 frames after impact, fading out. A charged shot also adds a large hit mark, an `EffectSsBlast` ring, 12 sparkles and the light-arrow explosion sound. The missile blast collider now lives in the same impact window, still for 2 frames.
-- **Not done yet:** missile ammo, a missile model, a mode indicator beyond the button color and sounds, and Samus-specific SFX.
+- **Missile model and trail (2026-12-05):** the user exported `object_missile` (Fast64, SoH XML) to `D:\SoH\Fas64 Exports\OOTSamus\alt\objects\object_missile`. Its internal refs already carry `objects/`, so the pack script copies it to `objects/object_missile/...` in `samus.o2r` (code constant `PLAYABLE_SAMUS_MISSILE_DL_PATH`). The model points along +Y, base at the origin, about 98 units long. It's drawn opaque at 0.2 scale (about 20 world units), turned to face the shot's yaw and pitch, with its tip at the actor position. Without the asset, missiles fall back to the red sparkle. Each flight frame spawns 3 grey dust puffs spread back from the tail over the last frame's path, plus one lit-arrow-style flame puff at the tail.
+- **Not done yet:** missile ammo, a mode indicator beyond the button color and sounds, and Samus-specific SFX.
 
 ### Milestone 4: morph ball
 The hardest part. It needs its own design pass when the milestone starts.
