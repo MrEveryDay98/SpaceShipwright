@@ -3536,6 +3536,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // LINK_IS_ADULT
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_USE_ADULT_PLAYER_HEIGHT,
+
+    // #### `result`
+    // ```c
     // INV_CONTENT(ITEM_ODD_MUSHROOM) == ITEM_EYEDROPS
     // ```
     // #### `args`

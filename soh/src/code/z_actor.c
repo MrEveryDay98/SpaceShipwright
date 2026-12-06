@@ -1405,7 +1405,7 @@ f32 Actor_HeightDiff(Actor* actorA, Actor* actorB) {
 f32 Player_GetHeight(Player* player) {
     f32 offset = (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) ? 32.0f : 0.0f;
 
-    if (LINK_IS_ADULT) {
+    if (GameInteractor_Should(VB_USE_ADULT_PLAYER_HEIGHT, LINK_IS_ADULT, player)) {
         return offset + 68.0f;
     } else {
         return offset + 44.0f;
@@ -2802,7 +2802,10 @@ void Actor_Draw(PlayState* play, Actor* actor) {
         }
     }
 
-    actor->draw(actor, play);
+    if (GameInteractor_ShouldActorDraw(actor)) {
+        actor->draw(actor, play);
+        GameInteractor_ExecuteOnActorDraw(actor);
+    }
 
     if (actor->colorFilterTimer != 0) {
         if (actor->colorFilterParams & 0x2000) {

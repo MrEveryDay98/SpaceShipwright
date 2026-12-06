@@ -130,7 +130,9 @@ void KaleidoScopeCall_Draw(PlayState* play) {
         if (((play->pauseCtx.state >= 4) && (play->pauseCtx.state <= 7)) ||
             ((play->pauseCtx.state >= 11) && (play->pauseCtx.state <= 18))) {
             if (gKaleidoMgrCurOvl == kaleidoScopeOvl) {
+                GameInteractor_ExecuteOnKaleidoDrawBegin();
                 sKaleidoScopeDrawFunc(play);
+                GameInteractor_ExecuteOnKaleidoDrawEnd();
             }
         }
     }
