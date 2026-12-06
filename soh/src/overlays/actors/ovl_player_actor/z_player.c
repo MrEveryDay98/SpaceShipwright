@@ -4928,6 +4928,9 @@ s32 Player_ActionHandler_12(Player* this, PlayState* play) {
 
     if (!(this->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) && (this->ledgeClimbType >= 2) &&
         (!(this->stateFlags1 & PLAYER_STATE1_IN_WATER) || (this->ageProperties->unk_14 > this->yDistToLedge))) {
+        if (!GameInteractor_Should(VB_PLAYER_CLIMB_ONTO_LEDGE, true, this)) {
+            return 0;
+        }
         sp3C = 0;
 
         if (func_808332B8(this)) {
@@ -5004,7 +5007,7 @@ s32 Player_ActionHandler_12(Player* this, PlayState* play) {
             return 1;
         }
     } else if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && (this->ledgeClimbType == 1) &&
-               (this->ledgeClimbDelayTimer >= 3)) {
+               (this->ledgeClimbDelayTimer >= 3) && GameInteractor_Should(VB_PLAYER_HOP_ONTO_LOW_LEDGE, true, this)) {
         temp = (this->yDistToLedge * 0.08f) + 5.5f;
         func_808389E8(this, &gPlayerAnim_link_normal_jump, temp, play);
         this->linearVelocity = 2.5f;
@@ -5724,6 +5727,10 @@ s32 func_8083A6AC(Player* this, PlayState* play) {
             sp50 = (sPrevFloorProperty == FLOOR_PROPERTY_6);
             if (!sp50 && (SurfaceType_GetWallFlags(&play->colCtx, sp84, sp80) & WALL_FLAG_CLIMBABLE)) {
                 sp50 = 1;
+            }
+
+            if (!sp50 && !GameInteractor_Should(VB_PLAYER_HANG_FROM_LEDGE_AFTER_WALKING_OFF, true, this)) {
+                return 0;
             }
 
             func_8083A5C4(play, this, sp84, sp54,

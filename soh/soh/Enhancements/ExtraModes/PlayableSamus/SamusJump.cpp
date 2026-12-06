@@ -18,8 +18,6 @@ void Player_Action_8084411C(Player* thisx, PlayState* play);
 
 // About 50 units high with the player's gravity of -1.
 static constexpr f32 JUMP_VELOCITY = 10.0f;
-// Ledges within about arm's reach above Samus's feet; vanilla grabs up to 150.
-static constexpr f32 LEDGE_GRAB_REACH = 65.0f;
 static constexpr f32 TARGETED_JUMP_SPEED = 6.0f;
 static constexpr f32 TARGETED_BACK_JUMP_SPEED = 5.0f;
 static constexpr f32 ROLL_START_FRAME = 2.0f;
@@ -100,7 +98,8 @@ static void JumpInsteadOfHop(va_list args, bool* should) {
     StartJump(player, play, yaw, backward ? TARGETED_BACK_JUMP_SPEED : TARGETED_JUMP_SPEED, backward ? -1 : 1);
 }
 
-static void FallOffLedges(va_list args, bool* should) {
+// Samus never jumps off, hangs from or climbs onto ledges; she jumps up and falls down.
+static void BlockLedgeMove(va_list args, bool* should) {
     const Player& player = *va_arg(args, Player*);
 
     if (PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
@@ -108,10 +107,11 @@ static void FallOffLedges(va_list args, bool* should) {
     }
 }
 
-static void LimitLedgeGrabReach(va_list args, bool* should) {
+// She can't jump while swimming, so she still climbs out of water.
+static void BlockLedgeClimbOnLand(va_list args, bool* should) {
     const Player& player = *va_arg(args, Player*);
 
-    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (player.yDistToLedge > LEDGE_GRAB_REACH)) {
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !(player.stateFlags1 & PLAYER_STATE1_IN_WATER)) {
         *should = false;
     }
 }
@@ -153,9 +153,13 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_ROLL_OR_TOGGLE_NAVI, CVAR_PLAYABLE_SAMUS_VALUE, { JumpInsteadOfRoll(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HOP_OR_ROLL_WHILE_TARGETING, CVAR_PLAYABLE_SAMUS_VALUE,
                    { JumpInsteadOfHop(args, should); });
-    COND_VB_SHOULD(VB_PLAYER_JUMP_OFF_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { FallOffLedges(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_JUMP_OFF_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeMove(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_AFTER_WALKING_OFF, CVAR_PLAYABLE_SAMUS_VALUE,
+                   { BlockLedgeMove(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING, CVAR_PLAYABLE_SAMUS_VALUE,
-                   { LimitLedgeGrabReach(args, should); });
+                   { BlockLedgeMove(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_HOP_ONTO_LOW_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeMove(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetJump);
 }

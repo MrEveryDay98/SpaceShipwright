@@ -2594,6 +2594,15 @@ typedef enum {
     // - `*int32_t` (arrowType)
     VB_PLAYER_ARROW_MAGIC_CONSUMPTION,
 
+    // Player_ActionHandler_12: walking or swimming into a ledge climbs up onto it.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_CLIMB_ONTO_LEDGE,
+
     // #### `result`
     // ```c
     // true
@@ -2621,6 +2630,15 @@ typedef enum {
     // - `*Player`
     VB_PLAYER_FIRST_PERSON_DECELERATE,
 
+    // Walking off a ledge that isn't climbable grabs its edge and hangs.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_HANG_FROM_LEDGE_AFTER_WALKING_OFF,
+
     // Falling against a wall below a ledge up to 150 units above grabs it and hangs.
     // #### `result`
     // ```c
@@ -2629,6 +2647,15 @@ typedef enum {
     // #### `args`
     // - `*Player`
     VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING,
+
+    // Player_ActionHandler_12: walking into a low ledge hops up onto it.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_HOP_ONTO_LOW_LEDGE,
 
     // Player_ActionHandler_10: A while Z-targeting side hops, backflips, rolls, jump slashes or jumps.
     // #### `result`
