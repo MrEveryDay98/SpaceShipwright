@@ -1,8 +1,14 @@
+#include <algorithm>
+#include <array>
+#include <utility>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -26,6 +32,20 @@ static constexpr f32 ROLL_MORPH_FRAMES = 3.0f;
 // The roll animation's curled-up pose, held while spinning.
 static constexpr f32 ROLL_CURL_FRAME = 8.0f;
 static constexpr s16 SPIN_SPEED = 0x2000;
+static constexpr f32 STICK_MAX = 60.0f;
+static constexpr f32 AIR_STEER_DEADZONE = 8.0f;
+static constexpr s16 AIR_TURN_STEP = 0x1800;
+// While spinning, the left limbs copy the right ones so Samus curls up evenly.
+static constexpr std::array<std::pair<s32, s32>, 6> MIRRORED_SPIN_LIMBS = { {
+    { PLAYER_LIMB_L_THIGH, PLAYER_LIMB_R_THIGH },
+    { PLAYER_LIMB_L_SHIN, PLAYER_LIMB_R_SHIN },
+    { PLAYER_LIMB_L_FOOT, PLAYER_LIMB_R_FOOT },
+    { PLAYER_LIMB_L_SHOULDER, PLAYER_LIMB_R_SHOULDER },
+    { PLAYER_LIMB_L_FOREARM, PLAYER_LIMB_R_FOREARM },
+    { PLAYER_LIMB_L_HAND, PLAYER_LIMB_R_HAND },
+} };
+static constexpr u32 FACING_LOCKED_STATE1 =
+    PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_PARALLEL;
 // Negative so the midair action neither swaps in its falling animation nor plays the fall scream.
 static constexpr s16 MIDAIR_KEEP_ANIMATION = -3;
 static constexpr u32 BLOCKING_STATE1 = PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_ON_HORSE |
@@ -33,11 +53,20 @@ static constexpr u32 BLOCKING_STATE1 = PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STA
                                        PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_FIRST_PERSON;
 
 static bool sJumping = false;
+static bool sSpinning = false;
+// A shot fired midair drops Samus into her falling pose and ends the space jump until she lands.
+static bool sShotInAir = false;
+// The A press that started the jump is still pressed on its first frame.
+static bool sJumpJustStarted = false;
 static s16 sSpinAngle = 0;
 static s16 sSpinDirection = 1;
 
 [[nodiscard]] static LinkAnimationHeader* RollAnimation() {
     return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_normal_landing_roll));
+}
+
+[[nodiscard]] static LinkAnimationHeader* FallAnimation() {
+    return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_normal_landing));
 }
 
 [[nodiscard]] static bool CanJump(const Player& player) {
@@ -57,14 +86,82 @@ static void StartJump(Player& player, PlayState* play, s16 yaw, f32 speed, s16 s
     player.linearVelocity = speed;
 
     sJumping = true;
+    sSpinning = false;
+    sShotInAir = false;
+    sJumpJustStarted = true;
     sSpinAngle = 0;
     sSpinDirection = spinDirection;
 }
 
-static void EndJump(Player& player) {
-    sJumping = false;
+bool SamusJump_IsScrewAttacking() {
+    return sJumping && sSpinning && SamusAbilities_IsOn(SamusAbility::ScrewAttack);
+}
+
+// The stick turns the jump toward where it points, relative to the camera, at up to running speed.
+static void SteerInAir(Player& player) {
+    f32 stickMagnitude;
+    s16 stickAngle;
+    func_80077D10(&stickMagnitude, &stickAngle, &gPlayState->state.input[0]);
+    if (stickMagnitude < AIR_STEER_DEADZONE) {
+        return;
+    }
+
+    const s16 inputYaw = static_cast<s16>(Camera_GetInputDirYaw(GET_ACTIVE_CAM(gPlayState)) + stickAngle);
+    Math_ScaledStepToS(&player.yaw, inputYaw, AIR_TURN_STEP);
+    player.linearVelocity = (R_RUN_SPEED_LIMIT / 100.0f) * std::min(stickMagnitude / STICK_MAX, 1.0f);
+    if (!(player.stateFlags1 & FACING_LOCKED_STATE1)) {
+        player.actor.shape.rot.y = player.yaw;
+    }
+}
+
+// Space jump: A in midair jumps again, as often as Samus likes, while she's spinning.
+static void UpdateSpaceJump(Player& player) {
+    if (sShotInAir || !SamusAbilities_IsOn(SamusAbility::SpaceJump) ||
+        !CHECK_BTN_ALL(gPlayState->state.input[0].press.button, BTN_A) ||
+        (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
+        return;
+    }
+
+    player.actor.velocity.y = JUMP_VELOCITY;
+    player.fallStartHeight = static_cast<s16>(player.actor.world.pos.y);
+    Player_PlaySfx(&player.actor, NA_SE_PL_JUMP);
+}
+
+static void StopSpin(Player& player) {
+    sSpinning = false;
     player.unk_6C2 = 0;
     SamusAudio_StopLoop(SamusLoop::Spin);
+}
+
+// Checks the action too: on the landing frame the jump is only noticed ending after other player hooks run.
+void SamusJump_OnShot(Player& player) {
+    if (!sJumping || sShotInAir || (player.actionFunc != Player_Action_8084411C) ||
+        (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
+        return;
+    }
+
+    sShotInAir = true;
+    StopSpin(player);
+    LinkAnimation_Change(gPlayState, &player.skelAnime, FallAnimation(), 1.0f, 0.0f, 0.0f, ANIMMODE_ONCE, 4.0f);
+    // Tells the midair action the falling animation is already set.
+    player.av2.actionVar2 = -1;
+}
+
+static void MirrorSpinPose(void* actor, bool* result) {
+    if (!sSpinning) {
+        return;
+    }
+
+    Vec3s* joints = static_cast<Player*>(actor)->skelAnime.jointTable;
+    for (const auto& [left, right] : MIRRORED_SPIN_LIMBS) {
+        joints[left] = joints[right];
+    }
+}
+
+static void EndJump(Player& player) {
+    sJumping = false;
+    sShotInAir = false;
+    StopSpin(player);
 }
 
 static void JumpInsteadOfRoll(va_list args, bool* should) {
@@ -124,24 +221,38 @@ static void UpdateSpin() {
 
     Player& player = *GET_PLAYER(gPlayState);
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime) || (player.actionFunc != Player_Action_8084411C) ||
-        (player.skelAnime.animation != RollAnimation()) || (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
+        (player.skelAnime.animation != (sShotInAir ? FallAnimation() : RollAnimation())) ||
+        (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
         EndJump(player);
         return;
     }
 
-    if (player.skelAnime.curFrame < ROLL_CURL_FRAME) {
+    SteerInAir(player);
+    if (!sJumpJustStarted) {
+        UpdateSpaceJump(player);
+    }
+    sJumpJustStarted = false;
+
+    if (sShotInAir || (player.skelAnime.curFrame < ROLL_CURL_FRAME)) {
         return;
     }
 
+    sSpinning = true;
     player.skelAnime.curFrame = ROLL_CURL_FRAME;
     player.skelAnime.playSpeed = 0.0f;
     sSpinAngle = static_cast<s16>(sSpinAngle + SPIN_SPEED * sSpinDirection);
     player.unk_6C2 = (sSpinAngle != 0) ? sSpinAngle : 1;
-    SamusAudio_SustainLoop(SamusLoop::Spin, SamusSfx::Flip, SamusSfx::Flip);
+    if (SamusJump_IsScrewAttacking()) {
+        SamusAudio_SustainLoop(SamusLoop::Spin, SamusSfx::ScrewAttackStart, SamusSfx::ScrewAttackLoop);
+    } else {
+        SamusAudio_SustainLoop(SamusLoop::Spin, SamusSfx::Flip, SamusSfx::Flip);
+    }
 }
 
 static void ResetJump(void* actor) {
     sJumping = false;
+    sSpinning = false;
+    sShotInAir = false;
     SamusAudio_StopLoop(SamusLoop::Spin);
 }
 
@@ -162,6 +273,7 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetJump);
+    COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, MirrorSpinPose);
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusJump, { CVAR_PLAYABLE_SAMUS_NAME });

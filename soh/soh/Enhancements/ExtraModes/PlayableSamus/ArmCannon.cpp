@@ -6,10 +6,12 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -162,6 +164,7 @@ static void FireShot(Player* player, SamusShotType type) {
 static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     sBeamCooldown = (type == SAMUS_SHOT_MISSILE) ? MISSILE_COOLDOWN_FRAMES : BEAM_COOLDOWN_FRAMES;
     sBeamPoseTimer = BEAM_POSE_FRAMES;
+    SamusJump_OnShot(*player);
 
     if (armRaised || (player->unk_6AD == 1)) {
         FireShot(player, type);
@@ -193,7 +196,7 @@ static void ResetCharge(Player* player) {
 }
 
 static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
-    if (sMissileMode || !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
+    if (sMissileMode || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) || !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
         if (sChargeFrames >= CHARGE_FULL_FRAMES) {
             RequestShot(player, SAMUS_SHOT_CHARGED_BEAM, armRaised);
         }
@@ -219,8 +222,11 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
 }
 
 static void UpdateMissileToggle(Player* player, const Input& input) {
-    if (!CHECK_BTN_ALL(input.press.button, BTN_CLEFT) || (gSaveContext.buttonStatus[1] == BTN_DISABLED) ||
-        (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
+    if (!SamusAbilities_IsOn(SamusAbility::Missiles)) {
+        sMissileMode = false;
+    }
+    if (!SamusAbilities_IsOn(SamusAbility::Missiles) || !CHECK_BTN_ALL(input.press.button, BTN_CLEFT) ||
+        (gSaveContext.buttonStatus[1] == BTN_DISABLED) || (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
         return;
     }
 

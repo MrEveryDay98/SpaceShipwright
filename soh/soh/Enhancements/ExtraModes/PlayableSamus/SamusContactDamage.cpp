@@ -1,6 +1,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAura.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -31,8 +32,9 @@ static void RecordTouchedEnemy(va_list args, bool* should) {
     const Collider& body = player.cylinder.base;
 
     sTouchedEnemy = nullptr;
-    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) &&
-        IsLivingEnemy(*body.oc)) {
+    // The screw attack and speed booster hurt the enemy instead.
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (SamusAura_GetMode() == SamusAuraMode::None) &&
+        (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) && IsLivingEnemy(*body.oc)) {
         sTouchedEnemy = body.oc;
     }
 }

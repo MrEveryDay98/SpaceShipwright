@@ -17,6 +17,8 @@ enum class SamusSfx : u8 {
     PickupAmmo,
     GrappleLoop,
     Flip,
+    ScrewAttackStart,
+    ScrewAttackLoop,
     Count,
 };
 

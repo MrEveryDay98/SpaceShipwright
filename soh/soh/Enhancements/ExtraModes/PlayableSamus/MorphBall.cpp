@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBallActor.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -131,10 +132,10 @@ static void Quaternion_ToMtxF(const Quaternion& q, MtxF& mf) {
 }
 
 [[nodiscard]] static bool CanMorph(const Player& player, PlayState* play) {
-    return IsGrounded(player) && !(player.stateFlags1 & MORPH_BLOCKING_STATE1) &&
-           !(player.stateFlags2 & MORPH_BLOCKING_STATE2) && (player.csAction == 0) && (player.unk_6AD == 0) &&
-           (player.meleeWeaponState == 0) && (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) &&
-           !Player_InCsMode(play);
+    return SamusAbilities_IsOn(SamusAbility::MorphBall) && IsGrounded(player) &&
+           !(player.stateFlags1 & MORPH_BLOCKING_STATE1) && !(player.stateFlags2 & MORPH_BLOCKING_STATE2) &&
+           (player.csAction == 0) && (player.unk_6AD == 0) && (player.meleeWeaponState == 0) &&
+           (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play);
 }
 
 [[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play) {
@@ -461,7 +462,8 @@ static void UpdateMorphBall(va_list args, bool* should) {
                 } else {
                     Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
                 }
-            } else if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
+            } else if (SamusAbilities_IsOn(SamusAbility::Bombs) &&
+                       CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
                 // Raw input: the arm cannon masks B on the player's copy.
                 SamusBombs_TryDrop(player, play);
             }

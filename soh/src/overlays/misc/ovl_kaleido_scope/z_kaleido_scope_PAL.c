@@ -1619,7 +1619,9 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->equipPageVtx,
                                                           sEquipmentTexs[gSaveContext.language]);
 
-            KaleidoScope_DrawEquipment(play);
+            if (GameInteractor_Should(VB_KALEIDO_DRAW_EQUIPMENT, true, play)) {
+                KaleidoScope_DrawEquipment(play);
+            }
         }
 
         if (pauseCtx->pageIndex != PAUSE_QUEST) {
@@ -1754,10 +1756,12 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->equipPageVtx,
                                                               sEquipmentTexs[gSaveContext.language]);
 
-                KaleidoScope_DrawEquipment(play);
+                if (GameInteractor_Should(VB_KALEIDO_DRAW_EQUIPMENT, true, play)) {
+                    KaleidoScope_DrawEquipment(play);
 
-                if (pauseCtx->cursorSpecialPos == 0) {
-                    KaleidoScope_DrawCursor(play, PAUSE_EQUIP);
+                    if (pauseCtx->cursorSpecialPos == 0) {
+                        KaleidoScope_DrawCursor(play, PAUSE_EQUIP);
+                    }
                 }
                 break;
         }

@@ -1780,6 +1780,15 @@ typedef enum {
     // - None
     VB_HOT_ROOM_DISTORTION,
 
+    // KaleidoScope_DrawPages: draws the Equipment page's items, player preview and cursor.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_KALEIDO_DRAW_EQUIPMENT,
+
     // #### `result`
     // ```c
     // true
