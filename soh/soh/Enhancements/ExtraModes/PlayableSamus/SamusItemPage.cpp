@@ -1,3 +1,4 @@
+#include <cmath>
 #include <string_view>
 
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -45,6 +46,7 @@ enum class CellKind : u8 {
     Story,
     Ability,
     Bombs,
+    Beam,
 };
 
 struct Cell {
@@ -85,7 +87,19 @@ struct Cell {
             if (item == ITEM_NONE) {
                 return { CellKind::Empty };
             }
-            return { CellKind::Story, item, static_cast<const char*>(gItemIcons[item]) };
+            const char* icon = static_cast<const char*>(gItemIcons[item]);
+            switch (item) {
+                case ITEM_ARROW_ICE:
+                    return { CellKind::Beam, item, icon,
+                             (SamusAbilities_GetBeam() == SamusBeamKind::Ice) ? "Ice Beam: on"
+                                                                              : "Ice Beam: A to switch on" };
+                case ITEM_ARROW_FIRE:
+                    return { CellKind::Beam, item, icon, "Fire Beam: not ready" };
+                case ITEM_ARROW_LIGHT:
+                    return { CellKind::Beam, item, icon, "Light Beam: not ready" };
+                default:
+                    return { CellKind::Story, item, icon };
+            }
         }
     }
 }
@@ -137,6 +151,17 @@ static void TryEquip(PlayState* play, const Cell& cell, s32 slot) {
     }
 }
 
+// The magic arrows pick Samus's beam instead of going on a button; only the Ice Beam exists so far.
+static void ToggleBeam(const Cell& cell) {
+    if ((cell.kind != CellKind::Beam) || (cell.item != ITEM_ARROW_ICE)) {
+        SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
+        return;
+    }
+    SamusAbilities_SetBeam((SamusAbilities_GetBeam() == SamusBeamKind::Ice) ? SamusBeamKind::Power
+                                                                            : SamusBeamKind::Ice);
+    SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
+}
+
 static void UpdateInput(PlayState* play) {
     PauseContext& pauseCtx = play->pauseCtx;
     const SamusPauseDirections directions = SamusPauseUi_ReadDirections(play);
@@ -152,6 +177,8 @@ static void UpdateInput(PlayState* play) {
         pauseCtx.cursorPoint[PAUSE_ITEM] = row * ITEM_COLUMNS + column;
     } else if (CHECK_BTN_ANY(play->state.input[0].press.button, EQUIP_BUTTONS)) {
         TryEquip(play, CellAt(slot), slot);
+    } else if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_A)) {
+        ToggleBeam(CellAt(slot));
     }
 }
 
@@ -167,15 +194,31 @@ static void UpdateCursorState(PauseContext& pauseCtx) {
         ((cell.kind == CellKind::Story) && (pauseCtx.cursorSpecialPos == 0)) ? cell.item : PAUSE_ITEM_NONE;
 }
 
-static void DrawEquippedOutlines(PlayState* play) {
+static void DrawOutline(PlayState* play, s32 cell, u8 r, u8 g, u8 b) {
     PauseContext& pauseCtx = play->pauseCtx;
+    Vtx* vtx = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx)));
+    const Vtx& icon = pauseCtx.itemVtx[cell * 4];
+    const s16 left = static_cast<s16>(icon.v.ob[0] - OUTLINE_INSET);
+    const s16 top = static_cast<s16>(icon.v.ob[1] + OUTLINE_INSET);
+    for (s32 corner = 0; corner < 4; corner++) {
+        vtx[corner] = pauseCtx.itemVtx[cell * 4 + corner];
+        vtx[corner].v.ob[0] = static_cast<s16>(left + ((corner & 1) ? ICON_SIZE : 0));
+        vtx[corner].v.ob[1] = static_cast<s16>(top - ((corner & 2) ? ICON_SIZE : 0));
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
-    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx.alpha);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, pauseCtx.alpha);
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 0);
+    gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
+    POLY_OPA_DISP =
+        KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, const_cast<char*>(gEquippedItemOutlineTex), ICON_SIZE, ICON_SIZE, 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void DrawEquippedOutlines(PlayState* play) {
     const size_t buttons =
         CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) ? ARRAY_COUNT(gSaveContext.equips.cButtonSlots) : 3;
     for (size_t i = 0; i < buttons; i++) {
@@ -185,21 +228,17 @@ static void DrawEquippedOutlines(PlayState* play) {
             (cell >= ITEM_SLOTS)) {
             continue;
         }
-
-        Vtx* vtx = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx)));
-        const Vtx& icon = pauseCtx.itemVtx[cell * 4];
-        const s16 left = static_cast<s16>(icon.v.ob[0] - OUTLINE_INSET);
-        const s16 top = static_cast<s16>(icon.v.ob[1] + OUTLINE_INSET);
-        for (s32 corner = 0; corner < 4; corner++) {
-            vtx[corner] = pauseCtx.itemVtx[cell * 4 + corner];
-            vtx[corner].v.ob[0] = static_cast<s16>(left + ((corner & 1) ? ICON_SIZE : 0));
-            vtx[corner].v.ob[1] = static_cast<s16>(top - ((corner & 2) ? ICON_SIZE : 0));
-        }
-        gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
-        POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, const_cast<char*>(gEquippedItemOutlineTex),
-                                                    ICON_SIZE, ICON_SIZE, 0);
+        DrawOutline(play, cell, 255, 255, 255);
     }
-    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// A pulsing blue frame marks the beam picked with A.
+static void DrawActiveBeamOutline(PlayState* play) {
+    if (SamusAbilities_GetBeam() != SamusBeamKind::Ice) {
+        return;
+    }
+    const f32 pulse = 0.5f + 0.5f * sinf(static_cast<f32>(play->state.frames) * 0.2f);
+    DrawOutline(play, SLOT_ARROW_ICE, static_cast<u8>(60 + 80 * pulse), static_cast<u8>(160 + 60 * pulse), 255);
 }
 
 static void DrawAmmoDigit(PlayState* play, s32 vtxIndex, s32 digit) {
@@ -270,6 +309,7 @@ static void DrawPage(PlayState* play) {
     }
 
     DrawEquippedOutlines(play);
+    DrawActiveBeamOutline(play);
     for (s32 slot = 0; slot < ITEM_SLOTS; slot++) {
         const Cell cell = CellAt(slot);
         if (cell.kind != CellKind::Empty) {

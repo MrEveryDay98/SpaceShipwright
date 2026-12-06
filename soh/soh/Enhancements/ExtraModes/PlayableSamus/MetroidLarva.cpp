@@ -1,0 +1,607 @@
+#include <cmath>
+#include <optional>
+
+#include "soh/ActorDB.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
+#include "soh/ResourceManagerHelpers.h"
+#include "soh/ShipInit.hpp"
+
+extern "C" {
+#include "z64.h"
+#include "macros.h"
+#include "functions.h"
+#include "variables.h"
+#include "overlays/actors/ovl_En_Bom/z_en_bom.h"
+}
+
+// A Metroid larva: floats about, charges and latches onto Samus on sight and drains her health. Only a morph ball bomb
+// knocks it off, and only missiles fired while it's frozen kill it.
+static constexpr const char* SKELETON_PATH = "__OTR__objects/object_metroidlarva/metroidArma";
+static constexpr const char* IDLE_ANIM_PATH = "__OTR__objects/object_metroidlarva/gMetroidLarvaIdleAnim";
+static constexpr const char* ATTACK_ANIM_PATH = "__OTR__objects/object_metroidlarva/gMetroidLarvaAttackAnim";
+
+static constexpr f32 MODEL_SCALE = 0.2f;
+// The model's middle, above its origin near the bottom.
+static constexpr f32 MODEL_CENTER_HEIGHT = 14.0f;
+static constexpr f32 FOCUS_HEIGHT = MODEL_CENTER_HEIGHT;
+static constexpr f32 MIN_FLOOR_CLEARANCE = 8.0f;
+static constexpr f32 TORSO_ABOVE_WAIST = 10.0f;
+// Roughly Samus's torso height above her feet, for floating about before it has seen her.
+static constexpr f32 IDLE_HOVER_HEIGHT = 25.0f;
+static constexpr f32 SIGHT_RANGE = 1000.0f;
+static constexpr f32 LOSE_RANGE = 1500.0f;
+static constexpr f32 WANDER_RADIUS = 150.0f;
+static constexpr f32 WANDER_ARRIVE_DISTANCE = 20.0f;
+static constexpr s16 WANDER_RETARGET_FRAMES = 60;
+static constexpr f32 FLOAT_SPEED = 2.0f;
+static constexpr f32 APPROACH_SPEED = 4.0f;
+static constexpr f32 STEER_RATE = 0.15f;
+// Hovering bob, in model units (scaled by MODEL_SCALE), and side to side sway.
+static constexpr f32 BOB_AMPLITUDE = 15.0f;
+static constexpr s16 BOB_STEP = 0x0600;
+static constexpr s16 SWAY_ANGLE = 0x0600;
+static constexpr s16 SWAY_STEP = 0x0380;
+// About 30 feet: the charge starts within this distance and never goes further.
+static constexpr f32 CHARGE_DISTANCE = 300.0f;
+static constexpr f32 CHARGE_SPEED = 22.0f;
+// A bomb blast this close to the morph ball shakes off a latched Metroid.
+static constexpr f32 BLAST_REACH_XZ = 70.0f;
+static constexpr f32 BLAST_REACH_BELOW = -30.0f;
+static constexpr f32 BLAST_REACH_ABOVE = 80.0f;
+static constexpr s16 CHARGE_WINDUP_FRAMES = 6;
+static constexpr f32 CHARGE_ANIM_SPEED = 1.5f;
+static constexpr s16 CHARGE_RECOVER_FRAMES = 15;
+static constexpr f32 RECOVER_DRAG = 0.8f;
+static constexpr f32 LATCH_DISTANCE = 30.0f;
+static constexpr f32 HEAD_LATCH_HEIGHT = 4.0f;
+static constexpr s16 DRAIN_INTERVAL = 20;
+static constexpr s16 DRAIN_AMOUNT = 4;
+static constexpr s16 STUN_FRAMES = 40;
+static constexpr s16 RELATCH_GRACE_FRAMES = 20;
+static constexpr f32 STUN_JUMP_SPEED = 6.0f;
+static constexpr f32 STUN_PUSH_SPEED = 4.0f;
+static constexpr f32 STUN_GRAVITY = 0.6f;
+static constexpr f32 STUN_DRAG = 0.9f;
+static constexpr s16 FREEZE_FRAMES = 100;
+static constexpr s16 KILL_HITS = 5;
+static constexpr s16 SUPER_MISSILE_HITS = 5;
+static constexpr u32 SAME_SHOT_FRAMES = 10;
+static constexpr s32 ICE_SHARDS = 6;
+
+enum class MetroidState : u8 {
+    Float,
+    Approach,
+    Charge,
+    Recover,
+    Latched,
+    Stunned,
+    Frozen,
+};
+
+typedef struct MetroidLarva {
+    Actor actor;
+    SkelAnime skelAnime;
+    ColliderCylinder collider;
+    MetroidState state;
+    s16 timer;
+    s16 drainTimer;
+    s16 latchCooldown;
+    s16 hits;
+    s16 bobPhase;
+    f32 chargeLeft;
+    Vec3f wanderTarget;
+    Actor* lastShot;
+    u32 lastShotFrame;
+} MetroidLarva;
+
+static ColliderCylinderInit sColliderInit = {
+    {
+        COLTYPE_NONE,
+        AT_NONE,
+        AC_ON | AC_TYPE_PLAYER,
+        OC1_ON | OC1_TYPE_ALL,
+        OC2_TYPE_1,
+        COLSHAPE_CYLINDER,
+    },
+    {
+        ELEMTYPE_UNK0,
+        { 0x00000000, 0x00, 0x00 },
+        { 0xFFCFFFFF, 0x00, 0x00 },
+        TOUCH_NONE,
+        BUMP_ON,
+        OCELEM_ON,
+    },
+    { 24, 40, -6, { 0, 0, 0 } },
+};
+
+[[nodiscard]] static bool IsSamus(const Player& player) {
+    return PlayableSamus_UsesSamusSkeleton(player.skelAnime);
+}
+
+[[nodiscard]] static Vec3f LatchPoint(const Player& player) {
+    if (IsSamus(player) && MorphBall_IsActive()) {
+        Vec3f point = MorphBall_GetView().center;
+        point.y += MORPH_BALL_RADIUS + HEAD_LATCH_HEIGHT;
+        return point;
+    }
+    Vec3f point = player.bodyPartsPos[PLAYER_BODYPART_HEAD];
+    point.y += HEAD_LATCH_HEIGHT;
+    return point;
+}
+
+// Where it hovers once it has seen the player: level with the torso.
+[[nodiscard]] static Vec3f TorsoHoverPoint(const Player& player) {
+    Vec3f point = player.bodyPartsPos[PLAYER_BODYPART_WAIST];
+    point.y += TORSO_ABOVE_WAIST - MODEL_CENTER_HEIGHT;
+    return point;
+}
+
+[[nodiscard]] static bool HasFloor(const Actor& actor) {
+    return actor.floorHeight > BGCHECK_Y_MIN;
+}
+
+[[nodiscard]] static bool CanSeePlayer(MetroidLarva& metroid, PlayState* play, Player& player) {
+    if (player.stateFlags1 & PLAYER_STATE1_DEAD) {
+        return false;
+    }
+    Vec3f eye = metroid.actor.focus.pos;
+    Vec3f target = player.actor.focus.pos;
+    if (Math_Vec3f_DistXYZ(&eye, &target) > SIGHT_RANGE) {
+        return false;
+    }
+    Vec3f hit;
+    CollisionPoly* poly = nullptr;
+    s32 bgId = 0;
+    return !BgCheck_EntityLineTest1(&play->colCtx, &eye, &target, &hit, &poly, true, true, true, true, &bgId);
+}
+
+static void SteerToward(MetroidLarva& metroid, Vec3f target, f32 speed) {
+    Vec3f diff;
+    const f32 distance = Math_Vec3f_DistXYZAndStoreDiff(&metroid.actor.world.pos, &target, &diff);
+    const f32 scale = (distance > 1.0f) ? speed / distance : 0.0f;
+    Vec3f& velocity = metroid.actor.velocity;
+    velocity.x += (diff.x * scale - velocity.x) * STEER_RATE;
+    velocity.y += (diff.y * scale - velocity.y) * STEER_RATE;
+    velocity.z += (diff.z * scale - velocity.z) * STEER_RATE;
+    Math_SmoothStepToS(&metroid.actor.shape.rot.y, Math_Vec3f_Yaw(&metroid.actor.world.pos, &target), 4, 0x1000, 0x100);
+}
+
+static void PickWanderTarget(MetroidLarva& metroid) {
+    const s16 angle = static_cast<s16>(static_cast<s32>(Rand_ZeroOne() * 0x10000));
+    const f32 radius = Rand_ZeroOne() * WANDER_RADIUS;
+    metroid.wanderTarget.x = metroid.actor.home.pos.x + Math_SinS(angle) * radius;
+    metroid.wanderTarget.y = metroid.actor.home.pos.y + IDLE_HOVER_HEIGHT;
+    metroid.wanderTarget.z = metroid.actor.home.pos.z + Math_CosS(angle) * radius;
+    metroid.timer = WANDER_RETARGET_FRAMES;
+}
+
+static void SpawnIceShards(MetroidLarva& metroid, PlayState* play) {
+    for (s32 i = 0; i < ICE_SHARDS; i++) {
+        Vec3f pos = { metroid.actor.focus.pos.x + Rand_CenteredFloat(40.0f),
+                      metroid.actor.focus.pos.y + Rand_CenteredFloat(32.0f),
+                      metroid.actor.focus.pos.z + Rand_CenteredFloat(40.0f) };
+        EffectSsEnIce_SpawnFlyingVec3f(play, &metroid.actor, &pos, 150, 150, 150, 250, 235, 245, 255, 2.0f);
+    }
+}
+
+static void PlayIdleLoop(MetroidLarva& metroid) {
+    Animation_MorphToLoop(&metroid.skelAnime, reinterpret_cast<AnimationHeader*>(const_cast<char*>(IDLE_ANIM_PATH)),
+                          -4.0f);
+}
+
+static void StartFloat(MetroidLarva& metroid) {
+    metroid.state = MetroidState::Float;
+    PlayIdleLoop(metroid);
+    PickWanderTarget(metroid);
+}
+
+static void StartApproach(MetroidLarva& metroid, bool screech) {
+    metroid.state = MetroidState::Approach;
+    PlayIdleLoop(metroid);
+    if (screech) {
+        Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_CRY);
+    }
+}
+
+// The attack animation plays once and holds its last frame until the charge is over.
+static void StartCharge(MetroidLarva& metroid) {
+    AnimationHeader* attack = reinterpret_cast<AnimationHeader*>(const_cast<char*>(ATTACK_ANIM_PATH));
+    metroid.state = MetroidState::Charge;
+    metroid.timer = CHARGE_WINDUP_FRAMES;
+    metroid.chargeLeft = CHARGE_DISTANCE;
+    Animation_Change(&metroid.skelAnime, attack, CHARGE_ANIM_SPEED, 0.0f, Animation_GetLastFrame(attack), ANIMMODE_ONCE,
+                     -2.0f);
+    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_CRY);
+}
+
+static void StartRecover(MetroidLarva& metroid) {
+    metroid.state = MetroidState::Recover;
+    metroid.timer = CHARGE_RECOVER_FRAMES;
+}
+
+static void StartLatch(MetroidLarva& metroid) {
+    metroid.state = MetroidState::Latched;
+    metroid.drainTimer = DRAIN_INTERVAL;
+    metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
+    PlayIdleLoop(metroid);
+    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
+}
+
+static void StartStun(MetroidLarva& metroid, Player& player) {
+    const s16 away = Math_Vec3f_Yaw(&player.actor.world.pos, &metroid.actor.world.pos);
+    metroid.state = MetroidState::Stunned;
+    metroid.timer = STUN_FRAMES;
+    metroid.latchCooldown = STUN_FRAMES + RELATCH_GRACE_FRAMES;
+    metroid.actor.velocity = { Math_SinS(away) * STUN_PUSH_SPEED, STUN_JUMP_SPEED, Math_CosS(away) * STUN_PUSH_SPEED };
+    PlayIdleLoop(metroid);
+    Actor_SetColorFilter(&metroid.actor, 0x4000, 200, 0, 10);
+    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DAM1);
+}
+
+static void StartFreeze(MetroidLarva& metroid, PlayState* play) {
+    if (metroid.state != MetroidState::Frozen) {
+        Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_FREEZE);
+        SpawnIceShards(metroid, play);
+    }
+    metroid.state = MetroidState::Frozen;
+    metroid.timer = FREEZE_FRAMES;
+    metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
+    metroid.actor.shape.rot.z = 0;
+}
+
+static void Die(MetroidLarva& metroid, PlayState* play) {
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    SpawnIceShards(metroid, play);
+    EffectSsDeadDb_Spawn(play, &metroid.actor.focus.pos, &zero, &zero, 120, 7, 255, 255, 255, 255, 0, 255, 120, 1, 9,
+                         1);
+    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DEAD);
+    Actor_Kill(&metroid.actor);
+}
+
+[[nodiscard]] static bool IsMissileShot(const Actor& shot) {
+    return (shot.id == SamusBeam_GetActorId()) &&
+           ((shot.params == SAMUS_SHOT_MISSILE) || (shot.params == SAMUS_SHOT_SUPER_MISSILE));
+}
+
+// A missile can hit with its body and then its blast, which counts once.
+[[nodiscard]] static bool IsRepeatShot(MetroidLarva& metroid, PlayState* play, Actor* shot) {
+    const bool repeat = (shot == metroid.lastShot) && (play->gameplayFrames - metroid.lastShotFrame < SAME_SHOT_FRAMES);
+    metroid.lastShot = shot;
+    metroid.lastShotFrame = play->gameplayFrames;
+    return repeat;
+}
+
+static void HandleHit(MetroidLarva& metroid, PlayState* play, Player& player) {
+    if (!(metroid.collider.base.acFlags & AC_HIT)) {
+        return;
+    }
+    metroid.collider.base.acFlags &= ~AC_HIT;
+
+    Actor* attacker = metroid.collider.base.ac;
+    const u32 dmgFlags =
+        (metroid.collider.info.acHitInfo != nullptr) ? metroid.collider.info.acHitInfo->toucher.dmgFlags : 0;
+
+    if ((attacker != nullptr) && (attacker->id == ACTOR_EN_BOM)) {
+        // Samus has to bomb herself in the morph ball to shake it off; Link can't morph, so any bomb does.
+        if (metroid.state == MetroidState::Latched) {
+            if (MorphBall_IsActive() || !IsSamus(player)) {
+                StartStun(metroid, player);
+            }
+        } else if (metroid.state != MetroidState::Frozen) {
+            StartStun(metroid, player);
+        }
+        return;
+    }
+
+    if ((attacker != nullptr) && IsMissileShot(*attacker)) {
+        if (IsRepeatShot(metroid, play, attacker)) {
+            return;
+        }
+        if (metroid.state == MetroidState::Frozen) {
+            metroid.hits += (attacker->params == SAMUS_SHOT_SUPER_MISSILE) ? SUPER_MISSILE_HITS : 1;
+            if (metroid.hits >= KILL_HITS) {
+                Die(metroid, play);
+                return;
+            }
+            Actor_SetColorFilter(&metroid.actor, 0x4000, 255, 0, 8);
+            Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DAM2);
+            return;
+        }
+    }
+
+    if ((dmgFlags & DMG_ARROW_ICE) && (metroid.state != MetroidState::Latched)) {
+        StartFreeze(metroid, play);
+        return;
+    }
+
+    if (metroid.state != MetroidState::Latched) {
+        Audio_PlayActorSound2(&metroid.actor, NA_SE_IT_SHIELD_REFLECT_SW);
+    }
+}
+
+static void UpdateFloat(MetroidLarva& metroid, PlayState* play, Player& player) {
+    if (CanSeePlayer(metroid, play, player)) {
+        StartApproach(metroid, true);
+        return;
+    }
+    if ((DECR(metroid.timer) == 0) ||
+        (Math_Vec3f_DistXZ(&metroid.actor.world.pos, &metroid.wanderTarget) < WANDER_ARRIVE_DISTANCE)) {
+        PickWanderTarget(metroid);
+    }
+    if (HasFloor(metroid.actor)) {
+        metroid.wanderTarget.y = metroid.actor.floorHeight + IDLE_HOVER_HEIGHT;
+    }
+    SteerToward(metroid, metroid.wanderTarget, FLOAT_SPEED);
+}
+
+// Closes in at torso height until the player is within charging distance.
+static void UpdateApproach(MetroidLarva& metroid, PlayState* play, Player& player) {
+    Vec3f latch = LatchPoint(player);
+    const f32 distance = Math_Vec3f_DistXYZ(&metroid.actor.world.pos, &latch);
+
+    if ((player.stateFlags1 & PLAYER_STATE1_DEAD) || (distance > LOSE_RANGE)) {
+        StartFloat(metroid);
+        return;
+    }
+    if ((distance <= CHARGE_DISTANCE) && (metroid.latchCooldown == 0) && CanSeePlayer(metroid, play, player)) {
+        StartCharge(metroid);
+        return;
+    }
+    SteerToward(metroid, TorsoHoverPoint(player), APPROACH_SPEED);
+}
+
+// A short windup facing the player, then a straight dash at where the player was, at most CHARGE_DISTANCE long.
+static void UpdateCharge(MetroidLarva& metroid, Player& player) {
+    Vec3f latch = LatchPoint(player);
+
+    if (metroid.timer > 0) {
+        metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
+        Math_SmoothStepToS(&metroid.actor.shape.rot.y, Math_Vec3f_Yaw(&metroid.actor.world.pos, &latch), 2, 0x2000,
+                           0x200);
+        if (--metroid.timer == 0) {
+            Vec3f diff;
+            const f32 distance = Math_Vec3f_DistXYZAndStoreDiff(&metroid.actor.world.pos, &latch, &diff);
+            const f32 scale = (distance > 1.0f) ? CHARGE_SPEED / distance : 0.0f;
+            metroid.actor.velocity = { diff.x * scale, diff.y * scale, diff.z * scale };
+            metroid.actor.shape.rot.y = Math_Vec3f_Yaw(&metroid.actor.world.pos, &latch);
+        }
+        return;
+    }
+
+    if ((Math_Vec3f_DistXYZ(&metroid.actor.world.pos, &latch) < LATCH_DISTANCE) &&
+        !(player.stateFlags1 & PLAYER_STATE1_DEAD)) {
+        StartLatch(metroid);
+        return;
+    }
+    metroid.chargeLeft -= CHARGE_SPEED;
+    if ((metroid.chargeLeft <= 0.0f) || (metroid.actor.bgCheckFlags & BGCHECKFLAG_WALL)) {
+        StartRecover(metroid);
+    }
+}
+
+static void UpdateRecover(MetroidLarva& metroid) {
+    metroid.actor.velocity.x *= RECOVER_DRAG;
+    metroid.actor.velocity.y *= RECOVER_DRAG;
+    metroid.actor.velocity.z *= RECOVER_DRAG;
+    if (DECR(metroid.timer) == 0) {
+        StartApproach(metroid, false);
+    }
+}
+
+[[nodiscard]] static bool DrainPaused(const Player& player) {
+    return player.stateFlags1 &
+           (PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING | PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_CUTSCENE);
+}
+
+// Checked directly rather than through the colliders, which often missed the Metroid perched on top of the ball.
+[[nodiscard]] static bool CaughtInBlast(PlayState* play, const Player& player) {
+    if (IsSamus(player) && !MorphBall_IsActive()) {
+        return false;
+    }
+    const Vec3f center = IsSamus(player) ? MorphBall_GetView().center : player.actor.world.pos;
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr; actor = actor->next) {
+        if ((actor->id != ACTOR_EN_BOM) || (actor->params != BOMB_EXPLOSION)) {
+            continue;
+        }
+        const f32 dx = center.x - actor->world.pos.x;
+        const f32 dz = center.z - actor->world.pos.z;
+        const f32 dy = center.y - actor->world.pos.y;
+        if ((sqrtf(dx * dx + dz * dz) < BLAST_REACH_XZ) && (dy > BLAST_REACH_BELOW) && (dy < BLAST_REACH_ABOVE)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void UpdateLatched(MetroidLarva& metroid, PlayState* play, Player& player) {
+    if (CaughtInBlast(play, player)) {
+        StartStun(metroid, player);
+        return;
+    }
+    metroid.actor.world.pos = LatchPoint(player);
+    metroid.actor.shape.rot.y = player.actor.shape.rot.y;
+
+    if (DrainPaused(player) || (DECR(metroid.drainTimer) != 0)) {
+        return;
+    }
+    metroid.drainTimer = DRAIN_INTERVAL;
+    Health_ChangeBy(play, -DRAIN_AMOUNT);
+    Actor_SetColorFilter(&player.actor, 0x4000, 255, 0, 6);
+    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
+}
+
+static void UpdateStunned(MetroidLarva& metroid) {
+    Vec3f& velocity = metroid.actor.velocity;
+    velocity.y -= STUN_GRAVITY;
+    velocity.x *= STUN_DRAG;
+    velocity.y *= STUN_DRAG;
+    velocity.z *= STUN_DRAG;
+    metroid.actor.shape.rot.z = static_cast<s16>(Math_SinS(static_cast<s16>(metroid.timer * 0x1800)) * 0x1000);
+
+    if (DECR(metroid.timer) == 0) {
+        metroid.actor.shape.rot.z = 0;
+        StartFloat(metroid);
+    }
+}
+
+static void UpdateFrozen(MetroidLarva& metroid, PlayState* play) {
+    Actor_SetColorFilter(&metroid.actor, 0, 120, 0, 2);
+    if (DECR(metroid.timer) == 0) {
+        SpawnIceShards(metroid, play);
+        StartFloat(metroid);
+    }
+}
+
+static void UpdateHoverPose(MetroidLarva& metroid, PlayState* play) {
+    switch (metroid.state) {
+        case MetroidState::Float:
+        case MetroidState::Approach:
+        case MetroidState::Recover: {
+            const s32 phase = static_cast<s32>(play->gameplayFrames) + metroid.bobPhase;
+            metroid.actor.shape.yOffset = Math_SinS(static_cast<s16>(phase * BOB_STEP)) * BOB_AMPLITUDE;
+            metroid.actor.shape.rot.z = static_cast<s16>(Math_SinS(static_cast<s16>(phase * SWAY_STEP)) * SWAY_ANGLE);
+            break;
+        }
+        case MetroidState::Charge:
+        case MetroidState::Latched:
+            metroid.actor.shape.yOffset = 0.0f;
+            metroid.actor.shape.rot.z = 0;
+            break;
+        default:
+            break;
+    }
+}
+
+static void KeepAboveFloor(Actor& actor) {
+    if (HasFloor(actor) && (actor.world.pos.y < actor.floorHeight + MIN_FLOOR_CLEARANCE)) {
+        actor.world.pos.y = actor.floorHeight + MIN_FLOOR_CLEARANCE;
+        actor.velocity.y = MAX(actor.velocity.y, 0.0f);
+    }
+}
+
+static void MetroidLarva_Init(Actor* thisx, PlayState* play) {
+    MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(thisx);
+
+    if (!ResourceMgr_FileExists(SKELETON_PATH) || !ResourceMgr_FileExists(IDLE_ANIM_PATH) ||
+        !ResourceMgr_FileExists(ATTACK_ANIM_PATH)) {
+        Actor_Kill(thisx);
+        return;
+    }
+
+    Actor_SetScale(thisx, MODEL_SCALE);
+    SkelAnime_InitFlex(play, &metroid.skelAnime,
+                       reinterpret_cast<FlexSkeletonHeader*>(const_cast<char*>(SKELETON_PATH)),
+                       reinterpret_cast<AnimationHeader*>(const_cast<char*>(IDLE_ANIM_PATH)), nullptr, nullptr, 0);
+    Collider_InitCylinder(play, &metroid.collider);
+    Collider_SetCylinder(play, &metroid.collider, thisx, &sColliderInit);
+    metroid.actor.colChkInfo.mass = MASS_IMMOVABLE;
+    metroid.actor.gravity = 0.0f;
+    metroid.hits = 0;
+    metroid.latchCooldown = 0;
+    metroid.lastShot = nullptr;
+    metroid.lastShotFrame = 0;
+    metroid.bobPhase = static_cast<s16>(Rand_ZeroOne() * 64.0f);
+    StartFloat(metroid);
+}
+
+static void MetroidLarva_Destroy(Actor* thisx, PlayState* play) {
+    MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(thisx);
+
+    if (metroid.skelAnime.skeleton == nullptr) {
+        return;
+    }
+    SkelAnime_Free(&metroid.skelAnime, play);
+    Collider_DestroyCylinder(play, &metroid.collider);
+}
+
+static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
+    MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(thisx);
+    Player& player = *GET_PLAYER(play);
+
+    HandleHit(metroid, play, player);
+    if (metroid.actor.update == nullptr) {
+        return;
+    }
+    DECR(metroid.latchCooldown);
+
+    switch (metroid.state) {
+        case MetroidState::Float:
+            UpdateFloat(metroid, play, player);
+            break;
+        case MetroidState::Approach:
+            UpdateApproach(metroid, play, player);
+            break;
+        case MetroidState::Charge:
+            UpdateCharge(metroid, player);
+            break;
+        case MetroidState::Recover:
+            UpdateRecover(metroid);
+            break;
+        case MetroidState::Latched:
+            UpdateLatched(metroid, play, player);
+            break;
+        case MetroidState::Stunned:
+            UpdateStunned(metroid);
+            break;
+        case MetroidState::Frozen:
+            UpdateFrozen(metroid, play);
+            break;
+    }
+
+    if (metroid.state != MetroidState::Frozen) {
+        SkelAnime_Update(&metroid.skelAnime);
+    }
+    UpdateHoverPose(metroid, play);
+    if (metroid.state != MetroidState::Latched) {
+        Actor_UpdatePos(&metroid.actor);
+        Actor_UpdateBgCheckInfo(play, &metroid.actor, 20.0f, 24.0f, 40.0f, 7);
+        KeepAboveFloor(metroid.actor);
+    }
+
+    metroid.actor.focus.pos = metroid.actor.world.pos;
+    metroid.actor.focus.pos.y += FOCUS_HEIGHT;
+    Collider_UpdateCylinder(&metroid.actor, &metroid.collider);
+    CollisionCheck_SetAC(play, &play->colChkCtx, &metroid.collider.base);
+    if (metroid.state != MetroidState::Latched) {
+        CollisionCheck_SetOC(play, &play->colChkCtx, &metroid.collider.base);
+    }
+}
+
+static void MetroidLarva_Draw(Actor* thisx, PlayState* play) {
+    MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(thisx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    SkelAnime_DrawFlexOpa(play, metroid.skelAnime.skeleton, metroid.skelAnime.jointTable, metroid.skelAnime.dListCount,
+                          nullptr, nullptr, thisx);
+}
+
+static s16 MetroidLarva_GetActorId() {
+    static std::optional<s16> sActorId;
+
+    if (!sActorId.has_value()) {
+        ActorDBInit init;
+        init.name = "En_Metroid_Larva";
+        init.desc = "Metroid Larva";
+        init.category = ACTORCAT_ENEMY;
+        init.flags = ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE | ACTOR_FLAG_UPDATE_CULLING_DISABLED |
+                     ACTOR_FLAG_DRAW_CULLING_DISABLED;
+        init.objectId = OBJECT_GAMEPLAY_KEEP;
+        init.instanceSize = sizeof(MetroidLarva);
+        init.init = MetroidLarva_Init;
+        init.destroy = MetroidLarva_Destroy;
+        init.update = MetroidLarva_Update;
+        init.draw = MetroidLarva_Draw;
+        sActorId = static_cast<s16>(ActorDB::Instance->AddEntry(init).entry.id);
+    }
+
+    return *sActorId;
+}
+
+// Registered at boot so the Actor Viewer can spawn it.
+static void RegisterMetroidLarva() {
+    static_cast<void>(MetroidLarva_GetActorId());
+}
+
+static RegisterShipInitFunc initFunc(RegisterMetroidLarva);

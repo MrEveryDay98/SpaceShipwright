@@ -13,6 +13,7 @@ static constexpr uint32_t ALL_ABILITIES = (1u << static_cast<uint32_t>(SamusAbil
 
 static uint32_t sOwned = ALL_ABILITIES;
 static uint32_t sSwitchedOff = 0;
+static uint32_t sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
 
 [[nodiscard]] static uint32_t Bit(SamusAbility ability) {
     return 1u << static_cast<uint32_t>(ability);
@@ -44,15 +45,35 @@ void SamusAbilities_ToggleOn(SamusAbility ability) {
     sSwitchedOff ^= Bit(ability);
 }
 
+bool SamusAbilities_OwnsBeam(SamusBeamKind beam) {
+    switch (beam) {
+        case SamusBeamKind::Ice:
+            return INV_CONTENT(ITEM_ARROW_ICE) == ITEM_ARROW_ICE;
+        default:
+            return true;
+    }
+}
+
+SamusBeamKind SamusAbilities_GetBeam() {
+    const auto beam = static_cast<SamusBeamKind>(sBeam);
+    return SamusAbilities_OwnsBeam(beam) ? beam : SamusBeamKind::Power;
+}
+
+void SamusAbilities_SetBeam(SamusBeamKind beam) {
+    sBeam = static_cast<uint32_t>(beam);
+}
+
 // Every file starts with all abilities on, including saves from before this section existed.
 static void InitAbilities(bool isDebug) {
     sOwned = ALL_ABILITIES;
     sSwitchedOff = 0;
+    sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
 }
 
 static void LoadAbilities() {
     SaveManager::Instance->LoadData("owned", sOwned, ALL_ABILITIES);
     SaveManager::Instance->LoadData("switchedOff", sSwitchedOff, 0u);
+    SaveManager::Instance->LoadData("beam", sBeam, static_cast<uint32_t>(SamusBeamKind::Power));
     sOwned &= ALL_ABILITIES;
     sSwitchedOff &= ALL_ABILITIES;
 }
@@ -60,6 +81,7 @@ static void LoadAbilities() {
 static void SaveAbilities(const SaveContext& saveContext, int sectionID, bool fullSave) {
     SaveManager::Instance->SaveData("owned", sOwned);
     SaveManager::Instance->SaveData("switchedOff", sSwitchedOff);
+    SaveManager::Instance->SaveData("beam", sBeam);
 }
 
 static void RegisterAbilitiesSave() {

@@ -41,6 +41,8 @@ static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { DMG_SPIN_MASTER, 25.0f, 200.0f, { 255, 255, 255 }, { 255, 210, 40 }, 320, 160, 420 },
     { DMG_EXPLOSIVE, 10.0f, 70.0f, { 255, 230, 200 }, { 255, 30, 0 }, 200, 100, 360 },
     { DMG_EXPLOSIVE, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
+    { DMG_ARROW_ICE, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
+    { DMG_ARROW_ICE, 25.0f, 200.0f, { 255, 255, 255 }, { 110, 200, 255 }, 320, 160, 420 },
 };
 
 static constexpr f32 BEAM_SPEED = 40.0f;
@@ -119,9 +121,10 @@ static void SamusBeam_SetLight(SamusBeam& beam, s16 radius) {
 }
 
 static void SamusBeam_SpawnChargedImpactEffects(SamusBeam& beam, PlayState* play) {
+    const bool ice = beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM;
     Vec3f zero = { 0.0f, 0.0f, 0.0f };
-    Color_RGBA8 primColor = { 255, 255, 230, 255 };
-    Color_RGBA8 envColor = { 255, 200, 0, 255 };
+    Color_RGBA8 primColor = ice ? Color_RGBA8{ 240, 250, 255, 255 } : Color_RGBA8{ 255, 255, 230, 255 };
+    Color_RGBA8 envColor = ice ? Color_RGBA8{ 80, 170, 255, 255 } : Color_RGBA8{ 255, 200, 0, 255 };
 
     EffectSsHitMark_SpawnCustomScale(play, 0, 400, &beam.actor.world.pos);
     EffectSsBlast_Spawn(play, &beam.actor.world.pos, &zero, &zero, &primColor, &envColor, 100, 450, 35, 10);
@@ -175,6 +178,7 @@ static void SamusBeam_SpawnMissileTrail(SamusBeam& beam, PlayState* play) {
 static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
     switch (beam.actor.params) {
         case SAMUS_SHOT_CHARGED_BEAM:
+        case SAMUS_SHOT_CHARGED_ICE_BEAM:
             SamusBeam_SpawnChargedImpactEffects(beam, play);
             break;
         case SAMUS_SHOT_MISSILE:

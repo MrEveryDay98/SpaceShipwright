@@ -26,7 +26,7 @@ extern PlayState* gPlayState;
 }
 
 static constexpr u8 BEAM_COOLDOWN_FRAMES = 8;
-static constexpr u8 MISSILE_COOLDOWN_FRAMES = 20;
+static constexpr u8 MISSILE_COOLDOWN_FRAMES = 10;
 static constexpr u8 BEAM_POSE_FRAMES = 12;
 static constexpr u8 CHARGE_ORB_DELAY_FRAMES = 8;
 static constexpr u8 CHARGE_FULL_FRAMES = 40;
@@ -148,6 +148,7 @@ static void FireShot(Player* player, SamusShotType type) {
 
     switch (type) {
         case SAMUS_SHOT_CHARGED_BEAM:
+        case SAMUS_SHOT_CHARGED_ICE_BEAM:
             if (!SamusAudio_Play(SamusSfx::ChargedShot)) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_MAGIC_ARROW_SHOT);
             }
@@ -182,9 +183,16 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     }
 }
 
+[[nodiscard]] static SamusShotType BeamShot(bool charged) {
+    if (SamusAbilities_GetBeam() == SamusBeamKind::Ice) {
+        return charged ? SAMUS_SHOT_CHARGED_ICE_BEAM : SAMUS_SHOT_ICE_BEAM;
+    }
+    return charged ? SAMUS_SHOT_CHARGED_BEAM : SAMUS_SHOT_POWER_BEAM;
+}
+
 static void PressFire(Player* player, bool armRaised) {
     if (sMode == CannonMode::Beam) {
-        RequestShot(player, SAMUS_SHOT_POWER_BEAM, armRaised);
+        RequestShot(player, BeamShot(false), armRaised);
         return;
     }
 
@@ -209,7 +217,7 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     if ((sMode != CannonMode::Beam) || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) ||
         !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
         if (sChargeFrames >= CHARGE_FULL_FRAMES) {
-            RequestShot(player, SAMUS_SHOT_CHARGED_BEAM, armRaised);
+            RequestShot(player, BeamShot(true), armRaised);
         }
         ResetCharge(player);
         return;

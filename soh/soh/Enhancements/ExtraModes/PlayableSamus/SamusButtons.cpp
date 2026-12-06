@@ -41,9 +41,23 @@ static void RestoreCLeftButtonColor() {
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
 }
 
-// Samus absorbs these into her suit: bombs drop from the morph ball, and the Bow and Hammer become missiles.
+// Samus absorbs these into her suit: bombs drop from the morph ball, the Bow and Hammer become missiles and the
+// magic arrows become beams.
 [[nodiscard]] static bool IsAbsorbedItem(s32 item) {
-    return (item == ITEM_BOMB) || (item == ITEM_BOW) || (item == ITEM_HAMMER);
+    switch (item) {
+        case ITEM_BOMB:
+        case ITEM_BOW:
+        case ITEM_HAMMER:
+        case ITEM_ARROW_FIRE:
+        case ITEM_ARROW_ICE:
+        case ITEM_ARROW_LIGHT:
+        case ITEM_BOW_ARROW_FIRE:
+        case ITEM_BOW_ARROW_ICE:
+        case ITEM_BOW_ARROW_LIGHT:
+            return true;
+        default:
+            return false;
+    }
 }
 
 static void RemoveAbsorbedItemsFromButtons() {
