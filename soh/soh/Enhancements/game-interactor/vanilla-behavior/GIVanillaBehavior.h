@@ -727,6 +727,15 @@ typedef enum {
     // - `*int16_t` (item id)
     VB_DRAW_AMMO_COUNT,
 
+    // Interface_Draw: draws the B button's item icon (and its ammo count on horseback or in minigames).
+    // #### `result`
+    // ```c
+    // gSaveContext.equips.buttonItems[0] != ITEM_NONE
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_DRAW_B_BUTTON_ITEM,
+
     // #### `result`
     // ```c
     // true
@@ -752,6 +761,16 @@ typedef enum {
     // #### `args`
     // - None
     VB_DRAW_EPONA_BOOST_CARROTS,
+
+    // Interface_Draw: the item icon flying from the pause menu to its button while equipping comes from gItemIcons.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `int32_t` (pauseCtx->equipTargetItem)
+    // - `void**` (texture to draw instead when the result is false)
+    VB_DRAW_EQUIP_ANIMATION_ITEM_ICON,
 
     // #### `args`
     // - `Player*` player
@@ -1788,6 +1807,15 @@ typedef enum {
     // #### `args`
     // - `*PlayState`
     VB_KALEIDO_DRAW_EQUIPMENT,
+
+    // KaleidoScope_DrawPages: draws the Select Item page's items and cursor and handles its input.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_KALEIDO_DRAW_ITEM_SELECT,
 
     // #### `result`
     // ```c

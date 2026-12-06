@@ -10,6 +10,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -37,8 +38,14 @@ static constexpr u32 BEAM_BLOCKING_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE
 
 static u8 sBeamCooldown = 0;
 static u8 sBeamPoseTimer = 0;
+enum class CannonMode : u8 {
+    Beam,
+    Missile,
+    SuperMissile,
+};
+
 static u8 sChargeFrames = 0;
-static bool sMissileMode = false;
+static CannonMode sMode = CannonMode::Beam;
 static std::optional<SamusShotType> sPendingShot;
 static Vec3s sBeamPoseJoints[PLAYER_LIMB_BUF_COUNT];
 
@@ -146,6 +153,7 @@ static void FireShot(Player* player, SamusShotType type) {
             }
             break;
         case SAMUS_SHOT_MISSILE:
+        case SAMUS_SHOT_SUPER_MISSILE:
             if (!SamusAudio_Play(SamusSfx::MissileShot)) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_SLING_SHOT);
             }
@@ -162,7 +170,8 @@ static void FireShot(Player* player, SamusShotType type) {
 
 // A lowered arm is raised this frame and drawn in the aiming pose before the shot leaves the cannon tip.
 static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
-    sBeamCooldown = (type == SAMUS_SHOT_MISSILE) ? MISSILE_COOLDOWN_FRAMES : BEAM_COOLDOWN_FRAMES;
+    sBeamCooldown = ((type == SAMUS_SHOT_MISSILE) || (type == SAMUS_SHOT_SUPER_MISSILE)) ? MISSILE_COOLDOWN_FRAMES
+                                                                                         : BEAM_COOLDOWN_FRAMES;
     sBeamPoseTimer = BEAM_POSE_FRAMES;
     SamusJump_OnShot(*player);
 
@@ -174,17 +183,18 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
 }
 
 static void PressFire(Player* player, bool armRaised) {
-    if (!sMissileMode) {
+    if (sMode == CannonMode::Beam) {
         RequestShot(player, SAMUS_SHOT_POWER_BEAM, armRaised);
         return;
     }
 
-    if (!SamusMissiles_Consume()) {
+    const bool super = sMode == CannonMode::SuperMissile;
+    if (!SamusMissiles_Consume(super ? SAMUS_SUPER_MISSILE_COST : 1)) {
         sBeamCooldown = MISSILE_COOLDOWN_FRAMES;
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
         return;
     }
-    RequestShot(player, SAMUS_SHOT_MISSILE, armRaised);
+    RequestShot(player, super ? SAMUS_SHOT_SUPER_MISSILE : SAMUS_SHOT_MISSILE, armRaised);
 }
 
 static void ResetCharge(Player* player) {
@@ -196,7 +206,8 @@ static void ResetCharge(Player* player) {
 }
 
 static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
-    if (sMissileMode || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) || !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
+    if ((sMode != CannonMode::Beam) || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) ||
+        !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
         if (sChargeFrames >= CHARGE_FULL_FRAMES) {
             RequestShot(player, SAMUS_SHOT_CHARGED_BEAM, armRaised);
         }
@@ -221,20 +232,39 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     sBeamPoseTimer = BEAM_POSE_FRAMES;
 }
 
-static void UpdateMissileToggle(Player* player, const Input& input) {
-    if (!SamusAbilities_IsOn(SamusAbility::Missiles)) {
-        sMissileMode = false;
-    }
-    if (!SamusAbilities_IsOn(SamusAbility::Missiles) || !CHECK_BTN_ALL(input.press.button, BTN_CLEFT) ||
-        (gSaveContext.buttonStatus[1] == BTN_DISABLED) || (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
-        return;
-    }
+[[nodiscard]] static u8 ModeItem(CannonMode mode) {
+    return (mode == CannonMode::SuperMissile) ? SAMUS_ITEM_SUPER_MISSILE : SAMUS_ITEM_MISSILE;
+}
 
-    sMissileMode = !sMissileMode;
-    ResetCharge(player);
+[[nodiscard]] static bool IsOnCButton(u8 item) {
+    for (size_t button = 1; button <= 3; button++) {
+        if (gSaveContext.equips.buttonItems[button] == item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Pressing a missile item's C button switches B to it, and pressing it again goes back to the beam.
+static void ToggleMode(CannonMode mode) {
+    sMode = (sMode == mode) ? CannonMode::Beam : mode;
+    ResetCharge(GET_PLAYER(gPlayState));
     if (!SamusAudio_Play(SamusSfx::MissileSelect)) {
-        Audio_PlaySfxGeneral(sMissileMode ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN, &gSfxDefaultPos, 4,
-                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        Audio_PlaySfxGeneral((sMode != CannonMode::Beam) ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN,
+                             &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultReverb);
+    }
+}
+
+static void UseMissileItem(va_list args, bool* should) {
+    const s32 item = va_arg(args, s32);
+
+    if (item == SAMUS_ITEM_MISSILE) {
+        ToggleMode(CannonMode::Missile);
+        *should = false;
+    } else if (item == SAMUS_ITEM_SUPER_MISSILE) {
+        ToggleMode(CannonMode::SuperMissile);
+        *should = false;
     }
 }
 
@@ -256,6 +286,8 @@ static void UpdateArmCannon() {
         sBeamPoseTimer = 0;
         if (sPendingShot == SAMUS_SHOT_MISSILE) {
             SamusMissiles_Add(1);
+        } else if (sPendingShot == SAMUS_SHOT_SUPER_MISSILE) {
+            SamusMissiles_Add(SAMUS_SUPER_MISSILE_COST);
         }
         sPendingShot.reset();
         return;
@@ -268,7 +300,9 @@ static void UpdateArmCannon() {
 
     const bool armRaised = sBeamPoseTimer != 0;
 
-    UpdateMissileToggle(player, input);
+    if ((sMode != CannonMode::Beam) && !IsOnCButton(ModeItem(sMode))) {
+        sMode = CannonMode::Beam;
+    }
 
     if ((sBeamCooldown == 0) && CHECK_BTN_ALL(input.press.button, BTN_B)) {
         PressFire(player, armRaised);
@@ -284,28 +318,23 @@ static void UpdateArmCannon() {
 static void SuppressArmCannonButtons(va_list args) {
     const Player* player = static_cast<Player*>(va_arg(args, void*));
     Input* input = static_cast<Input*>(va_arg(args, void*));
-    u16 suppressed = 0;
 
-    if (PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
-        suppressed |= BTN_CLEFT;
-    }
     if (UsesArmCannonOnB(*player)) {
-        suppressed |= BTN_B;
+        input->cur.button &= static_cast<u16>(~BTN_B);
+        input->press.button &= static_cast<u16>(~BTN_B);
     }
-
-    input->cur.button &= static_cast<u16>(~suppressed);
-    input->press.button &= static_cast<u16>(~suppressed);
 }
 
 static void RegisterArmCannon() {
     sBeamCooldown = 0;
     sBeamPoseTimer = 0;
     sChargeFrames = 0;
-    sMissileMode = false;
+    sMode = CannonMode::Beam;
     sPendingShot.reset();
     SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
+    COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseMissileItem(args, should); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterArmCannon, { CVAR_PLAYABLE_SAMUS_NAME });

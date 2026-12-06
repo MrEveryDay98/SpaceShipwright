@@ -31,7 +31,7 @@ static constexpr f32 ROLL_PLAY_SPEED = 1.5f;
 static constexpr f32 ROLL_MORPH_FRAMES = 3.0f;
 // The roll animation's curled-up pose, held while spinning.
 static constexpr f32 ROLL_CURL_FRAME = 8.0f;
-static constexpr s16 SPIN_SPEED = 0x2000;
+static constexpr s16 SPIN_SPEED = 0x4000;
 static constexpr f32 STICK_MAX = 60.0f;
 static constexpr f32 AIR_STEER_DEADZONE = 8.0f;
 static constexpr s16 AIR_TURN_STEP = 0x1800;

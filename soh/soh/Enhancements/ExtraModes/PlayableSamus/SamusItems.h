@@ -1,0 +1,21 @@
+#pragma once
+
+#include <libultraship/libultra/types.h>
+
+// Mod-only C button items, past SoH's own custom items and below the magic arrow equip ids (0xBF).
+inline constexpr u8 SAMUS_ITEM_MISSILE = 0xA0;
+inline constexpr u8 SAMUS_ITEM_SUPER_MISSILE = 0xA1;
+
+enum class SamusIcon : u8 {
+    Missile,
+    Grapple,
+    SuperMissile,
+    Bomb,
+};
+
+[[nodiscard]] bool SamusItems_IsCustom(s32 item);
+[[nodiscard]] bool SamusItems_IsGrapple(s32 item);
+// The user's icon from the mod archive, or a vanilla stand-in when it isn't installed.
+[[nodiscard]] const char* SamusItems_Icon(SamusIcon icon);
+// The icon a button item shows as Samus, or nullptr for items that keep their vanilla icon.
+[[nodiscard]] const char* SamusItems_ButtonIcon(s32 item);

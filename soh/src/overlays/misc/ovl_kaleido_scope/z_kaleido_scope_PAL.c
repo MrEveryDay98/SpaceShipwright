@@ -1602,7 +1602,9 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->itemPageVtx,
                                                           sSelectItemTexs[gSaveContext.language]);
 
-            KaleidoScope_DrawItemSelect(play);
+            if (GameInteractor_Should(VB_KALEIDO_DRAW_ITEM_SELECT, true, play)) {
+                KaleidoScope_DrawItemSelect(play);
+            }
         }
 
         if (pauseCtx->pageIndex != PAUSE_EQUIP) {
@@ -1689,7 +1691,9 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->itemPageVtx,
                                                               sSelectItemTexs[gSaveContext.language]);
 
-                KaleidoScope_DrawItemSelect(play);
+                if (GameInteractor_Should(VB_KALEIDO_DRAW_ITEM_SELECT, true, play)) {
+                    KaleidoScope_DrawItemSelect(play);
+                }
                 break;
 
             case PAUSE_MAP:

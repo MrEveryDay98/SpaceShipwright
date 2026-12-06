@@ -2,6 +2,12 @@
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 
+extern "C" {
+#include "z64.h"
+#include "macros.h"
+#include "variables.h"
+}
+
 static constexpr const char* ABILITIES_SAVE_SECTION = "playableSamusAbilities";
 static constexpr uint32_t ALL_ABILITIES = (1u << static_cast<uint32_t>(SamusAbility::Count)) - 1;
 
@@ -12,12 +18,26 @@ static uint32_t sSwitchedOff = 0;
     return 1u << static_cast<uint32_t>(ability);
 }
 
+[[nodiscard]] static bool IsButtonAbility(SamusAbility ability) {
+    return (ability == SamusAbility::Missiles) || (ability == SamusAbility::GrappleBeam) ||
+           (ability == SamusAbility::SuperMissile);
+}
+
 bool SamusAbilities_Owns(SamusAbility ability) {
-    return (sOwned & Bit(ability)) != 0;
+    switch (ability) {
+        case SamusAbility::Missiles:
+            return true;
+        case SamusAbility::GrappleBeam:
+            return INV_CONTENT(ITEM_HOOKSHOT) != ITEM_NONE;
+        case SamusAbility::SuperMissile:
+            return INV_CONTENT(ITEM_HAMMER) == ITEM_HAMMER;
+        default:
+            return (sOwned & Bit(ability)) != 0;
+    }
 }
 
 bool SamusAbilities_IsOn(SamusAbility ability) {
-    return SamusAbilities_Owns(ability) && !(sSwitchedOff & Bit(ability));
+    return SamusAbilities_Owns(ability) && (IsButtonAbility(ability) || !(sSwitchedOff & Bit(ability)));
 }
 
 void SamusAbilities_ToggleOn(SamusAbility ability) {

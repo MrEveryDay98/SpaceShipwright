@@ -40,6 +40,7 @@ static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { DMG_ARROW_NORMAL, 10.0f, 80.0f, { 255, 255, 200 }, { 255, 140, 0 }, 220, 90, 160 },
     { DMG_SPIN_MASTER, 25.0f, 200.0f, { 255, 255, 255 }, { 255, 210, 40 }, 320, 160, 420 },
     { DMG_EXPLOSIVE, 10.0f, 70.0f, { 255, 230, 200 }, { 255, 30, 0 }, 200, 100, 360 },
+    { DMG_EXPLOSIVE, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
 };
 
 static constexpr f32 BEAM_SPEED = 40.0f;
@@ -50,6 +51,7 @@ static constexpr s16 IMPACT_LIGHT_FRAMES = 10;
 static constexpr s16 MISSILE_BLAST_FRAMES = 2;
 static constexpr s32 CHARGED_IMPACT_SPARKLES = 12;
 static constexpr f32 MISSILE_MODEL_SCALE = 0.2f;
+static constexpr f32 SUPER_MISSILE_MODEL_SCALE = 0.3f;
 static constexpr f32 MISSILE_MODEL_TIP_Y = 98.0f;
 static constexpr f32 MISSILE_MODEL_LENGTH = 126.0f;
 static constexpr s32 MISSILE_SMOKE_PUFFS = 3;
@@ -94,8 +96,16 @@ static ColliderCylinderInit sBlastColliderInit = {
     { 60, 60, -30, { 0, 0, 0 } },
 };
 
+// A super missile's bigger blast also goes off on a direct hit, so a hit enemy takes both.
+static constexpr Cylinder16 SUPER_MISSILE_BLAST_DIM = { 90, 90, -45, { 0, 0, 0 } };
+static constexpr u8 SUPER_MISSILE_BLAST_DAMAGE = 0x10;
+
 [[nodiscard]] static const SamusShotInfo& GetShotInfo(const SamusBeam& beam) {
     return sShotInfo[beam.actor.params];
+}
+
+[[nodiscard]] static bool IsMissile(const SamusBeam& beam) {
+    return (beam.actor.params == SAMUS_SHOT_MISSILE) || (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE);
 }
 
 static void SamusBeam_SetLight(SamusBeam& beam, s16 radius) {
@@ -130,7 +140,8 @@ static void SamusBeam_SpawnMissileExplosion(SamusBeam& beam, PlayState* play) {
     Vec3f velocity = { 0.0f, 0.0f, 0.0f };
     Vec3f accel = { 0.0f, 0.1f, 0.0f };
 
-    EffectSsBomb2_SpawnLayered(play, &beam.actor.world.pos, &velocity, &accel, 100, 19);
+    EffectSsBomb2_SpawnLayered(play, &beam.actor.world.pos, &velocity, &accel,
+                               (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) ? 160 : 100, 19);
     SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 40, NA_SE_IT_BOMB_EXPLOSION);
 }
 
@@ -169,6 +180,10 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
         case SAMUS_SHOT_MISSILE:
             SamusBeam_SpawnMissileExplosion(beam, play);
             beam.blastActive = !hitActor;
+            break;
+        case SAMUS_SHOT_SUPER_MISSILE:
+            SamusBeam_SpawnMissileExplosion(beam, play);
+            beam.blastActive = true;
             break;
         default:
             EffectSsHitMark_SpawnCustomScale(play, 0, 150, &beam.actor.world.pos);
@@ -233,6 +248,10 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
     beam.collider.info.toucher.dmgFlags = GetShotInfo(beam).dmgFlags;
     Collider_InitCylinder(play, &beam.blastCollider);
     Collider_SetCylinder(play, &beam.blastCollider, &beam.actor, &sBlastColliderInit);
+    if (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) {
+        beam.blastCollider.dim = SUPER_MISSILE_BLAST_DIM;
+        beam.blastCollider.info.toucher.damage = SUPER_MISSILE_BLAST_DAMAGE;
+    }
 
     Lights_PointGlowSetInfo(&beam.lightInfo, 0, 0, 0, 255, 255, 255, 0);
     beam.lightNode = LightContext_InsertLight(play, &play->lightCtx, &beam.lightInfo);
@@ -291,7 +310,7 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
         return;
     }
 
-    if (beam.actor.params == SAMUS_SHOT_MISSILE) {
+    if (IsMissile(beam)) {
         SamusBeam_SpawnMissileTrail(beam, play);
     }
     SamusBeam_UpdateFlightLight(beam);
@@ -307,7 +326,8 @@ static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, G
     Matrix_RotateX(BINANG_TO_RAD(beam.actor.world.rot.x), MTXMODE_APPLY);
     // The model points along +Y; turn it to face +Z and put its tip at the actor.
     Matrix_RotateX(M_PI / 2, MTXMODE_APPLY);
-    Matrix_Scale(MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MISSILE_MODEL_SCALE, MTXMODE_APPLY);
+    const f32 scale = (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) ? SUPER_MISSILE_MODEL_SCALE : MISSILE_MODEL_SCALE;
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
     Matrix_Translate(0.0f, -MISSILE_MODEL_TIP_Y, 0.0f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPDisplayList(POLY_OPA_DISP++, dList);
@@ -318,7 +338,7 @@ static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, G
 static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(thisx);
 
-    if (beam.actor.params == SAMUS_SHOT_MISSILE) {
+    if (IsMissile(beam)) {
         Gfx* missileDL = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);
         if (missileDL != nullptr) {
             SamusBeam_DrawMissileModel(beam, play, missileDL);

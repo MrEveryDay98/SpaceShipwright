@@ -16,11 +16,11 @@ bool SamusMissiles_IsFull() {
     return sMissileCount >= SAMUS_MISSILE_CAPACITY;
 }
 
-bool SamusMissiles_Consume() {
-    if (sMissileCount == 0) {
+bool SamusMissiles_Consume(u8 amount) {
+    if (sMissileCount < amount) {
         return false;
     }
-    sMissileCount--;
+    sMissileCount = static_cast<u8>(sMissileCount - amount);
     return true;
 }
 

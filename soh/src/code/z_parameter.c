@@ -5446,7 +5446,7 @@ void Interface_Draw(PlayState* play) {
 
         if (!(interfaceCtx->unk_1FA)) {
             // B Button Icon & Ammo Count
-            if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
+            if (GameInteractor_Should(VB_DRAW_B_BUTTON_ITEM, gSaveContext.equips.buttonItems[0] != ITEM_NONE, play)) {
                 if (fullUi) {
                     Interface_DrawItemIconTexture(play, gItemIcons[gSaveContext.equips.buttonItems[0]], 0);
                 }
@@ -5768,9 +5768,14 @@ void Interface_Draw(PlayState* play) {
                 gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, pauseCtx->equipAnimAlpha);
                 gSPVertex(OVERLAY_DISP++, &pauseCtx->cursorVtx[16], 4, 0);
 
-                gDPLoadTextureBlock(OVERLAY_DISP++, gItemIcons[pauseCtx->equipTargetItem], G_IM_FMT_RGBA, G_IM_SIZ_32b,
-                                    32, 32, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK,
-                                    G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+                void* equipIconTex = NULL;
+                if (GameInteractor_Should(VB_DRAW_EQUIP_ANIMATION_ITEM_ICON, true, pauseCtx->equipTargetItem,
+                                          &equipIconTex)) {
+                    equipIconTex = gItemIcons[pauseCtx->equipTargetItem];
+                }
+                gDPLoadTextureBlock(OVERLAY_DISP++, equipIconTex, G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, 0,
+                                    G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                    G_TX_NOLOD, G_TX_NOLOD);
             } else {
                 // Magic Arrow Equip Effect
                 svar1 = pauseCtx->equipTargetItem - 0xBF;
