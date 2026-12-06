@@ -19,6 +19,14 @@ enum class SamusSfx : u8 {
     Flip,
     ScrewAttackStart,
     ScrewAttackLoop,
+    IceBeamShot,
+    ChargedIceShot,
+    EnemyFrozen,
+    DudShot,
+    MetroidCry,
+    MetroidDrain,
+    MetroidHurt,
+    EnemyKilled,
     Count,
 };
 

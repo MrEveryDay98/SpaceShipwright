@@ -48,6 +48,7 @@ static void RestoreCLeftButtonColor() {
         case ITEM_BOMB:
         case ITEM_BOW:
         case ITEM_HAMMER:
+        case ITEM_SLINGSHOT:
         case ITEM_ARROW_FIRE:
         case ITEM_ARROW_ICE:
         case ITEM_ARROW_LIGHT:

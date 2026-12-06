@@ -40,6 +40,9 @@ static constexpr size_t SPC_UPLOAD_OFFSET = 0x278000;
 static constexpr size_t SPC_UPLOAD_MAX_BLOCKS = 64;
 static constexpr uint16_t SPC_ENTRY_MIN = 0x0200;
 static constexpr uint16_t SPC_ENTRY_MAX = 0xFFC0;
+// $D6:98B7: the Tourian music data upload (PJBoy's music pointers at $8F:E7E1, entry 1Eh), in the same block format.
+// It brings the song-specific instruments the Metroid cries use.
+static constexpr size_t TOURIAN_MUSIC_OFFSET = 0x2B18B7;
 
 static constexpr size_t SPC_RAM_SIZE = 0x10000;
 static constexpr size_t SPC_FILE_SIZE = 0x10200;
@@ -85,11 +88,12 @@ typedef struct SfxSpec {
     int library; // CPU IO port of the sound library
     uint8_t index;
     Capture capture;
+    bool needsTourian = false; // uses a song-specific instrument from the Tourian music data
 } SfxSpec;
 
 // Library and index numbers from PJBoy's "Sound effects by library" list (patrickjohnston.org).
 // clang-format off
-static constexpr std::array<SfxSpec, 29> sSfxSpecs = { {
+static constexpr std::array<SfxSpec, 35> sSfxSpecs = { {
     { "ammo_missile_shot",      1, 0x03, Capture::OneShot },
     { "ammo_powerbomb_shot",    1, 0x01, Capture::OneShot },
     { "ammo_select",            1, 0x39, Capture::OneShot },
@@ -109,6 +113,12 @@ static constexpr std::array<SfxSpec, 29> sSfxSpecs = { {
     { "beam_shot3",             1, 0x16, Capture::OneShot },
     { "beam_spazer_shot",       1, 0x0F, Capture::OneShot },
     { "beam_wave_shot",         1, 0x0D, Capture::OneShot },
+    { "enemy_dud_shot",         1, 0x3D, Capture::OneShot },
+    { "enemy_frozen",           3, 0x0A, Capture::OneShot },
+    { "enemy_killed",           2, 0x09, Capture::OneShot },
+    { "metroid_cry",            2, 0x58, Capture::OneShot, true },
+    { "metroid_drain",          2, 0x50, Capture::OneShot, true },
+    { "metroid_shot",           2, 0x5A, Capture::OneShot, true },
     { "pickup_ammo",            2, 0x03, Capture::OneShot },
     { "pickup_heal",            2, 0x01, Capture::OneShot },
     { "samus_damage",           1, 0x35, Capture::OneShot },
@@ -208,15 +218,9 @@ std::string GetArchivePath() {
     return (std::filesystem::path(modsPath) / ARCHIVE_NAME).string();
 }
 
-// Starts the engine as the boot ROM would after the upload: RAM loaded, DSP at its power-on state, PC at the entry.
-[[nodiscard]] static std::optional<std::vector<uint8_t>> BuildSpcImage(const std::vector<uint8_t>& rom) {
-    static constexpr char signature[] = "SNES-SPC700 Sound File Data v0.30\x1A\x1A";
-    std::vector<uint8_t> image(SPC_FILE_SIZE, 0);
-    std::copy_n(signature, sizeof(signature) - 1, image.begin());
-    image.at(0x23) = SPC_FILE_NO_ID666;
-    image.at(0x24) = SPC_FILE_MINOR_VERSION;
-
-    size_t offset = SPC_UPLOAD_OFFSET;
+// Copies an APU upload's blocks into the SPC RAM; returns the destination word of its zero-size terminator.
+[[nodiscard]] static std::optional<uint16_t> ApplyUpload(const std::vector<uint8_t>& rom, size_t offset,
+                                                         std::vector<uint8_t>& image) {
     for (size_t block = 0; block < SPC_UPLOAD_MAX_BLOCKS; block++) {
         if (offset + 4 > rom.size()) {
             break;
@@ -226,18 +230,8 @@ std::string GetArchivePath() {
         offset += 4;
 
         if (size == 0) {
-            if ((destination < SPC_ENTRY_MIN) || (destination >= SPC_ENTRY_MAX)) {
-                SPDLOG_ERROR("Super Metroid SPC entry point {:04X} is out of range", destination);
-                return std::nullopt;
-            }
-            image.at(0x25) = static_cast<uint8_t>(destination & 0xFF);
-            image.at(0x26) = static_cast<uint8_t>(destination >> 8);
-            image.at(0x2B) = SPC_STACK_POINTER;
-            image.at(SPC_FILE_RAM + SPC_REG_TEST) = SPC_TEST_REGISTER_DEFAULT;
-            image.at(SPC_FILE_DSP + DSP_REG_FLG) = DSP_FLG_POWER_ON;
-            return image;
+            return destination;
         }
-
         if ((static_cast<size_t>(destination) + size > SPC_RAM_SIZE) || (offset + size > rom.size())) {
             SPDLOG_ERROR("Super Metroid SPC upload block {:04X} bytes at {:04X} is out of range", size, destination);
             return std::nullopt;
@@ -246,8 +240,42 @@ std::string GetArchivePath() {
         offset += size;
     }
 
-    SPDLOG_ERROR("Super Metroid SPC upload has no terminator");
+    SPDLOG_ERROR("Super Metroid SPC upload at {:06X} has no terminator", offset);
     return std::nullopt;
+}
+
+// Starts the engine as the boot ROM would after the upload: RAM loaded, DSP at its power-on state, PC at the entry.
+[[nodiscard]] static std::optional<std::vector<uint8_t>> BuildSpcImage(const std::vector<uint8_t>& rom) {
+    static constexpr char signature[] = "SNES-SPC700 Sound File Data v0.30\x1A\x1A";
+    std::vector<uint8_t> image(SPC_FILE_SIZE, 0);
+    std::copy_n(signature, sizeof(signature) - 1, image.begin());
+    image.at(0x23) = SPC_FILE_NO_ID666;
+    image.at(0x24) = SPC_FILE_MINOR_VERSION;
+
+    const std::optional<uint16_t> entry = ApplyUpload(rom, SPC_UPLOAD_OFFSET, image);
+    if (!entry.has_value()) {
+        return std::nullopt;
+    }
+    if ((*entry < SPC_ENTRY_MIN) || (*entry >= SPC_ENTRY_MAX)) {
+        SPDLOG_ERROR("Super Metroid SPC entry point {:04X} is out of range", *entry);
+        return std::nullopt;
+    }
+    image.at(0x25) = static_cast<uint8_t>(*entry & 0xFF);
+    image.at(0x26) = static_cast<uint8_t>(*entry >> 8);
+    image.at(0x2B) = SPC_STACK_POINTER;
+    image.at(SPC_FILE_RAM + SPC_REG_TEST) = SPC_TEST_REGISTER_DEFAULT;
+    image.at(SPC_FILE_DSP + DSP_REG_FLG) = DSP_FLG_POWER_ON;
+    return image;
+}
+
+// The boot image with the Tourian music data loaded on top, as it is in the Metroid rooms.
+[[nodiscard]] static std::optional<std::vector<uint8_t>> BuildTourianImage(const std::vector<uint8_t>& rom,
+                                                                           const std::vector<uint8_t>& bootImage) {
+    std::vector<uint8_t> image = bootImage;
+    if (!ApplyUpload(rom, TOURIAN_MUSIC_OFFSET, image).has_value()) {
+        return std::nullopt;
+    }
+    return image;
 }
 
 [[nodiscard]] static bool IsLoud(const Pcm& pcm, size_t frame) {
@@ -559,12 +587,17 @@ bool WriteArchive(const std::vector<uint8_t>& rom, const std::string& archivePat
         return false;
     }
 
-    std::map<std::tuple<int, uint8_t, bool>, std::optional<Pcm>> renders;
+    std::optional<std::optional<std::vector<uint8_t>>> tourianImage;
+    std::map<std::tuple<int, uint8_t, bool, bool>, std::optional<Pcm>> renders;
     std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
     for (const SfxSpec& spec : sSfxSpecs) {
-        const auto key = std::make_tuple(spec.library, spec.index, spec.capture == Capture::OneShot);
+        const auto key = std::make_tuple(spec.library, spec.index, spec.capture == Capture::OneShot, spec.needsTourian);
         if (!renders.contains(key)) {
-            renders.emplace(key, Render(*image, spec));
+            if (spec.needsTourian && !tourianImage.has_value()) {
+                tourianImage = BuildTourianImage(rom, *image);
+            }
+            const std::optional<std::vector<uint8_t>>& source = spec.needsTourian ? *tourianImage : image;
+            renders.emplace(key, source.has_value() ? Render(*source, spec) : std::nullopt);
         }
 
         const std::optional<Pcm>& rendered = renders.at(key);

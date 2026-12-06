@@ -97,6 +97,8 @@ struct Cell {
                     return { CellKind::Beam, item, icon, "Fire Beam: not ready" };
                 case ITEM_ARROW_LIGHT:
                     return { CellKind::Beam, item, icon, "Light Beam: not ready" };
+                case ITEM_SLINGSHOT:
+                    return { CellKind::Beam, item, icon, "Long Beam" };
                 default:
                     return { CellKind::Story, item, icon };
             }

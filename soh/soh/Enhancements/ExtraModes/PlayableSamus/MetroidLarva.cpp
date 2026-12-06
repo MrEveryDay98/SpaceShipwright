@@ -4,6 +4,7 @@
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
@@ -177,6 +178,12 @@ static void PickWanderTarget(MetroidLarva& metroid) {
     metroid.timer = WANDER_RETARGET_FRAMES;
 }
 
+static void PlaySound(MetroidLarva& metroid, SamusSfx sfx, u16 fallback) {
+    if (!SamusAudio_Play(sfx)) {
+        Audio_PlayActorSound2(&metroid.actor, fallback);
+    }
+}
+
 static void SpawnIceShards(MetroidLarva& metroid, PlayState* play) {
     for (s32 i = 0; i < ICE_SHARDS; i++) {
         Vec3f pos = { metroid.actor.focus.pos.x + Rand_CenteredFloat(40.0f),
@@ -201,7 +208,7 @@ static void StartApproach(MetroidLarva& metroid, bool screech) {
     metroid.state = MetroidState::Approach;
     PlayIdleLoop(metroid);
     if (screech) {
-        Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_CRY);
+        PlaySound(metroid, SamusSfx::MetroidCry, NA_SE_EN_GOMA_JR_CRY);
     }
 }
 
@@ -213,7 +220,7 @@ static void StartCharge(MetroidLarva& metroid) {
     metroid.chargeLeft = CHARGE_DISTANCE;
     Animation_Change(&metroid.skelAnime, attack, CHARGE_ANIM_SPEED, 0.0f, Animation_GetLastFrame(attack), ANIMMODE_ONCE,
                      -2.0f);
-    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_CRY);
+    PlaySound(metroid, SamusSfx::MetroidCry, NA_SE_EN_GOMA_JR_CRY);
 }
 
 static void StartRecover(MetroidLarva& metroid) {
@@ -226,7 +233,7 @@ static void StartLatch(MetroidLarva& metroid) {
     metroid.drainTimer = DRAIN_INTERVAL;
     metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
     PlayIdleLoop(metroid);
-    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
+    PlaySound(metroid, SamusSfx::MetroidDrain, NA_SE_EN_BUBLE_BITE);
 }
 
 static void StartStun(MetroidLarva& metroid, Player& player) {
@@ -237,12 +244,12 @@ static void StartStun(MetroidLarva& metroid, Player& player) {
     metroid.actor.velocity = { Math_SinS(away) * STUN_PUSH_SPEED, STUN_JUMP_SPEED, Math_CosS(away) * STUN_PUSH_SPEED };
     PlayIdleLoop(metroid);
     Actor_SetColorFilter(&metroid.actor, 0x4000, 200, 0, 10);
-    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DAM1);
+    PlaySound(metroid, SamusSfx::MetroidHurt, NA_SE_EN_GOMA_JR_DAM1);
 }
 
 static void StartFreeze(MetroidLarva& metroid, PlayState* play) {
     if (metroid.state != MetroidState::Frozen) {
-        Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_FREEZE);
+        PlaySound(metroid, SamusSfx::EnemyFrozen, NA_SE_EN_GOMA_JR_FREEZE);
         SpawnIceShards(metroid, play);
     }
     metroid.state = MetroidState::Frozen;
@@ -256,7 +263,7 @@ static void Die(MetroidLarva& metroid, PlayState* play) {
     SpawnIceShards(metroid, play);
     EffectSsDeadDb_Spawn(play, &metroid.actor.focus.pos, &zero, &zero, 120, 7, 255, 255, 255, 255, 0, 255, 120, 1, 9,
                          1);
-    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DEAD);
+    PlaySound(metroid, SamusSfx::EnemyKilled, NA_SE_EN_GOMA_JR_DEAD);
     Actor_Kill(&metroid.actor);
 }
 
@@ -306,7 +313,7 @@ static void HandleHit(MetroidLarva& metroid, PlayState* play, Player& player) {
                 return;
             }
             Actor_SetColorFilter(&metroid.actor, 0x4000, 255, 0, 8);
-            Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_GOMA_JR_DAM2);
+            PlaySound(metroid, SamusSfx::MetroidHurt, NA_SE_EN_GOMA_JR_DAM2);
             return;
         }
     }
@@ -317,7 +324,7 @@ static void HandleHit(MetroidLarva& metroid, PlayState* play, Player& player) {
     }
 
     if (metroid.state != MetroidState::Latched) {
-        Audio_PlayActorSound2(&metroid.actor, NA_SE_IT_SHIELD_REFLECT_SW);
+        PlaySound(metroid, SamusSfx::DudShot, NA_SE_IT_SHIELD_REFLECT_SW);
     }
 }
 
@@ -429,7 +436,9 @@ static void UpdateLatched(MetroidLarva& metroid, PlayState* play, Player& player
     metroid.drainTimer = DRAIN_INTERVAL;
     Health_ChangeBy(play, -DRAIN_AMOUNT);
     Actor_SetColorFilter(&player.actor, 0x4000, 255, 0, 6);
-    Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
+    if (!SamusAudio_PlayUnlessPlaying(SamusSfx::MetroidDrain)) {
+        Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
+    }
 }
 
 static void UpdateStunned(MetroidLarva& metroid) {

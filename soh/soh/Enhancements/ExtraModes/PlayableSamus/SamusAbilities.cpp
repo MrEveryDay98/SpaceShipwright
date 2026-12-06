@@ -21,7 +21,7 @@ static uint32_t sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
 
 [[nodiscard]] static bool IsButtonAbility(SamusAbility ability) {
     return (ability == SamusAbility::Missiles) || (ability == SamusAbility::GrappleBeam) ||
-           (ability == SamusAbility::SuperMissile);
+           (ability == SamusAbility::SuperMissile) || (ability == SamusAbility::LongBeam);
 }
 
 bool SamusAbilities_Owns(SamusAbility ability) {
@@ -32,6 +32,8 @@ bool SamusAbilities_Owns(SamusAbility ability) {
             return INV_CONTENT(ITEM_HOOKSHOT) != ITEM_NONE;
         case SamusAbility::SuperMissile:
             return INV_CONTENT(ITEM_HAMMER) == ITEM_HAMMER;
+        case SamusAbility::LongBeam:
+            return INV_CONTENT(ITEM_SLINGSHOT) == ITEM_SLINGSHOT;
         default:
             return (sOwned & Bit(ability)) != 0;
     }

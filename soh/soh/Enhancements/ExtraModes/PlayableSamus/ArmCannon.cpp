@@ -147,8 +147,12 @@ static void FireShot(Player* player, SamusShotType type) {
     }
 
     switch (type) {
-        case SAMUS_SHOT_CHARGED_BEAM:
         case SAMUS_SHOT_CHARGED_ICE_BEAM:
+            if (SamusAudio_Play(SamusSfx::ChargedIceShot)) {
+                break;
+            }
+            [[fallthrough]];
+        case SAMUS_SHOT_CHARGED_BEAM:
             if (!SamusAudio_Play(SamusSfx::ChargedShot)) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_MAGIC_ARROW_SHOT);
             }
@@ -159,6 +163,11 @@ static void FireShot(Player* player, SamusShotType type) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_SLING_SHOT);
             }
             break;
+        case SAMUS_SHOT_ICE_BEAM:
+            if (SamusAudio_Play(SamusSfx::IceBeamShot)) {
+                break;
+            }
+            [[fallthrough]];
         default:
             if (!SamusAudio_Play(SamusSfx::BeamShot)) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_ARROW_SHOT);

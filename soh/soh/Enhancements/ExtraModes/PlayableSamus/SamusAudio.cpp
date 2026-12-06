@@ -27,7 +27,9 @@ static constexpr std::array<const char*, static_cast<size_t>(SamusSfx::Count)> s
     "sounds/samus/samus_damage.wav",      "sounds/samus/samus_flip_start.wav",  "sounds/samus/samus_land.wav",
     "sounds/samus/samus_lowhealth.wav",   "sounds/samus/pickup_heal.wav",       "sounds/samus/pickup_ammo.wav",
     "sounds/samus/beam_grapple_loop.wav", "sounds/samus/samus_flip.wav",        "sounds/samus/screwattack_start.wav",
-    "sounds/samus/screwattack_loop.wav",
+    "sounds/samus/screwattack_loop.wav",  "sounds/samus/beam_ice_shot.wav",     "sounds/samus/beam_ice_charge_shot.wav",
+    "sounds/samus/enemy_frozen.wav",      "sounds/samus/enemy_dud_shot.wav",    "sounds/samus/metroid_cry.wav",
+    "sounds/samus/metroid_drain.wav",     "sounds/samus/metroid_shot.wav",      "sounds/samus/enemy_killed.wav",
 };
 
 using SamusSound = std::vector<s16>;
