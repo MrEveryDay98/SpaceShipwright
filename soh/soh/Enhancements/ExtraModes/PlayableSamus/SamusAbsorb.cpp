@@ -63,6 +63,9 @@ typedef struct SamusAbsorbFlash {
             return "Samus absorbed the %rSlingshot%w and gained&the %gLong Beam%w!";
         case ITEM_BOW:
             return "Samus absorbed the %rFairy Bow%w!&Its power flows into her&%gArm Cannon%w.";
+        case ITEM_ARROW_FIRE:
+            return "Samus absorbed the %rFire Arrows%w!&The %rFire Beam%w is ready. Press %rA%w&on them in the Items "
+                   "page.";
         case ITEM_ARROW_ICE:
             return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w&on them in the Items "
                    "page.";

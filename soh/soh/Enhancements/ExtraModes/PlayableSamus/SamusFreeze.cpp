@@ -27,6 +27,11 @@ struct FrozenEnemy {
     std::vector<Collider*> hurtboxes;
 };
 
+struct HurtboxRecord {
+    Collider* collider;
+    Actor* actor;
+};
+
 struct PendingFreeze {
     Actor* actor;
     s16 framesLeft;
@@ -34,6 +39,8 @@ struct PendingFreeze {
 
 static std::vector<FrozenEnemy> sFrozen;
 static std::vector<PendingFreeze> sPending;
+// The enemy hurtboxes the next collision check uses; that check clears its list before the player's update.
+static std::vector<HurtboxRecord> sCheckedHurtboxes;
 
 [[nodiscard]] static bool HasBlueFilter(const Actor& actor) {
     return (actor.colorFilterTimer != 0) && !(actor.colorFilterParams & 0xC000);
@@ -101,7 +108,7 @@ static void SpawnShards(Actor& actor, PlayState* play) {
 
 static void Freeze(Actor& actor, PlayState* play, std::vector<Collider*> hurtboxes) {
     for (Collider* hurtbox : hurtboxes) {
-        hurtbox->acFlags &= ~AC_HIT;
+        hurtbox->acFlags &= ~(AC_HIT | AC_BOUNCED);
     }
     sFrozen.push_back({ &actor, std::move(hurtboxes) });
     actor.freezeTimer = FREEZE_FRAMES;
@@ -134,6 +141,40 @@ static void Shatter(Actor& actor, PlayState* play) {
     Item_DropCollectibleRandom(play, &actor, &actor.world.pos, 0x00);
     GameInteractor_ExecuteOnEnemyDefeat(&actor);
     Actor_Kill(&actor);
+}
+
+bool SamusFreeze_IsFrozen(const Actor& actor) {
+    return FindFrozen(actor) != nullptr;
+}
+
+void SamusFreeze_FreezeBeforeReaction(Actor& target, PlayState* play) {
+    if ((FindFrozen(target) != nullptr) || !CanFreeze(target)) {
+        return;
+    }
+    std::vector<Collider*> hurtboxes;
+    for (const HurtboxRecord& record : sCheckedHurtboxes) {
+        if (record.actor == &target) {
+            hurtboxes.push_back(record.collider);
+        }
+    }
+    if (hurtboxes.empty()) {
+        return;
+    }
+    std::erase_if(sPending, [&](const PendingFreeze& p) { return p.actor == &target; });
+    target.colChkInfo.damage = 0;
+    target.colChkInfo.damageEffect = 0;
+    Freeze(target, play, std::move(hurtboxes));
+}
+
+static void RecordCheckedHurtboxes() {
+    sCheckedHurtboxes.clear();
+    const CollisionCheckContext& ctx = gPlayState->colChkCtx;
+    for (s32 i = 0; i < ctx.colACCount; i++) {
+        Actor* actor = ctx.colAC[i]->actor;
+        if ((actor != nullptr) && (actor->category == ACTORCAT_ENEMY)) {
+            sCheckedHurtboxes.push_back({ ctx.colAC[i], actor });
+        }
+    }
 }
 
 void SamusFreeze_TryFreeze(Actor& target, PlayState* play) {
@@ -193,19 +234,19 @@ static void FreezePendingAfterUpdate(void* actorPtr) {
     return false;
 }
 
-static void UpdateFrozenEnemies() {
-    std::erase_if(sFrozen, [](FrozenEnemy& frozen) {
+void SamusFreeze_UpdateFrozenEnemies(PlayState* play) {
+    std::erase_if(sFrozen, [play](FrozenEnemy& frozen) {
         Actor& actor = *frozen.actor;
         if (actor.freezeTimer == 0) {
             return true;
         }
         const bool hit = std::any_of(frozen.hurtboxes.begin(), frozen.hurtboxes.end(),
                                      [](const Collider* c) { return (c->acFlags & AC_HIT) != 0; });
-        if (hit && TakeHit(actor, gPlayState)) {
+        if (hit && TakeHit(actor, play)) {
             return true;
         }
         for (Collider* hurtbox : frozen.hurtboxes) {
-            CollisionCheck_SetAC(gPlayState, &gPlayState->colChkCtx, hurtbox);
+            CollisionCheck_SetAC(play, &play->colChkCtx, hurtbox);
         }
         return false;
     });
@@ -214,17 +255,20 @@ static void UpdateFrozenEnemies() {
 static void ForgetActor(void* actor) {
     std::erase_if(sFrozen, [actor](const FrozenEnemy& frozen) { return frozen.actor == actor; });
     std::erase_if(sPending, [actor](const PendingFreeze& pending) { return pending.actor == actor; });
+    std::erase_if(sCheckedHurtboxes, [actor](const HurtboxRecord& record) { return record.actor == actor; });
 }
 
 static void RegisterSamusFreeze() {
     sFrozen.clear();
     sPending.clear();
-    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateFrozenEnemies);
+    sCheckedHurtboxes.clear();
+    COND_HOOK(OnPlayDrawBegin, CVAR_PLAYABLE_SAMUS_VALUE, RecordCheckedHurtboxes);
     COND_HOOK(OnActorUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FreezePendingAfterUpdate);
     COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE, ForgetActor);
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) {
         sFrozen.clear();
         sPending.clear();
+        sCheckedHurtboxes.clear();
     });
 }
 

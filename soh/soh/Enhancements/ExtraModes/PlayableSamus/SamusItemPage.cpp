@@ -1,4 +1,5 @@
 #include <cmath>
+#include <optional>
 #include <string_view>
 
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -94,7 +95,9 @@ struct Cell {
                              (SamusAbilities_GetBeam() == SamusBeamKind::Ice) ? "Ice Beam: on"
                                                                               : "Ice Beam: A to switch on" };
                 case ITEM_ARROW_FIRE:
-                    return { CellKind::Beam, item, icon, "Fire Beam: not ready" };
+                    return { CellKind::Beam, item, icon,
+                             (SamusAbilities_GetBeam() == SamusBeamKind::Fire) ? "Fire Beam: on"
+                                                                               : "Fire Beam: A to switch on" };
                 case ITEM_ARROW_LIGHT:
                     return { CellKind::Beam, item, icon, "Light Beam: not ready" };
                 case ITEM_SLINGSHOT:
@@ -118,11 +121,32 @@ struct Cell {
     return (pauseCtx.state == SAMUS_PAUSE_STATE_MAIN) && (pauseCtx.unk_1E4 == 0) && (pauseCtx.pageIndex == PAUSE_ITEM);
 }
 
+// The magic arrows pick a beam with A, so they aren't greyed even though they never go on a button.
+[[nodiscard]] static bool IsMagicArrowBeam(const Cell& cell) {
+    return (cell.kind == CellKind::Beam) &&
+           ((cell.item == ITEM_ARROW_FIRE) || (cell.item == ITEM_ARROW_ICE) || (cell.item == ITEM_ARROW_LIGHT));
+}
+
+[[nodiscard]] static std::optional<SamusBeamKind> BeamKindOf(const Cell& cell) {
+    if (cell.kind != CellKind::Beam) {
+        return std::nullopt;
+    }
+    switch (cell.item) {
+        case ITEM_ARROW_ICE:
+            return SamusBeamKind::Ice;
+        case ITEM_ARROW_FIRE:
+            return SamusBeamKind::Fire;
+        default:
+            return std::nullopt;
+    }
+}
+
 [[nodiscard]] static bool CanEquip(const Cell& cell, s32 slot) {
     if (cell.kind == CellKind::Ability) {
         return true;
     }
-    return (cell.kind == CellKind::Story) && CHECK_AGE_REQ_SLOT(slot) && (cell.item != ITEM_SOLD_OUT);
+    return (cell.kind == CellKind::Story) && !SamusItems_IsUnequippable(cell.item) && CHECK_AGE_REQ_SLOT(slot) &&
+           (cell.item != ITEM_SOLD_OUT);
 }
 
 // Keeps the cursor on a filled cell, e.g. when the vanilla cursor was left on a slot that's empty for Samus.
@@ -153,14 +177,14 @@ static void TryEquip(PlayState* play, const Cell& cell, s32 slot) {
     }
 }
 
-// The magic arrows pick Samus's beam instead of going on a button; only the Ice Beam exists so far.
+// The magic arrows pick Samus's beam instead of going on a button; the Light Beam doesn't exist yet.
 static void ToggleBeam(const Cell& cell) {
-    if ((cell.kind != CellKind::Beam) || (cell.item != ITEM_ARROW_ICE)) {
+    const std::optional<SamusBeamKind> beam = BeamKindOf(cell);
+    if (!beam.has_value()) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    SamusAbilities_SetBeam((SamusAbilities_GetBeam() == SamusBeamKind::Ice) ? SamusBeamKind::Power
-                                                                            : SamusBeamKind::Ice);
+    SamusAbilities_SetBeam((SamusAbilities_GetBeam() == *beam) ? SamusBeamKind::Power : *beam);
     SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
 }
 
@@ -234,13 +258,19 @@ static void DrawEquippedOutlines(PlayState* play) {
     }
 }
 
-// A pulsing blue frame marks the beam picked with A.
+// A pulsing frame in the beam's color marks the beam picked with A.
 static void DrawActiveBeamOutline(PlayState* play) {
-    if (SamusAbilities_GetBeam() != SamusBeamKind::Ice) {
-        return;
-    }
     const f32 pulse = 0.5f + 0.5f * sinf(static_cast<f32>(play->state.frames) * 0.2f);
-    DrawOutline(play, SLOT_ARROW_ICE, static_cast<u8>(60 + 80 * pulse), static_cast<u8>(160 + 60 * pulse), 255);
+    switch (SamusAbilities_GetBeam()) {
+        case SamusBeamKind::Ice:
+            DrawOutline(play, SLOT_ARROW_ICE, static_cast<u8>(60 + 80 * pulse), static_cast<u8>(160 + 60 * pulse), 255);
+            break;
+        case SamusBeamKind::Fire:
+            DrawOutline(play, SLOT_ARROW_FIRE, 255, static_cast<u8>(90 + 90 * pulse), static_cast<u8>(40 * pulse));
+            break;
+        default:
+            break;
+    }
 }
 
 static void DrawAmmoDigit(PlayState* play, s32 vtxIndex, s32 digit) {
@@ -315,8 +345,8 @@ static void DrawPage(PlayState* play) {
     for (s32 slot = 0; slot < ITEM_SLOTS; slot++) {
         const Cell cell = CellAt(slot);
         if (cell.kind != CellKind::Empty) {
-            const bool greyed = (cell.kind == CellKind::Story) && !CHECK_AGE_REQ_ITEM(cell.item);
-            SamusPauseUi_DrawIcon(play, &pauseCtx.itemVtx[slot * 4], cell.icon, greyed);
+            SamusPauseUi_DrawIcon(play, &pauseCtx.itemVtx[slot * 4], cell.icon,
+                                  !CanEquip(cell, slot) && !IsMagicArrowBeam(cell));
         }
     }
     DrawAmmo(play);

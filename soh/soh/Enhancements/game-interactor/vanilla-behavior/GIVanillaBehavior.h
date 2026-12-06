@@ -2773,6 +2773,15 @@ typedef enum {
     // - `*PlayState`
     VB_PLAYER_UPDATE_BOTTLE_HELD,
 
+    // A hit was blocked by the shield: the block animation and push back.
+    // #### `result`
+    // ```c
+    // !Player_IsChildWithHylianShield(this)
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_RECOIL_FROM_BLOCKED_HIT,
+
     // #### `result`
     // ```c
     // false
@@ -2899,6 +2908,14 @@ typedef enum {
     // #### `args`
     // - `Camera*` (`camera`)
     VB_RELEASE_DOORC_CAMERA,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_RENDER_HEALTH_METER,
 
     // #### `result`
     // ```c

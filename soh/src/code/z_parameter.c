@@ -5168,7 +5168,8 @@ void Interface_Draw(PlayState* play) {
     if (pauseCtx->debugState == 0) {
         Interface_InitVertices(play);
         func_8008A994(interfaceCtx);
-        if (fullUi || gSaveContext.health != gSaveContext.healthCapacity) {
+        if ((fullUi || gSaveContext.health != gSaveContext.healthCapacity) &&
+            GameInteractor_Should(VB_RENDER_HEALTH_METER, true, play)) {
             HealthMeter_Draw(play);
         }
 

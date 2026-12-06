@@ -35,6 +35,27 @@ bool SamusItems_IsGrapple(s32 item) {
     return (item == ITEM_HOOKSHOT) || (item == ITEM_LONGSHOT);
 }
 
+// Bombs drop from the morph ball, the Bow and Hammer become missiles, the slingshot and magic arrows become beams,
+// and she has no use for Deku Nuts.
+bool SamusItems_IsUnequippable(s32 item) {
+    switch (item) {
+        case ITEM_BOMB:
+        case ITEM_BOW:
+        case ITEM_HAMMER:
+        case ITEM_NUT:
+        case ITEM_SLINGSHOT:
+        case ITEM_ARROW_FIRE:
+        case ITEM_ARROW_ICE:
+        case ITEM_ARROW_LIGHT:
+        case ITEM_BOW_ARROW_FIRE:
+        case ITEM_BOW_ARROW_ICE:
+        case ITEM_BOW_ARROW_LIGHT:
+            return true;
+        default:
+            return false;
+    }
+}
+
 const char* SamusItems_Icon(SamusIcon icon) {
     static std::array<std::optional<bool>, sIcons.size()> sInstalled;
     const size_t index = static_cast<size_t>(icon);

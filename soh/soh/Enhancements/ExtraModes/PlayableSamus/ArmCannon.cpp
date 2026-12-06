@@ -13,6 +13,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -119,7 +120,8 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
 
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
-           (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive();
+           (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive() &&
+           !SamusParry_IsActive();
 }
 
 [[nodiscard]] static bool CanUseArmCannon(Player* player) {
@@ -153,6 +155,7 @@ static void FireShot(Player* player, SamusShotType type) {
             }
             [[fallthrough]];
         case SAMUS_SHOT_CHARGED_BEAM:
+        case SAMUS_SHOT_CHARGED_FIRE_BEAM:
             if (!SamusAudio_Play(SamusSfx::ChargedShot)) {
                 Audio_PlayActorSound2(&player->actor, NA_SE_IT_MAGIC_ARROW_SHOT);
             }
@@ -192,11 +195,24 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     }
 }
 
+// The charged Ice and Fire shots need Nayru's Love and Din's Fire; without them a charge fires the plain charged beam.
 [[nodiscard]] static SamusShotType BeamShot(bool charged) {
-    if (SamusAbilities_GetBeam() == SamusBeamKind::Ice) {
-        return charged ? SAMUS_SHOT_CHARGED_ICE_BEAM : SAMUS_SHOT_ICE_BEAM;
+    switch (SamusAbilities_GetBeam()) {
+        case SamusBeamKind::Ice:
+            if (!charged) {
+                return SAMUS_SHOT_ICE_BEAM;
+            }
+            return (INV_CONTENT(ITEM_NAYRUS_LOVE) == ITEM_NAYRUS_LOVE) ? SAMUS_SHOT_CHARGED_ICE_BEAM
+                                                                       : SAMUS_SHOT_CHARGED_BEAM;
+        case SamusBeamKind::Fire:
+            if (!charged) {
+                return SAMUS_SHOT_FIRE_BEAM;
+            }
+            return (INV_CONTENT(ITEM_DINS_FIRE) == ITEM_DINS_FIRE) ? SAMUS_SHOT_CHARGED_FIRE_BEAM
+                                                                   : SAMUS_SHOT_CHARGED_BEAM;
+        default:
+            return charged ? SAMUS_SHOT_CHARGED_BEAM : SAMUS_SHOT_POWER_BEAM;
     }
-    return charged ? SAMUS_SHOT_CHARGED_BEAM : SAMUS_SHOT_POWER_BEAM;
 }
 
 static void PressFire(Player* player, bool armRaised) {

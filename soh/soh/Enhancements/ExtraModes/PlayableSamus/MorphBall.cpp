@@ -8,6 +8,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -135,7 +136,8 @@ static void Quaternion_ToMtxF(const Quaternion& q, MtxF& mf) {
     return SamusAbilities_IsOn(SamusAbility::MorphBall) && IsGrounded(player) &&
            !(player.stateFlags1 & MORPH_BLOCKING_STATE1) && !(player.stateFlags2 & MORPH_BLOCKING_STATE2) &&
            (player.csAction == 0) && (player.unk_6AD == 0) && (player.meleeWeaponState == 0) &&
-           (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play);
+           (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play) &&
+           !SamusParry_IsActive();
 }
 
 [[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play) {

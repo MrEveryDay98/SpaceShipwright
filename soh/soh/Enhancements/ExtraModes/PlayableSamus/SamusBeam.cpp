@@ -1,13 +1,19 @@
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <optional>
+#include <vector>
+
+#include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFreeze.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
+#include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
 
 extern "C" {
@@ -15,6 +21,8 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "overlays/actors/ovl_En_Okuta/z_en_okuta.h"
+extern PlayState* gPlayState;
 }
 
 typedef struct SamusBeam {
@@ -50,6 +58,8 @@ static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { DMG_EXPLOSIVE, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
     { DMG_ARROW_ICE | DMG_SLINGSHOT, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
     { DMG_ARROW_ICE | DMG_SLINGSHOT, 25.0f, 200.0f, { 255, 255, 255 }, { 110, 200, 255 }, 320, 160, 420 },
+    { DMG_ARROW_FIRE | DMG_SLINGSHOT, 10.0f, 50.0f, { 255, 220, 90 }, { 255, 40, 0 }, 220, 110, 200 },
+    { DMG_ARROW_FIRE | DMG_SLINGSHOT, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
 };
 
 static constexpr f32 BEAM_SPEED = 40.0f;
@@ -73,6 +83,16 @@ static constexpr s32 ICE_IMPACT_SHARDS = 7;
 static constexpr s32 CHARGED_ICE_IMPACT_SHARDS = 16;
 static constexpr f32 ICE_HALO_SCALE = 1.7f;
 static constexpr u8 ICE_HALO_ALPHA = 110;
+// The flame display list points up from its base; it's laid along the shot with the base at the head. Relative to the
+// actor's 0.01 scale.
+static constexpr f32 FIRE_FLAME_WIDTH = 0.5f;
+static constexpr f32 FIRE_FLAME_LENGTH = 1.2f;
+static constexpr f32 CHARGED_FIRE_FLAME_SCALE = 1.8f;
+static constexpr s32 FIRE_TRAIL_EMBERS = 2;
+static constexpr s32 CHARGED_FIRE_TRAIL_EMBERS = 5;
+static constexpr s32 FIRE_IMPACT_PUFFS = 5;
+static constexpr s32 CHARGED_FIRE_IMPACT_PUFFS = 10;
+static constexpr s16 WOUND_FLASH_FRAMES = 8;
 
 static ColliderQuadInit sColliderInit = {
     {
@@ -130,6 +150,10 @@ static constexpr u8 SUPER_MISSILE_BLAST_DAMAGE = 0x10;
     return (beam.actor.params == SAMUS_SHOT_ICE_BEAM) || (beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM);
 }
 
+[[nodiscard]] static bool IsFireShot(const SamusBeam& beam) {
+    return (beam.actor.params == SAMUS_SHOT_FIRE_BEAM) || (beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM);
+}
+
 static void SamusBeam_SetLight(SamusBeam& beam, s16 radius) {
     const Color_RGB8& color = GetShotInfo(beam).envColor;
     LightPoint& point = beam.lightInfo.params.point;
@@ -142,9 +166,14 @@ static void SamusBeam_SetLight(SamusBeam& beam, s16 radius) {
 
 static void SamusBeam_SpawnChargedImpactEffects(SamusBeam& beam, PlayState* play) {
     const bool ice = beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM;
+    const bool fire = beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM;
     Vec3f zero = { 0.0f, 0.0f, 0.0f };
-    Color_RGBA8 primColor = ice ? Color_RGBA8{ 240, 250, 255, 255 } : Color_RGBA8{ 255, 255, 230, 255 };
-    Color_RGBA8 envColor = ice ? Color_RGBA8{ 80, 170, 255, 255 } : Color_RGBA8{ 255, 200, 0, 255 };
+    Color_RGBA8 primColor = ice    ? Color_RGBA8{ 240, 250, 255, 255 }
+                            : fire ? Color_RGBA8{ 255, 230, 120, 255 }
+                                   : Color_RGBA8{ 255, 255, 230, 255 };
+    Color_RGBA8 envColor = ice    ? Color_RGBA8{ 80, 170, 255, 255 }
+                           : fire ? Color_RGBA8{ 255, 50, 0, 255 }
+                                  : Color_RGBA8{ 255, 200, 0, 255 };
 
     EffectSsHitMark_SpawnCustomScale(play, 0, 400, &beam.actor.world.pos);
     EffectSsBlast_Spawn(play, &beam.actor.world.pos, &zero, &zero, &primColor, &envColor, 100, 450, 35, 10);
@@ -157,7 +186,64 @@ static void SamusBeam_SpawnChargedImpactEffects(SamusBeam& beam, PlayState* play
     }
 
     SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 40,
-                                       ice ? NA_SE_IT_EXPLOSION_ICE : NA_SE_IT_EXPLOSION_LIGHT);
+                                       ice    ? NA_SE_IT_EXPLOSION_ICE
+                                       : fire ? NA_SE_IT_EXPLOSION_FRAME
+                                              : NA_SE_IT_EXPLOSION_LIGHT);
+}
+
+static void SamusBeam_SpawnFireImpactEffects(SamusBeam& beam, PlayState* play) {
+    static Color_RGBA8 flamePrimColor = { 255, 210, 60, 255 };
+    static Color_RGBA8 flameEnvColor = { 255, 30, 0, 255 };
+    static Color_RGBA8 emberPrimColor = { 255, 240, 150, 255 };
+    static Color_RGBA8 emberEnvColor = { 255, 60, 0, 255 };
+    const bool charged = beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM;
+    const f32 force = charged ? 1.5f : 1.0f;
+
+    for (s32 i = 0; i < (charged ? CHARGED_FIRE_IMPACT_PUFFS : FIRE_IMPACT_PUFFS); i++) {
+        Vec3f velocity = { Rand_CenteredFloat(4.0f) * force, (Rand_ZeroFloat(2.0f) + 1.0f) * force,
+                           Rand_CenteredFloat(4.0f) * force };
+        Vec3f accel = { 0.0f, 0.2f, 0.0f };
+        func_8002836C(play, &beam.actor.world.pos, &velocity, &accel, &flamePrimColor, &flameEnvColor,
+                      charged ? 160 : 100, 10, 10);
+
+        Vec3f emberVelocity = { Rand_CenteredFloat(8.0f) * force, (Rand_ZeroFloat(6.0f) + 2.0f) * force,
+                                Rand_CenteredFloat(8.0f) * force };
+        Vec3f emberAccel = { 0.0f, -0.4f, 0.0f };
+        EffectSsKiraKira_SpawnDispersed(play, &beam.actor.world.pos, &emberVelocity, &emberAccel, &emberPrimColor,
+                                        &emberEnvColor, 1000, 12);
+    }
+
+    if (!charged) {
+        SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 20, NA_SE_EV_FLAME_IGNITION);
+    }
+}
+
+static void SamusBeam_SpawnFireTrail(SamusBeam& beam, PlayState* play) {
+    static Color_RGBA8 flamePrimColor = { 255, 200, 50, 255 };
+    static Color_RGBA8 flameEnvColor = { 255, 30, 0, 0 };
+    static Color_RGBA8 emberPrimColor = { 255, 230, 120, 255 };
+    static Color_RGBA8 emberEnvColor = { 255, 50, 0, 255 };
+    static Vec3f flameVelocity = { 0.0f, 0.5f, 0.0f };
+    static Vec3f flameAccel = { 0.0f, 0.1f, 0.0f };
+    const bool charged = beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM;
+    const f32 spread = charged ? 16.0f : 8.0f;
+
+    for (s32 i = 0; i < (charged ? CHARGED_FIRE_TRAIL_EMBERS : FIRE_TRAIL_EMBERS); i++) {
+        const f32 t = -Rand_ZeroOne();
+        Vec3f pos = { beam.actor.world.pos.x + beam.actor.velocity.x * t + Rand_CenteredFloat(spread),
+                      beam.actor.world.pos.y + beam.actor.velocity.y * t + Rand_CenteredFloat(spread),
+                      beam.actor.world.pos.z + beam.actor.velocity.z * t + Rand_CenteredFloat(spread) };
+        Vec3f velocity = { Rand_CenteredFloat(1.5f), Rand_ZeroFloat(1.5f), Rand_CenteredFloat(1.5f) };
+        Vec3f accel = { 0.0f, 0.1f, 0.0f };
+        EffectSsKiraKira_SpawnDispersed(play, &pos, &velocity, &accel, &emberPrimColor, &emberEnvColor,
+                                        charged ? 1400 : 900, charged ? 12 : 8);
+    }
+
+    Vec3f flamePos = { beam.actor.world.pos.x - beam.actor.velocity.x * 0.6f,
+                       beam.actor.world.pos.y - beam.actor.velocity.y * 0.6f,
+                       beam.actor.world.pos.z - beam.actor.velocity.z * 0.6f };
+    func_8002836C(play, &flamePos, &flameVelocity, &flameAccel, &flamePrimColor, &flameEnvColor, charged ? 120 : 70, 0,
+                  8);
 }
 
 static void SamusBeam_SpawnIceImpactEffects(SamusBeam& beam, PlayState* play) {
@@ -281,6 +367,14 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
         case SAMUS_SHOT_ICE_BEAM:
             EffectSsHitMark_SpawnCustomScale(play, 0, 150, &beam.actor.world.pos);
             SamusBeam_SpawnIceImpactEffects(beam, play);
+            break;
+        case SAMUS_SHOT_CHARGED_FIRE_BEAM:
+            SamusBeam_SpawnChargedImpactEffects(beam, play);
+            SamusBeam_SpawnFireImpactEffects(beam, play);
+            break;
+        case SAMUS_SHOT_FIRE_BEAM:
+            EffectSsHitMark_SpawnCustomScale(play, 0, 150, &beam.actor.world.pos);
+            SamusBeam_SpawnFireImpactEffects(beam, play);
             break;
         case SAMUS_SHOT_MISSILE:
             SamusBeam_SpawnMissileExplosion(beam, play);
@@ -463,6 +557,8 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
         SamusBeam_SpawnMissileTrail(beam, play);
     } else if (IsIceShot(beam)) {
         SamusBeam_SpawnIceTrail(beam, play);
+    } else if (IsFireShot(beam)) {
+        SamusBeam_SpawnFireTrail(beam, play);
     }
     SamusBeam_UpdateFlightLight(beam);
     SamusBeam_UpdateCollider(beam, play, beam.actor.world.pos);
@@ -486,6 +582,44 @@ static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, G
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+// A flame laid back along the shot as it appears on screen: longer the more the shot crosses the view. The direction
+// comes from the aim, since the shot holds still at the muzzle on its first frame.
+static void SamusBeam_DrawFireFlame(const SamusBeam& beam, PlayState* play) {
+    const SamusShotInfo& info = GetShotInfo(beam);
+    const MtxF& billboard = play->billboardMtxF;
+    const f32 cosPitch = Math_CosS(beam.actor.world.rot.x);
+    const Vec3f dir = { Math_SinS(beam.actor.world.rot.y) * cosPitch, -Math_SinS(beam.actor.world.rot.x),
+                        Math_CosS(beam.actor.world.rot.y) * cosPitch };
+    const f32 viewX = billboard.xx * dir.x + billboard.yx * dir.y + billboard.zx * dir.z;
+    const f32 viewY = billboard.xy * dir.x + billboard.yy * dir.y + billboard.zy * dir.z;
+    const f32 crossing = sqrtf(SQ(viewX) + SQ(viewY));
+    const f32 size = (beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM) ? CHARGED_FIRE_FLAME_SCALE : 1.0f;
+    const f32 width = FIRE_FLAME_WIDTH * size;
+    const f32 length = (FIRE_FLAME_WIDTH + (FIRE_FLAME_LENGTH - FIRE_FLAME_WIDTH) * crossing) * size;
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gSPSegment(
+        POLY_XLU_DISP++, 0x08,
+        reinterpret_cast<uintptr_t>(Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, 0, 32, 64, 1, 0,
+                                                       (play->gameplayFrames * -40) & 511, 32, 128, 0, 0, 0, -40)));
+    gDPSetPrimColor(POLY_XLU_DISP++, 0x80, 0x80, info.primColor.r, info.primColor.g, info.primColor.b, 255);
+    gDPSetEnvColor(POLY_XLU_DISP++, info.envColor.r, info.envColor.g, info.envColor.b, 0);
+
+    Matrix_Push();
+    Matrix_Mult(&play->billboardMtxF, MTXMODE_APPLY);
+    if (crossing > 0.0f) {
+        Matrix_RotateZ(Math_FAtan2F(viewX, -viewY), MTXMODE_APPLY);
+    }
+    Matrix_Scale(width, length, width, MTXMODE_APPLY);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, reinterpret_cast<Gfx*>(const_cast<char*>(gEffFire1DL)));
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(thisx);
 
@@ -495,6 +629,10 @@ static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
             SamusBeam_DrawMissileModel(beam, play, missileDL);
             return;
         }
+    }
+
+    if (IsFireShot(beam)) {
+        SamusBeam_DrawFireFlame(beam, play);
     }
 
     const SamusShotInfo& info = GetShotInfo(beam);
@@ -524,6 +662,69 @@ static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
+
+// Octoroks only had the one hit point their own code kills them at; as Samus they take two Power Beam shots.
+static std::vector<Actor*> sWoundedOctoroks;
+
+[[nodiscard]] static bool WoundOctorok(Actor& target) {
+    if ((target.id != ACTOR_EN_OKUTA) || (target.params != 0) || SamusFreeze_IsFrozen(target) ||
+        (std::find(sWoundedOctoroks.begin(), sWoundedOctoroks.end(), &target) != sWoundedOctoroks.end())) {
+        return false;
+    }
+    sWoundedOctoroks.push_back(&target);
+    reinterpret_cast<EnOkuta&>(target).collider.base.acFlags &= ~AC_HIT;
+    target.colChkInfo.damage = 0;
+    target.colChkInfo.damageEffect = 0;
+    Actor_SetColorFilter(&target, 0x4000, 255, 0, WOUND_FLASH_FRAMES);
+    return true;
+}
+
+// The power beam does half the damage the enemy's damage table gives it, rounded up so it never does nothing.
+static void HalveDamage(Actor& target, std::vector<Actor*>& halved) {
+    if (std::find(halved.begin(), halved.end(), &target) != halved.end()) {
+        return;
+    }
+    halved.push_back(&target);
+    target.colChkInfo.damage = static_cast<u8>((target.colChkInfo.damage + 1) / 2);
+}
+
+// Run in the player's update: after the collision check worked out each hit's damage, before the enemies apply it.
+// Ice shots freeze what they hit before it can react; hits on frozen enemies are dealt last.
+static void ProcessShotHits() {
+    const s16 beamId = SamusBeam_GetActorId();
+    std::vector<Actor*> halved;
+    for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_ITEMACTION].head; actor != nullptr;
+         actor = actor->next) {
+        if (actor->id != beamId) {
+            continue;
+        }
+        const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(actor);
+        for (const ColliderQuad* quad : { &beam.collider, &beam.crossCollider }) {
+            Actor* target = quad->base.at;
+            if (!(quad->base.atFlags & AT_HIT) || (target == nullptr) || (target == actor)) {
+                continue;
+            }
+            if (beam.actor.params == SAMUS_SHOT_POWER_BEAM) {
+                if (!WoundOctorok(*target)) {
+                    HalveDamage(*target, halved);
+                }
+            } else if (IsIceShot(beam)) {
+                SamusFreeze_FreezeBeforeReaction(*target, gPlayState);
+            }
+        }
+    }
+    SamusFreeze_UpdateFrozenEnemies(gPlayState);
+}
+
+static void RegisterSamusBeam() {
+    sWoundedOctoroks.clear();
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ProcessShotHits);
+    COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE,
+              [](void* actor) { std::erase(sWoundedOctoroks, static_cast<Actor*>(actor)); });
+    COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sWoundedOctoroks.clear(); });
+}
+
+static RegisterShipInitFunc initFunc(RegisterSamusBeam, { CVAR_PLAYABLE_SAMUS_NAME });
 
 s16 SamusBeam_GetActorId() {
     static std::optional<s16> sActorId;

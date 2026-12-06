@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamage.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
 
@@ -434,7 +435,7 @@ static void UpdateLatched(MetroidLarva& metroid, PlayState* play, Player& player
         return;
     }
     metroid.drainTimer = DRAIN_INTERVAL;
-    Health_ChangeBy(play, -DRAIN_AMOUNT);
+    SamusDamage_ChangeHealthExactly(play, -DRAIN_AMOUNT);
     Actor_SetColorFilter(&player.actor, 0x4000, 255, 0, 6);
     if (!SamusAudio_PlayUnlessPlaying(SamusSfx::MetroidDrain)) {
         Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);

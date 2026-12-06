@@ -51,6 +51,8 @@ bool SamusAbilities_OwnsBeam(SamusBeamKind beam) {
     switch (beam) {
         case SamusBeamKind::Ice:
             return INV_CONTENT(ITEM_ARROW_ICE) == ITEM_ARROW_ICE;
+        case SamusBeamKind::Fire:
+            return INV_CONTENT(ITEM_ARROW_FIRE) == ITEM_ARROW_FIRE;
         default:
             return true;
     }

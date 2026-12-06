@@ -97,7 +97,8 @@ bool SamusJump_IsScrewAttacking() {
     return sJumping && sSpinning && SamusAbilities_IsOn(SamusAbility::ScrewAttack);
 }
 
-// The stick turns the jump toward where it points, relative to the camera, at up to running speed.
+// The stick turns the jump toward where it points, relative to the camera, at up to running speed, or the boosted
+// speed when the jump started in a speed boost.
 static void SteerInAir(Player& player) {
     f32 stickMagnitude;
     s16 stickAngle;
@@ -108,7 +109,8 @@ static void SteerInAir(Player& player) {
 
     const s16 inputYaw = static_cast<s16>(Camera_GetInputDirYaw(GET_ACTIVE_CAM(gPlayState)) + stickAngle);
     Math_ScaledStepToS(&player.yaw, inputYaw, AIR_TURN_STEP);
-    player.linearVelocity = (R_RUN_SPEED_LIMIT / 100.0f) * std::min(stickMagnitude / STICK_MAX, 1.0f);
+    player.linearVelocity =
+        (R_RUN_SPEED_LIMIT / 100.0f) * SamusSpeedBooster_SpeedFactor() * std::min(stickMagnitude / STICK_MAX, 1.0f);
     if (!(player.stateFlags1 & FACING_LOCKED_STATE1)) {
         player.actor.shape.rot.y = player.yaw;
     }

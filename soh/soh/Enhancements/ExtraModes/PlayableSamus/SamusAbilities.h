@@ -19,6 +19,7 @@ enum class SamusAbility : uint8_t {
 enum class SamusBeamKind : uint8_t {
     Power,
     Ice,
+    Fire,
 };
 
 // Missiles are always owned, the grapple beam once the Hookshot is found, super missiles once the Hammer is and the
@@ -27,7 +28,7 @@ enum class SamusBeamKind : uint8_t {
 // Owned and switched on in the pause menu; the C button abilities can't be switched off.
 [[nodiscard]] bool SamusAbilities_IsOn(SamusAbility ability);
 void SamusAbilities_ToggleOn(SamusAbility ability);
-// The beam picked on the Items page; the Ice Beam needs the Ice Arrows.
+// The beam picked on the Items page; the Ice and Fire Beams need their magic arrows.
 [[nodiscard]] bool SamusAbilities_OwnsBeam(SamusBeamKind beam);
 [[nodiscard]] SamusBeamKind SamusAbilities_GetBeam();
 void SamusAbilities_SetBeam(SamusBeamKind beam);

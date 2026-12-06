@@ -4797,7 +4797,8 @@ s32 func_808382DC(Player* this, PlayState* play) {
 
                 Player_RequestRumble(this, 180, 20, 100, 0);
 
-                if (!Player_IsChildWithHylianShield(this)) {
+                if (GameInteractor_Should(VB_PLAYER_RECOIL_FROM_BLOCKED_HIT, !Player_IsChildWithHylianShield(this),
+                                          this)) {
                     if (this->invincibilityTimer >= 0) {
                         LinkAnimationHeader* anim;
                         s32 sp54 = Player_Action_80843188 == this->actionFunc;
