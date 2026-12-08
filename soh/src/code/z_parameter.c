@@ -2909,7 +2909,8 @@ s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
     // clang-format off
     if (healthChange > 0) { Audio_PlaySfxGeneral(NA_SE_SY_HP_RECOVER, &gSfxDefaultPos, 4,
                                                    &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-    } else if ((gSaveContext.isDoubleDefenseAcquired != 0) && (healthChange < 0)) {
+    } else if ((healthChange < 0) &&
+               GameInteractor_Should(VB_HALVE_DAMAGE_TAKEN, gSaveContext.isDoubleDefenseAcquired != 0)) {
         healthChange >>= 1;
         osSyncPrintf("ハート減少半分！！＝%d\n", healthChange); // "Heart decrease halved!!＝%d"
     }

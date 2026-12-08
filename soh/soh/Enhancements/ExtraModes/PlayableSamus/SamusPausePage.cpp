@@ -40,10 +40,11 @@ struct AbilitySlot {
 
 // Missiles, super missiles and the grapple beam are C button items on the Items page instead.
 // Stand-in vanilla icons except bombs. Rows: weapons, morph ball, movement.
-static const std::array<AbilitySlot, 6> sSlots = { {
+static const std::array<AbilitySlot, 7> sSlots = { {
     { SamusAbility::ChargeBeam, 0, 1, gItemIconArrowLightTex, "Charge Beam" },
     { SamusAbility::MorphBall, 1, 1, gItemIconDekuNutTex, "Morph Ball" },
     { SamusAbility::Bombs, 1, 2, nullptr, "Bombs" },
+    { SamusAbility::PowerBomb, 1, 3, gItemIconGoldenGauntletsTex, "Power Bomb" },
     { SamusAbility::SpaceJump, 2, 1, gItemIconBootsHoverTex, "Space Jump" },
     { SamusAbility::ScrewAttack, 2, 2, gItemIconFaroresWindTex, "Screw Attack" },
     { SamusAbility::SpeedBooster, 2, 3, gItemIconMaskBunnyHoodTex, "Speed Booster" },

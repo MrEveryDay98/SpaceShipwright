@@ -4,7 +4,9 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
@@ -41,8 +43,14 @@ static constexpr s16 INHALE_LAST_FRAME = 81;
 static constexpr f32 INHALE_REACH = 300.0f;
 static constexpr s16 INHALE_HALF_ANGLE = 0x2800;
 static constexpr f32 INHALE_PULL_SPEED = 10.0f;
+static constexpr u32 POWER_BOMB_HOLD_FRAMES = 30;
+static constexpr u32 POWER_BOMB_CHARGE_SHOWN_FRAMES = 8;
+static constexpr f32 CHARGE_SPARKLE_SPREAD = 14.0f;
 
 static u32 sLastDropFrame = 0;
+static bool sHoldingB = false;
+static u32 sHoldFrames = 0;
+static u32 sLastButtonFrame = 0;
 
 [[nodiscard]] static bool IsSamusBomb(const Actor& actor) {
     return (actor.id == ACTOR_EN_BOM) && (actor.home.rot.x == SAMUS_BOMB_MARKER);
@@ -80,6 +88,59 @@ void SamusBombs_TryDrop(Player& player, PlayState* play) {
     bomb->explosionCollider.base.atFlags = AT_ON | AT_TYPE_PLAYER | AT_TYPE_OTHER;
     sLastDropFrame = play->gameplayFrames;
     Audio_PlayActorSound2(actor, NA_SE_PL_TAKE_OUT_SHIELD);
+}
+
+static void SpawnChargeSparkle(const Player& player, PlayState* play) {
+    Vec3f pos = { player.actor.world.pos.x + Rand_CenteredFloat(CHARGE_SPARKLE_SPREAD),
+                  player.actor.world.pos.y + FLARE_HEIGHT + Rand_CenteredFloat(CHARGE_SPARKLE_SPREAD),
+                  player.actor.world.pos.z + Rand_CenteredFloat(CHARGE_SPARKLE_SPREAD) };
+    Vec3f velocity = { 0.0f, 1.0f, 0.0f };
+    Vec3f accel = { 0.0f, 0.0f, 0.0f };
+    Color_RGBA8 primColor = { 255, 255, 200, 255 };
+    Color_RGBA8 envColor = { 255, 170, 0, 255 };
+    EffectSsKiraKira_SpawnDispersed(play, &pos, &velocity, &accel, &primColor, &envColor, 1500, 12);
+}
+
+// With a power bomb ready, a bomb drops on release instead of on press, so holding B can lay the power bomb.
+void SamusBombs_UpdateDropButton(Player& player, PlayState* play) {
+    // Raw input: the arm cannon masks B on the player's copy.
+    const Input& input = play->state.input[0];
+    const bool bombsOn = SamusAbilities_IsOn(SamusAbility::Bombs);
+    const bool consecutive = play->gameplayFrames == sLastButtonFrame + 1;
+    sLastButtonFrame = play->gameplayFrames;
+    if (!consecutive) {
+        sHoldingB = false;
+    }
+
+    if (!SamusPowerBomb_CanLay(play)) {
+        sHoldingB = false;
+        if (bombsOn && CHECK_BTN_ALL(input.press.button, BTN_B)) {
+            SamusBombs_TryDrop(player, play);
+        }
+        return;
+    }
+
+    if (CHECK_BTN_ALL(input.press.button, BTN_B)) {
+        sHoldingB = true;
+        sHoldFrames = 0;
+        return;
+    }
+    if (!sHoldingB) {
+        return;
+    }
+    if (CHECK_BTN_ALL(input.cur.button, BTN_B)) {
+        if (++sHoldFrames >= POWER_BOMB_HOLD_FRAMES) {
+            sHoldingB = false;
+            SamusPowerBomb_Lay(player, play);
+        } else if (sHoldFrames >= POWER_BOMB_CHARGE_SHOWN_FRAMES) {
+            SpawnChargeSparkle(player, play);
+        }
+        return;
+    }
+    sHoldingB = false;
+    if (bombsOn) {
+        SamusBombs_TryDrop(player, play);
+    }
 }
 
 bool SamusBombs_ConsumeBombJump(PlayState* play, const Vec3f& ballCenter) {

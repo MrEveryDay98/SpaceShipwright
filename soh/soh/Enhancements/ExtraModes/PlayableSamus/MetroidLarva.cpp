@@ -9,6 +9,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamage.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
 
@@ -394,7 +395,7 @@ static void HandleHit(MetroidLarva& metroid, PlayState* play, Player& player) {
     const u32 dmgFlags =
         (metroid.collider.info.acHitInfo != nullptr) ? metroid.collider.info.acHitInfo->toucher.dmgFlags : 0;
 
-    if ((attacker != nullptr) && (attacker->id == ACTOR_EN_BOM)) {
+    if ((attacker != nullptr) && ((attacker->id == ACTOR_EN_BOM) || SamusPowerBomb_IsPowerBomb(*attacker))) {
         // Samus has to bomb herself in the morph ball to shake it off; Link can't morph, so any bomb does.
         if (metroid.state == MetroidState::Latched) {
             if (MorphBall_IsActive() || !IsSamus(player)) {
@@ -517,6 +518,9 @@ static void UpdateRecover(MetroidLarva& metroid) {
         return false;
     }
     const Vec3f center = IsSamus(player) ? MorphBall_GetView().center : player.actor.world.pos;
+    if (SamusPowerBomb_BlastReaches(play, center)) {
+        return true;
+    }
     for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr; actor = actor->next) {
         if ((actor->id != ACTOR_EN_BOM) || (actor->params != BOMB_EXPLOSION)) {
             continue;

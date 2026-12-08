@@ -27,6 +27,7 @@ enum class SamusSfx : u8 {
     MetroidDrain,
     MetroidHurt,
     EnemyKilled,
+    PowerBombExplosion,
     Count,
 };
 

@@ -36,6 +36,10 @@ bool SamusAbilities_Owns(SamusAbility ability) {
             return INV_CONTENT(ITEM_SLINGSHOT) == ITEM_SLINGSHOT;
         case SamusAbility::SpaceJump:
             return CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_HOVER);
+        case SamusAbility::ScrewAttack:
+            return gSaveContext.isDoubleDefenseAcquired != 0;
+        case SamusAbility::PowerBomb:
+            return CUR_UPG_VALUE(UPG_STRENGTH) >= 3;
         default:
             return (sOwned & Bit(ability)) != 0;
     }

@@ -464,10 +464,8 @@ static void UpdateMorphBall(va_list args, bool* should) {
                 } else {
                     Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
                 }
-            } else if (SamusAbilities_IsOn(SamusAbility::Bombs) &&
-                       CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
-                // Raw input: the arm cannon masks B on the player's copy.
-                SamusBombs_TryDrop(player, play);
+            } else {
+                SamusBombs_UpdateDropButton(player, play);
             }
             break;
         case MorphBallPhase::Unmorphing:

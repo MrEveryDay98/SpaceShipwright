@@ -39,6 +39,7 @@ static constexpr s16 PICKUP_SPIN_SPEED = 0x3C0;
 static constexpr u8 MISSILE_PICKUP_AMOUNT = 5;
 static constexpr f32 DROP_CHANCE = 0.55f;
 static constexpr f32 LARGE_ENERGY_CHANCE = 0.2f;
+static constexpr f32 POWER_BOMB_CHANCE = 0.15f;
 static constexpr f32 MAGNET_RANGE = 250.0f;
 static constexpr f32 MAGNET_START_SPEED = 4.0f;
 static constexpr f32 MAGNET_ACCEL = 1.0f;
@@ -88,6 +89,7 @@ static constexpr SamusPickupInfo sPickupInfo[SAMUS_PICKUP_MAX] = {
     { 0, { 0, 0, 0 } },
     { 0x10, { 190, 70, 255 } },
     { 0x30, { 255, 210, 40 } },
+    { 0, { 120, 235, 255 } },
 };
 
 typedef struct SamusPickup {
@@ -121,6 +123,9 @@ static void SamusPickup_Init(Actor* thisx, PlayState* play) {
 static void SamusPickup_Collect(SamusPickup& pickup, PlayState* play) {
     if (pickup.actor.params == SAMUS_PICKUP_MISSILE) {
         SamusMissiles_Add(MISSILE_PICKUP_AMOUNT);
+        Sfx_PlaySfxCentered(NA_SE_SY_GET_ITEM);
+    } else if (pickup.actor.params == SAMUS_PICKUP_POWER_BOMB) {
+        SamusPowerBombs_Add(1);
         Sfx_PlaySfxCentered(NA_SE_SY_GET_ITEM);
     } else {
         Health_ChangeBy(play, sPickupInfo[pickup.actor.params].healAmount);
@@ -289,7 +294,7 @@ s16 SamusPickup_GetActorId() {
     if (!sActorId.has_value()) {
         ActorDBInit init;
         init.name = "En_Samus_Pickup";
-        init.desc = "Samus Missile or Energy Pickup";
+        init.desc = "Samus Missile, Energy or Power Bomb Pickup";
         init.category = ACTORCAT_MISC;
         init.flags = ACTOR_FLAG_UPDATE_CULLING_DISABLED;
         init.objectId = OBJECT_GAMEPLAY_KEEP;
@@ -303,8 +308,15 @@ s16 SamusPickup_GetActorId() {
     return *sActorId;
 }
 
+[[nodiscard]] static bool NeedsPowerBombs() {
+    return SamusAbilities_Owns(SamusAbility::PowerBomb) && !SamusPowerBombs_IsFull();
+}
+
 // Only drops what Samus is missing.
 [[nodiscard]] static std::optional<s16> RollDropType() {
+    if (NeedsPowerBombs() && (Rand_ZeroOne() < POWER_BOMB_CHANCE)) {
+        return SAMUS_PICKUP_POWER_BOMB;
+    }
     const bool needsMissiles =
         (SamusAbilities_Owns(SamusAbility::Missiles) || SamusAbilities_Owns(SamusAbility::SuperMissile)) &&
         !SamusMissiles_IsFull();
@@ -406,6 +418,8 @@ static void SpawnBossDrops(PlayState* play, const Vec3f& bossPos) {
         SamusPickupType type = sBossDropTypes.at(static_cast<size_t>(i));
         if ((type == SAMUS_PICKUP_MISSILE) && !ownsMissiles) {
             type = SAMUS_PICKUP_ENERGY_SMALL;
+        } else if ((i == count - 1) && SamusAbilities_Owns(SamusAbility::PowerBomb)) {
+            type = SAMUS_PICKUP_POWER_BOMB;
         }
 
         Actor* actor = Actor_Spawn(&play->actorCtx, play, SamusPickup_GetActorId(), center.x,

@@ -1657,6 +1657,15 @@ typedef enum {
     // - None
     VB_GTG_GATE_BE_OPEN,
 
+    // Health_ChangeBy: Double Defense halves the damage taken.
+    // #### `result`
+    // ```c
+    // gSaveContext.isDoubleDefenseAcquired != 0
+    // ```
+    // #### `args`
+    // - None
+    VB_HALVE_DAMAGE_TAKEN,
+
     // #### `result`
     // ```c
     // true
@@ -1922,6 +1931,15 @@ typedef enum {
     // #### `args`
     // - `*Actor` (shutter door)
     VB_JABU_PREVENT_RUTO_REENTER_BIGOCTO,
+
+    // #### `result`
+    // ```c
+    // Player_GetStrength() >= PLAYER_STR_GOLD_G
+    // ```
+    // #### `args`
+    // - `*Player`
+    // - `*BgHeavyBlock`
+    VB_LIFT_HEAVY_BLOCK,
 
     // #### `result`
     // ```c

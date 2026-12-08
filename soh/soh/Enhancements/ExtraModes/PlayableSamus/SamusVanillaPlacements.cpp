@@ -24,6 +24,14 @@ static constexpr s16 SHOP_EXPANSION_PRICE = 300;
 static constexpr f32 SHOP_EXPANSION_SCALE = 0.45f;
 static constexpr s32 CHEST_ITEM_SHIFT = 5;
 static constexpr s32 CHEST_ITEM_MASK = 0x7F;
+// The Great Fairy's Double Defense becomes the Screw Attack. Her greeting comes from the cutscene, so it's recognized
+// as the first text before the upgrade; Double Defense's own text is replaced with the absorb texts.
+static constexpr s16 DOUBLE_DEFENSE_FOUNTAIN_SPAWN = 2;
+static constexpr u16 GREAT_FAIRY_GREETING_TEXT_ID = 0x00DB;
+static constexpr u16 GREAT_FAIRY_FAREWELL_TEXT_ID = 0x00DA;
+static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
+static bool sHadDoubleDefense = false;
+static bool sFairyGreetingReplaced = false;
 
 [[nodiscard]] static bool IsSamus() {
     if (gPlayState == nullptr) {
@@ -113,6 +121,33 @@ static void PromptShopExpansion(uint16_t* textId, bool* loadFromMessageTable) {
     *loadFromMessageTable = false;
 }
 
+static void ReplaceText(const char* text, bool* loadFromMessageTable) {
+    CustomMessage msg(text);
+    msg.AutoFormat();
+    msg.LoadIntoFont();
+    *loadFromMessageTable = false;
+}
+
+static void ReadyGreatFairyTexts(int16_t) {
+    sHadDoubleDefense = gSaveContext.isDoubleDefenseAcquired != 0;
+    sFairyGreetingReplaced = false;
+}
+
+static void GreetSamusAtDoubleDefenseFountain(uint16_t* textId, bool* loadFromMessageTable) {
+    if ((gPlayState->sceneNum != SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC) ||
+        (gPlayState->curSpawn != DOUBLE_DEFENSE_FOUNTAIN_SPAWN) || sHadDoubleDefense || sFairyGreetingReplaced ||
+        gSaveContext.isDoubleDefenseAcquired || (gPlayState->csCtx.state == CS_STATE_IDLE) ||
+        (*textId == GREAT_FAIRY_GREETING_TEXT_ID) || (*textId == GREAT_FAIRY_FAREWELL_TEXT_ID) ||
+        (*textId == DOUBLE_DEFENSE_TEXT_ID) || !IsSamus()) {
+        return;
+    }
+
+    sFairyGreetingReplaced = true;
+    ReplaceText("Welcome, Samus! Your suit has served you well, but it can do more. Receive my power, and let it "
+                "spin with the strength of a storm!",
+                loadFromMessageTable);
+}
+
 static void RegisterSamusVanillaPlacements() {
     const bool active = CVAR_PLAYABLE_SAMUS_VALUE && !IS_RANDO;
 
@@ -121,6 +156,8 @@ static void RegisterSamusVanillaPlacements() {
     COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_GIRLA, active, ShrinkShopExpansion);
     COND_ID_HOOK(OnOpenText, ZORA_TUNIC_DESC_TEXT_ID, active, DescribeShopExpansion);
     COND_ID_HOOK(OnOpenText, ZORA_TUNIC_PROMPT_TEXT_ID, active, PromptShopExpansion);
+    COND_HOOK(OnSceneInit, active, ReadyGreatFairyTexts);
+    COND_HOOK(OnOpenText, active, GreetSamusAtDoubleDefenseFountain);
     // Owning the suit already, King Zora only thanks Samus.
     COND_VB_SHOULD(VB_KING_ZORA_TUNIC_CHECK, active, {
         if (IsSamus()) {

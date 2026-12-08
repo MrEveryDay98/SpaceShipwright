@@ -7856,7 +7856,8 @@ s32 Player_ActionHandler_5(Player* this, PlayState* play) {
                     ((wallPolyActor = DynaPoly_GetActor(&play->colCtx, this->actor.wallBgId)) != NULL)) {
 
                     if (wallPolyActor->actor.id == ACTOR_BG_HEAVY_BLOCK) {
-                        if (Player_GetStrength() < PLAYER_STR_GOLD_G) {
+                        if (!GameInteractor_Should(VB_LIFT_HEAVY_BLOCK, Player_GetStrength() >= PLAYER_STR_GOLD_G, this,
+                                                   wallPolyActor)) {
                             return false;
                         }
 

@@ -258,9 +258,13 @@ static void DrawSamusDpadAbility(va_list args, bool* should) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+// Set while the B button draws the power bomb count, which the ammo count hooks then report.
+static bool sDrawingPowerBombCount = false;
+
 [[nodiscard]] static bool ShowsBombsOnB(PlayState* play) {
-    return IsSamus(play) && MorphBall_IsActive() && SamusAbilities_IsOn(SamusAbility::Bombs) &&
-           (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB);
+    return IsSamus(play) && MorphBall_IsActive() &&
+           ((SamusAbilities_IsOn(SamusAbility::Bombs) && (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB)) ||
+            SamusAbilities_IsOn(SamusAbility::PowerBomb));
 }
 
 static void DrawBombOnB(va_list args, bool* should) {
@@ -272,6 +276,19 @@ static void DrawBombOnB(va_list args, bool* should) {
 
     Interface_DrawItemIconTexture(play, const_cast<char*>(SamusItems_Icon(SamusIcon::Bomb)), 0);
     *should = false;
+    if (!SamusAbilities_IsOn(SamusAbility::PowerBomb)) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, play->interfaceCtx.bAlpha);
+    gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+    sDrawingPowerBombCount = true;
+    Interface_DrawAmmoCount(play, 0, play->interfaceCtx.bAlpha);
+    sDrawingPowerBombCount = false;
 }
 
 static void ReplaceEquipAnimationIcon(va_list args, bool* should) {
@@ -288,7 +305,7 @@ static void ReplaceEquipAnimationIcon(va_list args, bool* should) {
 static void ShowMissileCount(va_list args, bool* should) {
     const s16* item = va_arg(args, s16*);
 
-    if (SamusItems_IsCustom(*item)) {
+    if (sDrawingPowerBombCount || SamusItems_IsCustom(*item)) {
         *should = true;
     }
 }
@@ -297,7 +314,10 @@ static void OverrideMissileCount(va_list args, bool* should) {
     const s16* item = va_arg(args, s16*);
     s16* ammo = va_arg(args, s16*);
 
-    if (SamusItems_IsCustom(*item)) {
+    if (sDrawingPowerBombCount) {
+        *ammo = SamusPowerBombs_GetCount();
+        *should = false;
+    } else if (SamusItems_IsCustom(*item)) {
         *ammo = SamusMissiles_GetCount();
         *should = false;
     }
@@ -306,7 +326,7 @@ static void OverrideMissileCount(va_list args, bool* should) {
 static void ColorFullMissileCount(va_list args, bool* should) {
     const s32 item = va_arg(args, s32);
 
-    if (SamusItems_IsCustom(item) && SamusMissiles_IsFull()) {
+    if (sDrawingPowerBombCount ? SamusPowerBombs_IsFull() : (SamusItems_IsCustom(item) && SamusMissiles_IsFull())) {
         *should = true;
     }
 }

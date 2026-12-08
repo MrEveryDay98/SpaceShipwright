@@ -28,6 +28,7 @@ static u8 sKnownCapacity = SAMUS_MISSILE_BASE_CAPACITY;
 static u16 sExpansionTextId = 0;
 // Expansions bought rather than found as capacity upgrades.
 static u8 sBoughtExpansions = 0;
+static u8 sPowerBombCount = UINT8_MAX;
 
 u8 SamusMissiles_GetCapacity() {
     s32 expansions = sBoughtExpansions;
@@ -58,20 +59,44 @@ void SamusMissiles_Add(u8 amount) {
     sMissileCount = static_cast<u8>(std::min<s32>(SamusMissiles_GetCount() + amount, SamusMissiles_GetCapacity()));
 }
 
+u8 SamusPowerBombs_GetCount() {
+    return std::min(sPowerBombCount, SAMUS_POWER_BOMB_CAPACITY);
+}
+
+bool SamusPowerBombs_IsFull() {
+    return sPowerBombCount >= SAMUS_POWER_BOMB_CAPACITY;
+}
+
+bool SamusPowerBombs_Consume() {
+    const u8 count = SamusPowerBombs_GetCount();
+    if (count == 0) {
+        return false;
+    }
+    sPowerBombCount = static_cast<u8>(count - 1);
+    return true;
+}
+
+void SamusPowerBombs_Add(u8 amount) {
+    sPowerBombCount = static_cast<u8>(std::min<s32>(SamusPowerBombs_GetCount() + amount, SAMUS_POWER_BOMB_CAPACITY));
+}
+
 // Saves without this section (older or non-Samus files) start with a full supply.
 static void InitMissiles(bool isDebug) {
     sMissileCount = UINT8_MAX;
     sBoughtExpansions = 0;
+    sPowerBombCount = UINT8_MAX;
 }
 
 static void LoadMissiles() {
     SaveManager::Instance->LoadData("missiles", sMissileCount, UINT8_MAX);
     SaveManager::Instance->LoadData("boughtExpansions", sBoughtExpansions, static_cast<u8>(0));
+    SaveManager::Instance->LoadData("powerBombs", sPowerBombCount, UINT8_MAX);
 }
 
 static void SaveMissiles(const SaveContext& saveContext, int sectionID, bool fullSave) {
     SaveManager::Instance->SaveData("missiles", SamusMissiles_GetCount());
     SaveManager::Instance->SaveData("boughtExpansions", sBoughtExpansions);
+    SaveManager::Instance->SaveData("powerBombs", SamusPowerBombs_GetCount());
 }
 
 u8 SamusMissiles_GetBoughtExpansions() {

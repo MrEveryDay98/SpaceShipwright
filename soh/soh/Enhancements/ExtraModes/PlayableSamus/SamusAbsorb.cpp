@@ -7,6 +7,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbsorb.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
+#include "soh/Enhancements/randomizer/randomizerTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -31,6 +32,8 @@ static constexpr s32 ABSORB_SPARKLES_PER_FRAME = 3;
 static constexpr s32 BURST_SPARKLES = 20;
 static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
+// Double Defense's text, shown when it's held up and in the Great Fairy's cutscene.
+static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
 static constexpr f32 ITEM_CAMERA_DISTANCE = 150.0f;
 static constexpr f32 ITEM_CAMERA_EYE_HEIGHT = 60.0f;
 static constexpr f32 ITEM_CAMERA_AT_HEIGHT = 45.0f;
@@ -82,6 +85,12 @@ typedef struct SamusAbsorbFlash {
         case ITEM_TUNIC_ZORA:
             return "Samus absorbed the %bZora Tunic%w!&The %pGravity Suit%w resists heat and lets her breathe "
                    "underwater. Press %yD-Up%w to move through water freely.";
+        case ITEM_DOUBLE_DEFENSE:
+            return "Samus absorbed the %rGreat Fairy's power%w!&The %gScrew Attack%w lets her spin jump through "
+                   "enemies.";
+        case ITEM_GAUNTLETS_GOLD:
+            return "Samus absorbed the %rGolden Gauntlets%w!&%gPower Bombs%w acquired! Hold B while rolling to lay "
+                   "one.";
         case ITEM_BOOTS_HOVER:
             return "Samus absorbed the %rHover Boots%w!&The %gSpace Jump%w lets her jump again in midair.";
         case ITEM_BOW:
@@ -101,15 +110,41 @@ typedef struct SamusAbsorbFlash {
     return PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
 }
 
+static void LoadText(CustomMessage msg, bool* loadFromMessageTable) {
+    msg.LoadIntoFont();
+    *loadFromMessageTable = false;
+}
+
+// Double Defense is the Screw Attack. Its text says so whether it's held up (and absorbed after) or given in the Great
+// Fairy's cutscene.
+static void ReplaceDoubleDefenseText(bool* loadFromMessageTable) {
+    if (GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) {
+        CustomMessage msg("You got the %rGreat Fairy's power%w!");
+        msg.AutoFormat();
+        LoadText(msg, loadFromMessageTable);
+    } else {
+        CustomMessage msg("Your suit gained the %gScrew Attack%w! Spin jump into enemies to tear through them.");
+        msg.AutoFormat();
+        LoadText(msg, loadFromMessageTable);
+    }
+}
+
 static void ReplaceAbsorbText(uint16_t* textId, bool* loadFromMessageTable) {
+    if ((*textId == DOUBLE_DEFENSE_TEXT_ID) && IsSamus() && (sStep != AbsorbStep::Telling)) {
+        ReplaceDoubleDefenseText(loadFromMessageTable);
+        return;
+    }
     if ((sStep != AbsorbStep::Telling) || (*textId != sTextId)) {
         return;
     }
 
     CustomMessage msg(AbsorbText(sItem));
-    msg.AutoFormat(static_cast<ItemID>(sItem));
-    msg.LoadIntoFont();
-    *loadFromMessageTable = false;
+    if (sItem == ITEM_DOUBLE_DEFENSE) {
+        msg.AutoFormat();
+    } else {
+        msg.AutoFormat(static_cast<ItemID>(sItem));
+    }
+    LoadText(msg, loadFromMessageTable);
 }
 
 static void SamusAbsorbFlash_Init(Actor* thisx, PlayState* play) {
@@ -217,11 +252,23 @@ bool SamusAbsorb_IsHoldingBack(int32_t item) {
     return (sItem == item) && !sBurstDone && ((sStep == AbsorbStep::HoldingUp) || (sStep == AbsorbStep::Absorbing));
 }
 
+// The randomizer's Double Defense item, which the time saver also gives in place of the Great Fairy's cutscene.
+[[nodiscard]] static s32 AbsorbedItem(const GetItemEntry& itemEntry) {
+    if (itemEntry.modIndex == MOD_NONE) {
+        return itemEntry.itemId;
+    }
+    if ((itemEntry.modIndex == MOD_RANDOMIZER) && (itemEntry.getItemId == RG_DOUBLE_DEFENSE)) {
+        return ITEM_DOUBLE_DEFENSE;
+    }
+    return ITEM_NONE;
+}
+
 static void QueueAbsorb(GetItemEntry itemEntry) {
-    if ((itemEntry.modIndex != MOD_NONE) || (AbsorbText(itemEntry.itemId) == nullptr) || !IsSamus()) {
+    const s32 item = AbsorbedItem(itemEntry);
+    if ((AbsorbText(item) == nullptr) || !IsSamus()) {
         return;
     }
-    sItem = itemEntry.itemId;
+    sItem = item;
     sTextId = itemEntry.textId;
     sBurstDone = false;
     sStep = AbsorbStep::HoldingUp;

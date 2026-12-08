@@ -47,6 +47,12 @@ static void RandomizeDamage(int16_t amount) {
 
 static void RegisterSamusDamage() {
     COND_HOOK(OnPlayerHealthChange, CVAR_PLAYABLE_SAMUS_VALUE, RandomizeDamage);
+    // Double Defense is the Screw Attack instead.
+    COND_VB_SHOULD(VB_HALVE_DAMAGE_TAKEN, CVAR_PLAYABLE_SAMUS_VALUE, {
+        if ((gPlayState != nullptr) && PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+            *should = false;
+        }
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusDamage, { CVAR_PLAYABLE_SAMUS_NAME });
