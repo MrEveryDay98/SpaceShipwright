@@ -56,11 +56,24 @@ static void RestoreCLeftButtonColor() {
 
 static constexpr s32 DPAD_UP_BUTTON = 4;
 static constexpr s32 DPAD_DOWN_BUTTON = 5;
+static constexpr s32 DPAD_LEFT_BUTTON = 6;
+static constexpr s32 DPAD_RIGHT_BUTTON = 7;
 static constexpr u8 DPAD_ABILITY_OFF_SHADE = 110;
 
 // D-Up and D-Down hold the Gravity Suit's water walking and the Morph Ball, so items can't sit there.
 [[nodiscard]] static bool IsAbilityDpadButton(s32 button) {
     return (button == DPAD_UP_BUTTON) || (button == DPAD_DOWN_BUTTON);
+}
+
+// The Lens of Truth and the Ocarina live on D-Left and D-Right instead of the C buttons.
+[[nodiscard]] static bool IsDpadItem(u8 item) {
+    return (item == ITEM_LENS) || (item == ITEM_OCARINA_FAIRY) || (item == ITEM_OCARINA_TIME);
+}
+
+static void PutItemOnDpad(s32 button, s32 slot) {
+    const u8 item = gSaveContext.inventory.items[slot];
+    gSaveContext.equips.buttonItems[button] = item;
+    gSaveContext.equips.cButtonSlots[button - 1] = (item == ITEM_NONE) ? SLOT_NONE : static_cast<u8>(slot);
 }
 
 static void RemoveUnequippableItemsFromButtons() {
@@ -70,13 +83,15 @@ static void RemoveUnequippableItemsFromButtons() {
 
     for (size_t button = 1; button < ARRAY_COUNT(gSaveContext.equips.buttonItems); button++) {
         const u8 item = gSaveContext.equips.buttonItems[button];
-        if (IsAbilityDpadButton(static_cast<s32>(button)) || SamusItems_IsUnequippable(item) ||
+        if (IsAbilityDpadButton(static_cast<s32>(button)) || SamusItems_IsUnequippable(item) || IsDpadItem(item) ||
             ((item == SAMUS_ITEM_MISSILE) && !SamusAbilities_Owns(SamusAbility::Missiles)) ||
             ((item == SAMUS_ITEM_SUPER_MISSILE) && !SamusAbilities_Owns(SamusAbility::SuperMissile))) {
             gSaveContext.equips.buttonItems[button] = ITEM_NONE;
             gSaveContext.equips.cButtonSlots[button - 1] = SLOT_NONE;
         }
     }
+    PutItemOnDpad(DPAD_LEFT_BUTTON, SLOT_LENS);
+    PutItemOnDpad(DPAD_RIGHT_BUTTON, SLOT_OCARINA);
 }
 
 static void BlockUnequippableItemEquips(va_list args, bool* should) {
@@ -84,7 +99,7 @@ static void BlockUnequippableItemEquips(va_list args, bool* should) {
     va_arg(args, int);
     const int cursorItem = va_arg(args, int);
 
-    if (!SamusItems_IsUnequippable(cursorItem) || !IsSamus(play)) {
+    if ((!SamusItems_IsUnequippable(cursorItem) && !IsDpadItem(static_cast<u8>(cursorItem))) || !IsSamus(play)) {
         return;
     }
 

@@ -14,6 +14,7 @@ enum class SamusAbility : uint8_t {
     SuperMissile,
     LongBeam,
     PowerBomb,
+    SpringBall,
     Count,
 };
 
@@ -25,7 +26,8 @@ enum class SamusBeamKind : uint8_t {
 };
 
 // Missiles are owned once the Bow is found, the grapple beam once the Hookshot is found, super missiles once the Hammer
-// is, the long beam once the Slingshot is and power bombs once the Golden Gauntlets are.
+// is, the long beam once the Slingshot is, power bombs once the Golden Gauntlets are and the spring ball once Nayru's
+// Love is.
 [[nodiscard]] bool SamusAbilities_Owns(SamusAbility ability);
 // Owned and switched on in the pause menu; the C button abilities can't be switched off.
 [[nodiscard]] bool SamusAbilities_IsOn(SamusAbility ability);

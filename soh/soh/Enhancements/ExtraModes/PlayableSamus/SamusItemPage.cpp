@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <optional>
 #include <string_view>
@@ -18,321 +19,387 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
-#include "textures/parameter_static/parameter_static.h"
 #include "overlays/misc/ovl_kaleido_scope/z_kaleido_scope.h"
 extern const char* _gAmmoDigit0Tex[];
-void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx, s16 item, int slot);
-s8 ItemInSlotUsesAmmo(s16 slot);
 }
 
-// Samus's Select Item page: the vanilla grid, with the items absorbed into her suit shown as her abilities.
-static constexpr s32 ITEM_ROWS = 4;
-static constexpr s32 ITEM_COLUMNS = 6;
-static constexpr s32 ITEM_SLOTS = ITEM_ROWS * ITEM_COLUMNS;
-static constexpr s32 ITEM_SLOTS_WITH_AMMO_DIGITS = 15;
-// The equipped outline is a 32 unit square, 2 units out from the 28 unit icon quad.
-static constexpr s16 OUTLINE_INSET = 2;
-// Missiles keep the Bomb Bag's slot on buttons: magic arrows already use the Bow's, and bombs never go on Samus's.
-static constexpr u8 MISSILE_BUTTON_SLOT = SLOT_BOMB;
-// The bow slot's two ammo digit quads, after the slot and outline quads.
-static constexpr s32 MISSILE_AMMO_TENS_VTX = (6 + 31) * 4;
-static constexpr s32 MISSILE_AMMO_ONES_VTX = (6 + 32) * 4;
-static constexpr s32 ICON_SIZE = 32;
-// Just below the grid, in page units.
-static constexpr s16 LABEL_TOP_Y = -71;
+// Samus's Select Item page: the items she can put on C, her beams, and the D-pad items, each boxed off.
+// Page units (y up, before offsetY).
+static constexpr s32 GRID_COLUMNS = 7;
+static constexpr s32 GRID_CELLS = GRID_COLUMNS * 2;
+static constexpr f32 GRID_LEFT = -105.0f;
+static constexpr f32 GRID_TOP = 60.0f;
+static constexpr f32 PITCH = 30.0f;
+static constexpr f32 CELL_SIZE = 28.0f;
+static constexpr f32 ICON_INSET = 2.0f;
+static constexpr f32 BOX_TOP = -13.0f;
+static constexpr f32 BOX_BOTTOM = -50.0f;
+static constexpr f32 BOX_CELL_TOP = -18.0f;
+static constexpr f32 BOX_CHAMFER = 4.0f;
+static constexpr s16 BOX_LABEL_TOP = -3;
+static constexpr f32 BEAM_BOX_LEFT = -110.0f;
+static constexpr f32 BEAM_BOX_RIGHT = 14.0f;
+static constexpr f32 BEAM_LEFT = -106.0f;
+static constexpr f32 DPAD_BOX_LEFT = 22.0f;
+static constexpr f32 DPAD_BOX_RIGHT = 110.0f;
+static constexpr f32 LENS_LEFT = 26.0f;
+static constexpr f32 OCARINA_LEFT = 78.0f;
+static constexpr SamusPausePoint DPAD_CENTER = { 66.0f, -32.0f };
+static constexpr f32 AMMO_DIGIT_SIZE = 8.0f;
+static constexpr f32 AMMO_DIGIT_TOP = -19.0f;
 static constexpr u16 EQUIP_BUTTONS = BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
+// Missiles keep the Bomb Bag's slot on buttons, since bombs never go on Samus's.
+static constexpr u8 MISSILE_BUTTON_SLOT = SLOT_BOMB;
+static constexpr s16 BOMBCHU_CAPACITY = 50;
+static constexpr s16 BEAN_CAPACITY = 15;
 
-enum class CellKind : u8 {
-    Empty,
-    Story,
-    Ability,
-    Bombs,
+static constexpr Color_RGBA8 SOCKET_COLOR = { 15, 110, 86, 255 };
+static constexpr Color_RGBA8 BOX_COLOR = { 29, 158, 117, 255 };
+static constexpr Color_RGBA8 AMBER_COLOR = { 239, 159, 39, 255 };
+static constexpr Color_RGBA8 EQUIPPED_COLOR = { 255, 255, 255, 255 };
+static constexpr Color_RGB8 HEADING_COLOR = { 239, 159, 39 };
+
+enum class EntryKind : u8 {
+    Item,
     Beam,
+    Dpad,
 };
 
-struct Cell {
-    CellKind kind;
-    s32 item;
-    const char* icon;
+struct Entry {
+    EntryKind kind;
+    s32 index;
+    f32 left;
+    f32 top;
+};
+
+struct EntryInfo {
+    bool shown = false;
+    s32 item = ITEM_NONE;
+    const char* icon = nullptr;
     std::string_view name;
+    u8 slot = SLOT_NONE;
 };
 
-// The grid cell an equipped button item is outlined on.
-[[nodiscard]] static s32 OutlineCell(u8 item, u8 slot) {
-    return (item == SAMUS_ITEM_MISSILE) ? SLOT_BOW : slot;
+[[nodiscard]] static constexpr Entry GridEntry(s32 cell) {
+    return { EntryKind::Item, cell, GRID_LEFT + (cell % GRID_COLUMNS) * PITCH,
+             GRID_TOP - (cell / GRID_COLUMNS) * PITCH };
 }
 
-[[nodiscard]] static Cell CellAt(s32 slot) {
-    switch (slot) {
-        case SLOT_BOMB:
-            if (SamusAbilities_Owns(SamusAbility::Bombs) && (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB)) {
-                return { CellKind::Bombs, ITEM_NONE, SamusItems_Icon(SamusIcon::Bomb), "Bombs: B in Morph Ball" };
-            }
-            return { CellKind::Empty };
-        case SLOT_BOW:
-            if (SamusAbilities_Owns(SamusAbility::Missiles)) {
-                return { CellKind::Ability, SAMUS_ITEM_MISSILE, SamusItems_Icon(SamusIcon::Missile), "Missiles" };
-            }
-            return { CellKind::Empty };
-        case SLOT_HOOKSHOT:
-            if (SamusAbilities_Owns(SamusAbility::GrappleBeam)) {
-                return { CellKind::Ability, INV_CONTENT(ITEM_HOOKSHOT), SamusItems_Icon(SamusIcon::Grapple),
-                         "Grapple Beam" };
-            }
-            return { CellKind::Empty };
-        case SLOT_HAMMER:
-            if (SamusAbilities_Owns(SamusAbility::SuperMissile)) {
-                return { CellKind::Ability, SAMUS_ITEM_SUPER_MISSILE, SamusItems_Icon(SamusIcon::SuperMissile),
-                         "Super Missiles" };
-            }
-            return { CellKind::Empty };
+[[nodiscard]] static constexpr Entry BeamEntry(SamusBeamKind beam) {
+    const s32 index = static_cast<s32>(beam);
+    return { EntryKind::Beam, index, BEAM_LEFT + index * PITCH, BOX_CELL_TOP };
+}
+
+static constexpr std::array<Entry, GRID_CELLS + 6> ENTRIES = { {
+    GridEntry(0),
+    GridEntry(1),
+    GridEntry(2),
+    GridEntry(3),
+    GridEntry(4),
+    GridEntry(5),
+    GridEntry(6),
+    GridEntry(7),
+    GridEntry(8),
+    GridEntry(9),
+    GridEntry(10),
+    GridEntry(11),
+    GridEntry(12),
+    GridEntry(13),
+    BeamEntry(SamusBeamKind::Power),
+    BeamEntry(SamusBeamKind::Ice),
+    BeamEntry(SamusBeamKind::Fire),
+    BeamEntry(SamusBeamKind::Light),
+    { EntryKind::Dpad, 0, LENS_LEFT, BOX_CELL_TOP },
+    { EntryKind::Dpad, 1, OCARINA_LEFT, BOX_CELL_TOP },
+} };
+
+// The inventory slots of the story items after Samus's three abilities; the last cell stays empty.
+static constexpr std::array<u8, GRID_CELLS - 3> STORY_SLOTS = {
+    SLOT_BOMBCHU,  SLOT_BOOMERANG, SLOT_BEAN,        SLOT_STICK,       SLOT_BOTTLE_1, SLOT_BOTTLE_2,
+    SLOT_BOTTLE_3, SLOT_BOTTLE_4,  SLOT_TRADE_ADULT, SLOT_TRADE_CHILD, SLOT_NONE,
+};
+
+static size_t sCursor = GRID_CELLS;
+
+[[nodiscard]] static EntryInfo AbilityInfo(SamusAbility ability, s32 item, SamusIcon icon, std::string_view name,
+                                           u8 slot) {
+    if (!SamusAbilities_Owns(ability)) {
+        return {};
+    }
+    return { true, item, SamusItems_Icon(icon), name, slot };
+}
+
+[[nodiscard]] static EntryInfo GridInfo(s32 cell) {
+    switch (cell) {
+        case 0:
+            return AbilityInfo(SamusAbility::Missiles, SAMUS_ITEM_MISSILE, SamusIcon::Missile, "Missiles",
+                               MISSILE_BUTTON_SLOT);
+        case 1:
+            return AbilityInfo(SamusAbility::SuperMissile, SAMUS_ITEM_SUPER_MISSILE, SamusIcon::SuperMissile,
+                               "Super Missiles", SLOT_HAMMER);
+        case 2:
+            return AbilityInfo(SamusAbility::GrappleBeam, INV_CONTENT(ITEM_HOOKSHOT), SamusIcon::Grapple,
+                               "Grapple Beam", SLOT_HOOKSHOT);
         default: {
+            const u8 slot = STORY_SLOTS[cell - 3];
+            if (slot == SLOT_NONE) {
+                return {};
+            }
             const s32 item = gSaveContext.inventory.items[slot];
-            if (item == ITEM_NONE) {
-                return { CellKind::Empty };
+            if ((item == ITEM_NONE) || (item == ITEM_SOLD_OUT) || SamusItems_IsUnequippable(item) ||
+                !CHECK_AGE_REQ_SLOT(slot)) {
+                return {};
             }
-            const char* icon = static_cast<const char*>(gItemIcons[item]);
-            switch (item) {
-                case ITEM_ARROW_ICE:
-                    return { CellKind::Beam, item, icon,
-                             (SamusAbilities_GetBeam() == SamusBeamKind::Ice) ? "Ice Beam: on"
-                                                                              : "Ice Beam: A to switch on" };
-                case ITEM_ARROW_FIRE:
-                    return { CellKind::Beam, item, icon,
-                             (SamusAbilities_GetBeam() == SamusBeamKind::Fire) ? "Fire Beam: on"
-                                                                               : "Fire Beam: A to switch on" };
-                case ITEM_ARROW_LIGHT:
-                    return { CellKind::Beam, item, icon,
-                             (SamusAbilities_GetBeam() == SamusBeamKind::Light) ? "Light Beam: on"
-                                                                                : "Light Beam: A to switch on" };
-                case ITEM_SLINGSHOT:
-                    return { CellKind::Beam, item, icon, "Long Beam" };
-                default:
-                    return { CellKind::Story, item, icon };
-            }
+            return { true, item, static_cast<const char*>(gItemIcons[item]), {}, slot };
         }
     }
 }
 
-[[nodiscard]] static bool IsAbsorbedSlot(s32 slot) {
-    return (slot == SLOT_BOMB) || (slot == SLOT_BOW) || (slot == SLOT_HOOKSHOT) || (slot == SLOT_HAMMER);
+[[nodiscard]] static Color_RGBA8 BeamColor(SamusBeamKind beam) {
+    switch (beam) {
+        case SamusBeamKind::Ice:
+            return { 60, 160, 255, 255 };
+        case SamusBeamKind::Fire:
+            return { 255, 70, 10, 255 };
+        case SamusBeamKind::Light:
+            return { 255, 230, 120, 255 };
+        default:
+            return SamusPauseUi_SwordPowerColor(SamusAbilities_GetSwordPower());
+    }
 }
 
-[[nodiscard]] static bool IsOccupied(s32 row, s32 column) {
-    return CellAt(row * ITEM_COLUMNS + column).kind != CellKind::Empty;
+[[nodiscard]] static EntryInfo BeamInfo(SamusBeamKind beam) {
+    static constexpr std::array<std::string_view, 4> ON = { "Power Beam: on", "Ice Beam: on", "Fire Beam: on",
+                                                            "Light Beam: on" };
+    static constexpr std::array<std::string_view, 4> OFF = { "Power Beam: A to switch on", "Ice Beam: A to switch on",
+                                                             "Fire Beam: A to switch on",
+                                                             "Light Beam: A to switch on" };
+    if (!SamusAbilities_OwnsBeam(beam)) {
+        return {};
+    }
+    const size_t index = static_cast<size_t>(beam);
+    return { true, ITEM_NONE, nullptr, (SamusAbilities_GetBeam() == beam) ? ON[index] : OFF[index] };
+}
+
+[[nodiscard]] static EntryInfo DpadInfo(s32 index) {
+    if (index == 0) {
+        if (INV_CONTENT(ITEM_LENS) != ITEM_LENS) {
+            return {};
+        }
+        return { true, ITEM_LENS, static_cast<const char*>(gItemIcons[ITEM_LENS]), "Lens of Truth: D-Left", SLOT_LENS };
+    }
+    const s32 ocarina = gSaveContext.inventory.items[SLOT_OCARINA];
+    if (ocarina == ITEM_NONE) {
+        return {};
+    }
+    return { true, ocarina, static_cast<const char*>(gItemIcons[ocarina]),
+             (ocarina == ITEM_OCARINA_TIME) ? "Ocarina of Time: D-Right" : "Fairy Ocarina: D-Right", SLOT_OCARINA };
+}
+
+[[nodiscard]] static EntryInfo InfoOf(const Entry& entry) {
+    switch (entry.kind) {
+        case EntryKind::Item:
+            return GridInfo(entry.index);
+        case EntryKind::Beam:
+            return BeamInfo(static_cast<SamusBeamKind>(entry.index));
+        default:
+            return DpadInfo(entry.index);
+    }
+}
+
+[[nodiscard]] static SamusPausePoint CenterOf(const Entry& entry) {
+    return { entry.left + CELL_SIZE * 0.5f, entry.top - CELL_SIZE * 0.5f };
+}
+
+[[nodiscard]] static std::optional<SamusPausePoint> SelectableCenter(size_t index) {
+    const Entry& entry = ENTRIES[index];
+    if (!InfoOf(entry).shown) {
+        return std::nullopt;
+    }
+    return CenterOf(entry);
 }
 
 [[nodiscard]] static bool AcceptsInput(const PauseContext& pauseCtx) {
     return (pauseCtx.state == SAMUS_PAUSE_STATE_MAIN) && (pauseCtx.unk_1E4 == 0) && (pauseCtx.pageIndex == PAUSE_ITEM);
 }
 
-// The magic arrows pick a beam with A, so they aren't greyed even though they never go on a button.
-[[nodiscard]] static bool IsMagicArrowBeam(const Cell& cell) {
-    return (cell.kind == CellKind::Beam) &&
-           ((cell.item == ITEM_ARROW_FIRE) || (cell.item == ITEM_ARROW_ICE) || (cell.item == ITEM_ARROW_LIGHT));
+[[nodiscard]] static bool IsOnCButton(const EntryInfo& info) {
+    for (s32 button = 1; button <= 3; button++) {
+        if ((gSaveContext.equips.buttonItems[button] == info.item) &&
+            (gSaveContext.equips.cButtonSlots[button - 1] == info.slot)) {
+            return true;
+        }
+    }
+    return false;
 }
 
-[[nodiscard]] static std::optional<SamusBeamKind> BeamKindOf(const Cell& cell) {
-    if (cell.kind != CellKind::Beam) {
-        return std::nullopt;
-    }
-    switch (cell.item) {
-        case ITEM_ARROW_ICE:
-            return SamusBeamKind::Ice;
-        case ITEM_ARROW_FIRE:
-            return SamusBeamKind::Fire;
-        case ITEM_ARROW_LIGHT:
-            return SamusBeamKind::Light;
-        default:
-            return std::nullopt;
-    }
-}
-
-[[nodiscard]] static bool CanEquip(const Cell& cell, s32 slot) {
-    if (cell.kind == CellKind::Ability) {
-        return true;
-    }
-    return (cell.kind == CellKind::Story) && !SamusItems_IsUnequippable(cell.item) && CHECK_AGE_REQ_SLOT(slot) &&
-           (cell.item != ITEM_SOLD_OUT);
-}
-
-// Keeps the cursor on a filled cell, e.g. when the vanilla cursor was left on a slot that's empty for Samus.
-static void SnapCursorToCell(PauseContext& pauseCtx) {
-    if (CellAt(pauseCtx.cursorPoint[PAUSE_ITEM]).kind != CellKind::Empty) {
+// The Power Beam is always shown, so there is always somewhere for the cursor to go.
+static void KeepCursorOnShownEntry() {
+    if ((sCursor < ENTRIES.size()) && InfoOf(ENTRIES[sCursor]).shown) {
         return;
     }
-    for (s32 slot = 0; slot < ITEM_SLOTS; slot++) {
-        if (CellAt(slot).kind != CellKind::Empty) {
-            pauseCtx.cursorPoint[PAUSE_ITEM] = slot;
+    for (size_t i = 0; i < ENTRIES.size(); i++) {
+        if (InfoOf(ENTRIES[i]).shown) {
+            sCursor = i;
             return;
         }
     }
 }
 
-static void TryEquip(PlayState* play, const Cell& cell, s32 slot) {
-    PauseContext& pauseCtx = play->pauseCtx;
-
-    if (!CanEquip(cell, slot)) {
+static void TryEquip(PlayState* play, const Entry& entry, const EntryInfo& info) {
+    if (entry.kind != EntryKind::Item) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, slot, cell.item)) {
-        const Vtx& vtx = pauseCtx.itemVtx[slot * 4];
-        const s32 buttonSlot = (cell.item == SAMUS_ITEM_MISSILE) ? MISSILE_BUTTON_SLOT : slot;
-        KaleidoScope_SetupItemEquip(play, static_cast<u16>(cell.item), static_cast<u16>(buttonSlot),
-                                    static_cast<s16>(vtx.v.ob[0] * 10), static_cast<s16>(vtx.v.ob[1] * 10));
+    if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, info.slot, info.item)) {
+        KaleidoScope_SetupItemEquip(play, static_cast<u16>(info.item), info.slot, static_cast<s16>(entry.left * 10),
+                                    static_cast<s16>((entry.top + play->pauseCtx.offsetY) * 10));
     }
 }
 
-// The magic arrows pick Samus's beam instead of going on a button.
-static void ToggleBeam(const Cell& cell) {
-    const std::optional<SamusBeamKind> beam = BeamKindOf(cell);
-    if (!beam.has_value()) {
+static void SelectBeam(const Entry& entry) {
+    if (entry.kind != EntryKind::Beam) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    SamusAbilities_SetBeam((SamusAbilities_GetBeam() == *beam) ? SamusBeamKind::Power : *beam);
+    SamusAbilities_SetBeam(static_cast<SamusBeamKind>(entry.index));
     SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
 }
 
 static void UpdateInput(PlayState* play) {
-    PauseContext& pauseCtx = play->pauseCtx;
     const SamusPauseDirections directions = SamusPauseUi_ReadDirections(play);
     if (SamusPauseUi_UpdatePageArrow(play, directions)) {
         return;
     }
-
-    s32 slot = pauseCtx.cursorPoint[PAUSE_ITEM];
+    const u16 pressed = play->state.input[0].press.button;
     if (directions.left || directions.right || directions.up || directions.down) {
-        s32 row = slot / ITEM_COLUMNS;
-        s32 column = slot % ITEM_COLUMNS;
-        SamusPauseUi_MoveInGrid(play, directions, ITEM_ROWS, ITEM_COLUMNS, IsOccupied, row, column);
-        pauseCtx.cursorPoint[PAUSE_ITEM] = row * ITEM_COLUMNS + column;
-    } else if (CHECK_BTN_ANY(play->state.input[0].press.button, EQUIP_BUTTONS)) {
-        TryEquip(play, CellAt(slot), slot);
-    } else if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_A)) {
-        ToggleBeam(CellAt(slot));
+        SamusPauseUi_MoveCursor(play, directions, ENTRIES.size(), SelectableCenter, sCursor);
+    } else if (CHECK_BTN_ANY(pressed, EQUIP_BUTTONS)) {
+        TryEquip(play, ENTRIES[sCursor], InfoOf(ENTRIES[sCursor]));
+    } else if (CHECK_BTN_ALL(pressed, BTN_A)) {
+        SelectBeam(ENTRIES[sCursor]);
     }
 }
 
 static void UpdateCursorState(PauseContext& pauseCtx) {
-    const s32 slot = pauseCtx.cursorPoint[PAUSE_ITEM];
-    const Cell cell = CellAt(slot);
-
-    pauseCtx.cursorX[PAUSE_ITEM] = slot % ITEM_COLUMNS;
-    pauseCtx.cursorY[PAUSE_ITEM] = slot / ITEM_COLUMNS;
-    pauseCtx.cursorSlot[PAUSE_ITEM] = slot;
-    // Story items keep their vanilla name in the info panel; abilities are labelled on the page.
-    pauseCtx.cursorItem[PAUSE_ITEM] =
-        ((cell.kind == CellKind::Story) && (pauseCtx.cursorSpecialPos == 0)) ? cell.item : PAUSE_ITEM_NONE;
+    const Entry& entry = ENTRIES[sCursor];
+    const EntryInfo info = InfoOf(entry);
+    const bool story = (entry.kind == EntryKind::Item) && info.name.empty();
+    if (entry.kind == EntryKind::Item) {
+        pauseCtx.cursorPoint[PAUSE_ITEM] = info.slot;
+        pauseCtx.cursorSlot[PAUSE_ITEM] = info.slot;
+    }
+    // Story items keep their vanilla name in the info panel; everything else is labelled on the page.
+    pauseCtx.cursorItem[PAUSE_ITEM] = (story && (pauseCtx.cursorSpecialPos == 0)) ? info.item : PAUSE_ITEM_NONE;
 }
 
-static void DrawOutline(PlayState* play, s32 cell, u8 r, u8 g, u8 b) {
-    PauseContext& pauseCtx = play->pauseCtx;
-    Vtx* vtx = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx)));
-    const Vtx& icon = pauseCtx.itemVtx[cell * 4];
-    const s16 left = static_cast<s16>(icon.v.ob[0] - OUTLINE_INSET);
-    const s16 top = static_cast<s16>(icon.v.ob[1] + OUTLINE_INSET);
-    for (s32 corner = 0; corner < 4; corner++) {
-        vtx[corner] = pauseCtx.itemVtx[cell * 4 + corner];
-        vtx[corner].v.ob[0] = static_cast<s16>(left + ((corner & 1) ? ICON_SIZE : 0));
-        vtx[corner].v.ob[1] = static_cast<s16>(top - ((corner & 2) ? ICON_SIZE : 0));
-    }
+static void AddBox(SamusPauseCanvas& canvas, f32 left, f32 right) {
+    const SamusPausePoint corners[] = {
+        { left + BOX_CHAMFER, BOX_TOP },     { right - BOX_CHAMFER, BOX_TOP },    { right, BOX_TOP - BOX_CHAMFER },
+        { right, BOX_BOTTOM + BOX_CHAMFER }, { right - BOX_CHAMFER, BOX_BOTTOM }, { left + BOX_CHAMFER, BOX_BOTTOM },
+        { left, BOX_BOTTOM + BOX_CHAMFER },  { left, BOX_TOP - BOX_CHAMFER },
+    };
+    canvas.Outline(corners, ARRAY_COUNT(corners), 1.0f, BOX_COLOR);
+}
 
+// The D-pad's left and right arms are lit for the Lens and the Ocarina.
+static void AddDpadCross(SamusPauseCanvas& canvas) {
+    static constexpr f32 ARM = 10.0f;
+    static constexpr f32 HALF_WIDTH = 3.0f;
+    const SamusPausePoint c = DPAD_CENTER;
+    canvas.Rect(c.x - HALF_WIDTH, c.y + ARM, c.x + HALF_WIDTH, c.y - ARM, SOCKET_COLOR);
+    canvas.Rect(c.x - ARM, c.y + HALF_WIDTH, c.x - HALF_WIDTH, c.y - HALF_WIDTH, AMBER_COLOR);
+    canvas.Rect(c.x + HALF_WIDTH, c.y + HALF_WIDTH, c.x + ARM, c.y - HALF_WIDTH, AMBER_COLOR);
+}
+
+static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.size()>& infos) {
+    const f32 pulse = 0.5f + 0.5f * sinf(static_cast<f32>(play->state.frames) * 0.2f);
+    SamusPauseCanvas canvas(play);
+    AddBox(canvas, BEAM_BOX_LEFT, BEAM_BOX_RIGHT);
+    AddBox(canvas, DPAD_BOX_LEFT, DPAD_BOX_RIGHT);
+    AddDpadCross(canvas);
+    for (size_t i = 0; i < ENTRIES.size(); i++) {
+        const Entry& entry = ENTRIES[i];
+        const EntryInfo& info = infos[i];
+        SamusPauseUi_AddSquare(canvas, entry.left + 1.0f, entry.top - 1.0f, CELL_SIZE - 2.0f, 1.0f, SOCKET_COLOR);
+        if (!info.shown) {
+            continue;
+        }
+        if (entry.kind == EntryKind::Beam) {
+            const auto beam = static_cast<SamusBeamKind>(entry.index);
+            const Color_RGBA8 color = BeamColor(beam);
+            SamusPauseUi_AddBeamIcon(canvas, CenterOf(entry), 1.0f, color);
+            if (SamusAbilities_GetBeam() == beam) {
+                SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f,
+                                       { color.r, color.g, color.b, static_cast<u8>(140 + 115 * pulse) });
+            }
+        } else if ((entry.kind == EntryKind::Item) && IsOnCButton(info)) {
+            SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f, EQUIPPED_COLOR);
+        }
+    }
+    canvas.Flush();
+
+    SamusPauseUi_DrawLabel(play, "Beam", static_cast<s16>((BEAM_BOX_LEFT + BEAM_BOX_RIGHT) / 2), BOX_LABEL_TOP,
+                           HEADING_COLOR.r, HEADING_COLOR.g, HEADING_COLOR.b);
+    SamusPauseUi_DrawLabel(play, "D-Pad", static_cast<s16>((DPAD_BOX_LEFT + DPAD_BOX_RIGHT) / 2), BOX_LABEL_TOP,
+                           HEADING_COLOR.r, HEADING_COLOR.g, HEADING_COLOR.b);
+}
+
+static void DrawIcons(PlayState* play, const std::array<EntryInfo, ENTRIES.size()>& infos) {
+    for (size_t i = 0; i < ENTRIES.size(); i++) {
+        const Entry& entry = ENTRIES[i];
+        if (infos[i].shown && (infos[i].icon != nullptr)) {
+            SamusPauseUi_DrawIcon(play,
+                                  SamusPauseUi_IconQuad(play, entry.left + ICON_INSET, entry.top - ICON_INSET,
+                                                        CELL_SIZE - ICON_INSET * 2.0f),
+                                  infos[i].icon, false);
+        }
+    }
+}
+
+static void DrawAmmoCount(PlayState* play, const Entry& entry, s32 count, bool full) {
+    PauseContext& pauseCtx = play->pauseCtx;
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
-    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, pauseCtx.alpha);
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 0);
-    gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
-    POLY_OPA_DISP =
-        KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, const_cast<char*>(gEquippedItemOutlineTex), ICON_SIZE, ICON_SIZE, 0);
-    CLOSE_DISPS(play->state.gfxCtx);
-}
-
-static void DrawEquippedOutlines(PlayState* play) {
-    const size_t buttons =
-        CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) ? ARRAY_COUNT(gSaveContext.equips.cButtonSlots) : 3;
-    for (size_t i = 0; i < buttons; i++) {
-        const u8 item = gSaveContext.equips.buttonItems[i + 1];
-        const s32 cell = OutlineCell(item, gSaveContext.equips.cButtonSlots[i]);
-        if ((item == ITEM_NONE) || ((item >= ITEM_SHIELD_DEKU) && (item <= ITEM_BOOTS_HOVER)) || (cell < 0) ||
-            (cell >= ITEM_SLOTS)) {
-            continue;
-        }
-        DrawOutline(play, cell, 255, 255, 255);
-    }
-}
-
-// A pulsing frame in the beam's color marks the beam picked with A.
-static void DrawActiveBeamOutline(PlayState* play) {
-    const f32 pulse = 0.5f + 0.5f * sinf(static_cast<f32>(play->state.frames) * 0.2f);
-    switch (SamusAbilities_GetBeam()) {
-        case SamusBeamKind::Ice:
-            DrawOutline(play, SLOT_ARROW_ICE, static_cast<u8>(60 + 80 * pulse), static_cast<u8>(160 + 60 * pulse), 255);
-            break;
-        case SamusBeamKind::Fire:
-            DrawOutline(play, SLOT_ARROW_FIRE, 255, static_cast<u8>(90 + 90 * pulse), static_cast<u8>(40 * pulse));
-            break;
-        case SamusBeamKind::Light:
-            DrawOutline(play, SLOT_ARROW_LIGHT, 255, static_cast<u8>(220 + 35 * pulse),
-                        static_cast<u8>(80 + 140 * pulse));
-            break;
-        default:
-            break;
-    }
-}
-
-static void DrawAmmoDigit(PlayState* play, s32 vtxIndex, s32 digit) {
-    OPEN_DISPS(play->state.gfxCtx);
-    gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(&play->pauseCtx.itemVtx[vtxIndex]), 4, 0);
-    gDPLoadTextureBlock(POLY_OPA_DISP++, const_cast<char*>(_gAmmoDigit0Tex[digit]), G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8, 0,
-                        G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
-                        G_TX_NOLOD);
-    gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
-    CLOSE_DISPS(play->state.gfxCtx);
-}
-
-// The vanilla ammo drawing looks up the item's slot, which Samus's items don't have.
-static void DrawMissileAmmo(PlayState* play) {
-    PauseContext& pauseCtx = play->pauseCtx;
-    const s32 count = SamusMissiles_GetCount();
-
-    OPEN_DISPS(play->state.gfxCtx);
-    gDPPipeSync(POLY_OPA_DISP++);
     if (count == 0) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 130, 130, 130, pauseCtx.alpha);
-    } else if (SamusMissiles_IsFull()) {
+    } else if (full) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 120, 255, 0, pauseCtx.alpha);
     } else {
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx.alpha);
     }
-    CLOSE_DISPS(play->state.gfxCtx);
-
-    if (count >= 10) {
-        DrawAmmoDigit(play, MISSILE_AMMO_TENS_VTX, (count / 10) % 10);
+    const s32 digits[] = { (count / 10) % 10, count % 10 };
+    for (s32 i = (count >= 10) ? 0 : 1; i < 2; i++) {
+        Vtx* vtx = SamusPauseUi_IconQuad(play, entry.left + 3.0f + i * 6.0f, entry.top + AMMO_DIGIT_TOP,
+                                         AMMO_DIGIT_SIZE, static_cast<s16>(AMMO_DIGIT_SIZE));
+        gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
+        gDPLoadTextureBlock(POLY_OPA_DISP++, const_cast<char*>(_gAmmoDigit0Tex[digits[i]]), G_IM_FMT_IA, G_IM_SIZ_8b, 8,
+                            8, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+        gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
     }
-    DrawAmmoDigit(play, MISSILE_AMMO_ONES_VTX, count % 10);
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
-static void DrawAmmo(PlayState* play) {
-    PauseContext& pauseCtx = play->pauseCtx;
-    const s32 slots =
-        CVarGetInteger(CVAR_ENHANCEMENT("BetterAmmoRendering"), 0) ? ITEM_SLOTS : ITEM_SLOTS_WITH_AMMO_DIGITS;
-
-    OPEN_DISPS(play->state.gfxCtx);
-    gDPPipeSync(POLY_OPA_DISP++);
-    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
-                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
-    CLOSE_DISPS(play->state.gfxCtx);
-
-    for (s32 slot = 0; slot < slots; slot++) {
-        if (!IsAbsorbedSlot(slot) && ItemInSlotUsesAmmo(slot) && (gSaveContext.inventory.items[slot] != ITEM_NONE)) {
-            KaleidoScope_DrawAmmoCount(&pauseCtx, play->state.gfxCtx, gSaveContext.inventory.items[slot], slot);
+static void DrawAmmo(PlayState* play, const std::array<EntryInfo, ENTRIES.size()>& infos) {
+    for (size_t i = 0; i < GRID_CELLS; i++) {
+        const EntryInfo& info = infos[i];
+        if (!info.shown) {
+            continue;
+        }
+        if (info.item == SAMUS_ITEM_MISSILE) {
+            DrawAmmoCount(play, ENTRIES[i], SamusMissiles_GetCount(), SamusMissiles_IsFull());
+        } else if ((info.item == ITEM_BOMBCHU) || (info.item == ITEM_BEAN) || (info.item == ITEM_STICK)) {
+            const s16 ammo = AMMO(info.item);
+            const s16 capacity = (info.item == ITEM_BOMBCHU) ? BOMBCHU_CAPACITY
+                                 : (info.item == ITEM_BEAN)  ? BEAN_CAPACITY
+                                                             : static_cast<s16>(CUR_CAPACITY(UPG_STICKS));
+            DrawAmmoCount(play, ENTRIES[i], ammo, ammo == capacity);
         }
     }
-    DrawMissileAmmo(play);
 }
 
 static void DrawPage(PlayState* play) {
@@ -343,40 +410,30 @@ static void DrawPage(PlayState* play) {
     pauseCtx.cursorColorSet = 0;
     pauseCtx.nameColorSet = 0;
 
+    KeepCursorOnShownEntry();
     if (current) {
-        SnapCursorToCell(pauseCtx);
         if (AcceptsInput(pauseCtx)) {
             UpdateInput(play);
         }
         UpdateCursorState(pauseCtx);
     }
 
-    DrawEquippedOutlines(play);
-    DrawActiveBeamOutline(play);
-    for (s32 slot = 0; slot < ITEM_SLOTS; slot++) {
-        const Cell cell = CellAt(slot);
-        if (cell.kind != CellKind::Empty) {
-            SamusPauseUi_DrawIcon(play, &pauseCtx.itemVtx[slot * 4], cell.icon,
-                                  !CanEquip(cell, slot) && !IsMagicArrowBeam(cell));
-        }
+    std::array<EntryInfo, ENTRIES.size()> infos;
+    for (size_t i = 0; i < ENTRIES.size(); i++) {
+        infos[i] = InfoOf(ENTRIES[i]);
     }
-    DrawAmmo(play);
+    DrawBackdrop(play, infos);
+    DrawIcons(play, infos);
+    DrawAmmo(play, infos);
 
-    if (!current) {
+    const bool equipping = pauseCtx.unk_1E4 == SAMUS_PAUSE_EQUIP_ANIMATING;
+    if (!current || ((pauseCtx.cursorSpecialPos != 0) && !equipping)) {
         return;
     }
-
-    const s32 slot = pauseCtx.cursorPoint[PAUSE_ITEM];
-    const bool equipping = pauseCtx.unk_1E4 == SAMUS_PAUSE_EQUIP_ANIMATING;
-    if ((pauseCtx.cursorSpecialPos == 0) || equipping) {
-        pauseCtx.cursorColorSet = 4;
-        KaleidoScope_SetCursorVtx(&pauseCtx, static_cast<u16>(slot * 4), pauseCtx.itemVtx);
-        KaleidoScope_DrawCursor(play, PAUSE_ITEM);
-    }
-
-    const Cell cell = CellAt(slot);
-    if ((pauseCtx.cursorSpecialPos == 0) && (cell.kind != CellKind::Story) && (cell.kind != CellKind::Empty)) {
-        SamusPauseUi_DrawLabel(play, cell.name, 0, LABEL_TOP_Y, 255, 255, 255);
+    const Entry& entry = ENTRIES[sCursor];
+    SamusPauseUi_DrawCursor(play, entry.left, entry.top, CELL_SIZE);
+    if (pauseCtx.cursorSpecialPos == 0) {
+        SamusPauseUi_DrawNamePlate(play, infos[sCursor].name);
     }
 }
 

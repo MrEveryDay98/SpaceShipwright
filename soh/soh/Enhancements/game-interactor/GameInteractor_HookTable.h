@@ -91,6 +91,7 @@ DEFINE_HOOK(OnAssetAltChange, ());
 DEFINE_HOOK(OnKaleidoUpdate, ());
 DEFINE_HOOK(OnKaleidoDrawBegin, ());
 DEFINE_HOOK(OnKaleidoDrawEnd, ());
+DEFINE_HOOK(OnKaleidoDrawPageContents, (int16_t pageIndex));
 
 // Messages
 DEFINE_HOOK(OnOpenText, (uint16_t * textId, bool* loadFromMessageTable));

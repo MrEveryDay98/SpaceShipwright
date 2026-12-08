@@ -421,6 +421,10 @@ void GameInteractor_ExecuteOnKaleidoDrawEnd() {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnKaleidoDrawEnd>();
 }
 
+void GameInteractor_ExecuteOnKaleidoDrawPageContents(int16_t pageIndex) {
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnKaleidoDrawPageContents>(pageIndex);
+}
+
 // MARK: Messages
 void GameInteractor_ExecuteOnOpenText(uint16_t* textId, bool* loadFromMessageTable) {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnOpenText>(textId, loadFromMessageTable);

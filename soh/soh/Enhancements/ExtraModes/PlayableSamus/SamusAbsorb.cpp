@@ -34,6 +34,8 @@ static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
 // Double Defense's text, shown when it's held up and in the Great Fairy's cutscene.
 static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
+// Nayru's Love's text, likewise.
+static constexpr u16 NAYRUS_LOVE_TEXT_ID = 0x00AF;
 // Any message id: the absorb text replaces it.
 static constexpr u16 SWORD_POWER_TEXT_ID = 0x000C;
 static constexpr f32 ITEM_CAMERA_DISTANCE = 150.0f;
@@ -93,6 +95,8 @@ typedef struct SamusAbsorbFlash {
         case ITEM_GAUNTLETS_GOLD:
             return "Samus absorbed the %rGolden Gauntlets%w!&%gPower Bombs%w acquired! Hold B while rolling to lay "
                    "one.";
+        case ITEM_NAYRUS_LOVE:
+            return "Samus absorbed %bNayru's Love%w!&The %gSpring Ball%w lets her jump with %rA%w while rolling.";
         case ITEM_BOOTS_HOVER:
             return "Samus absorbed the %rHover Boots%w!&The %gSpace Jump%w lets her jump again in midair.";
         case ITEM_BOW:
@@ -145,7 +149,24 @@ static void ReplaceDoubleDefenseText(bool* loadFromMessageTable) {
     }
 }
 
+// Nayru's Love is the Spring Ball, held up and absorbed, or given in the Great Fairy's cutscene.
+static void ReplaceNayrusLoveText(bool* loadFromMessageTable) {
+    if (GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) {
+        CustomMessage msg("You got %bNayru's Love%w!");
+        msg.AutoFormat(ITEM_NAYRUS_LOVE);
+        LoadText(msg, loadFromMessageTable);
+    } else {
+        CustomMessage msg("Your suit gained the %gSpring Ball%w! Press %rA%w while rolling in the Morph Ball to jump.");
+        msg.AutoFormat(ITEM_NAYRUS_LOVE);
+        LoadText(msg, loadFromMessageTable);
+    }
+}
+
 static void ReplaceAbsorbText(uint16_t* textId, bool* loadFromMessageTable) {
+    if ((*textId == NAYRUS_LOVE_TEXT_ID) && IsSamus() && (sStep != AbsorbStep::Telling)) {
+        ReplaceNayrusLoveText(loadFromMessageTable);
+        return;
+    }
     if ((*textId == DOUBLE_DEFENSE_TEXT_ID) && IsSamus() && (sStep != AbsorbStep::Telling)) {
         ReplaceDoubleDefenseText(loadFromMessageTable);
         return;

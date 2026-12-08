@@ -41,6 +41,8 @@ bool SamusAbilities_Owns(SamusAbility ability) {
             return gSaveContext.isDoubleDefenseAcquired != 0;
         case SamusAbility::PowerBomb:
             return CUR_UPG_VALUE(UPG_STRENGTH) >= 3;
+        case SamusAbility::SpringBall:
+            return INV_CONTENT(ITEM_NAYRUS_LOVE) == ITEM_NAYRUS_LOVE;
         default:
             return (sOwned & Bit(ability)) != 0;
     }

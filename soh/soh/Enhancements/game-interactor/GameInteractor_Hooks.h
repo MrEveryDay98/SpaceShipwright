@@ -101,6 +101,7 @@ void GameInteractor_RegisterOnAssetAltChange(void (*fn)(void));
 void GameInteractor_ExecuteOnKaleidoUpdate();
 void GameInteractor_ExecuteOnKaleidoDrawBegin();
 void GameInteractor_ExecuteOnKaleidoDrawEnd();
+void GameInteractor_ExecuteOnKaleidoDrawPageContents(int16_t pageIndex);
 
 // MARK: - Messages
 void GameInteractor_ExecuteOnOpenText(uint16_t* textId, bool* loadFromMessageTable);

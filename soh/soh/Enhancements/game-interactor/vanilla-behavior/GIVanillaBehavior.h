@@ -914,6 +914,17 @@ typedef enum {
     // - `*EnElf`
     VB_FAIRY_HEAL,
 
+    // Player_DrawPauseImpl: fills the pause menu player image with opaque black before the player is drawn into it.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    // - `s32` (image width)
+    // - `s32` (image height)
+    VB_FILL_PAUSE_PLAYER_BACKGROUND,
+
     // #### `result`
     // ```c
     // this->actor.xzDistToPlayer < (KREG(59) + 50.0f)
@@ -1859,6 +1870,25 @@ typedef enum {
     // #### `args`
     // - `*PlayState`
     VB_KALEIDO_DRAW_ITEM_SELECT,
+
+    // KaleidoScope_DrawInfoPanel: draws the stone panel behind the item name and the button prompts.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_KALEIDO_DRAW_NAME_PANEL,
+
+    // KaleidoScope_DrawPageSections: draws a pause page's background texture panels.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `**Gfx` (the display list being written; advance it when drawing a replacement)
+    // - `*Vtx` (the page's vertices, e.g. `pauseCtx->itemPageVtx`)
+    VB_KALEIDO_DRAW_PAGE_SECTIONS,
 
     // #### `result`
     // ```c

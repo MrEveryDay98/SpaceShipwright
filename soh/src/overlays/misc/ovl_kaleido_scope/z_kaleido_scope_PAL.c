@@ -1391,6 +1391,10 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
     s32 i;
     s32 j;
 
+    if (!GameInteractor_Should(VB_KALEIDO_DRAW_PAGE_SECTIONS, true, &gfx, vertices)) {
+        return gfx;
+    }
+
     gSPVertex(gfx++, vertices, 32, 0);
 
     i = 0;
@@ -1605,6 +1609,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             if (GameInteractor_Should(VB_KALEIDO_DRAW_ITEM_SELECT, true, play)) {
                 KaleidoScope_DrawItemSelect(play);
             }
+            GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_ITEM);
         }
 
         if (pauseCtx->pageIndex != PAUSE_EQUIP) {
@@ -1624,6 +1629,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             if (GameInteractor_Should(VB_KALEIDO_DRAW_EQUIPMENT, true, play)) {
                 KaleidoScope_DrawEquipment(play);
             }
+            GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_EQUIP);
         }
 
         if (pauseCtx->pageIndex != PAUSE_QUEST) {
@@ -1646,6 +1652,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                                                               sQuestStatusTexs[gSaveContext.language]);
                 KaleidoScope_DrawQuestStatus(play, gfxCtx);
             }
+            GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_QUEST);
         }
 
         if (pauseCtx->pageIndex != PAUSE_MAP) {
@@ -1675,6 +1682,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             } else {
                 KaleidoScope_DrawWorldMap(play, gfxCtx);
             }
+            GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_MAP);
         }
 
         gDPPipeSync(POLY_OPA_DISP++);
@@ -1694,6 +1702,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 if (GameInteractor_Should(VB_KALEIDO_DRAW_ITEM_SELECT, true, play)) {
                     KaleidoScope_DrawItemSelect(play);
                 }
+                GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_ITEM);
                 break;
 
             case PAUSE_MAP:
@@ -1723,6 +1732,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 } else {
                     KaleidoScope_DrawWorldMap(play, gfxCtx);
                 }
+                GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_MAP);
                 break;
 
             case PAUSE_QUEST:
@@ -1743,6 +1753,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                                                                   sQuestStatusTexs[gSaveContext.language]);
                     KaleidoScope_DrawQuestStatus(play, gfxCtx);
                 }
+                GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_QUEST);
 
                 if (pauseCtx->cursorSpecialPos == 0) {
                     KaleidoScope_DrawCursor(play, PAUSE_QUEST);
@@ -1767,6 +1778,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                         KaleidoScope_DrawCursor(play, PAUSE_EQUIP);
                     }
                 }
+                GameInteractor_ExecuteOnKaleidoDrawPageContents(PAUSE_EQUIP);
                 break;
         }
     }
@@ -2118,10 +2130,13 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     const Color_RGBA8 namePanelColor =
         CVarGetColor(CVAR_COSMETIC("Kaleido.NamePanel.Value"), (Color_RGBA8){ 90, 100, 130, 255 });
 
+    const bool drawNamePanel = GameInteractor_Should(VB_KALEIDO_DRAW_NAME_PANEL, true, play);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, namePanelColor.r, namePanelColor.g, namePanelColor.b, namePanelColor.a);
     gSPVertex(POLY_OPA_DISP++, &pauseCtx->infoPanelVtx[0], 16, 0);
 
-    gSPDisplayList(POLY_OPA_DISP++, gItemNamePanelDL);
+    if (drawNamePanel) {
+        gSPDisplayList(POLY_OPA_DISP++, gItemNamePanelDL);
+    }
 
     if (CVarGetInteger(CVAR_ENHANCEMENT("FixMenuLR"), 0) == 0) { // Restore the misplace gDPSetPrimColor
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 90, 100, 130, 255);

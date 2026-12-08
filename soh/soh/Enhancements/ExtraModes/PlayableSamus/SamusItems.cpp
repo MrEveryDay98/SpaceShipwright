@@ -36,7 +36,7 @@ bool SamusItems_IsGrapple(s32 item) {
 }
 
 // Bombs drop from the morph ball, the Bow and Hammer become missiles, the slingshot and magic arrows become beams,
-// and she has no use for Deku Nuts.
+// the spells are absorbed into her suit, and she has no use for Deku Nuts.
 bool SamusItems_IsUnequippable(s32 item) {
     switch (item) {
         case ITEM_BOMB:
@@ -50,6 +50,9 @@ bool SamusItems_IsUnequippable(s32 item) {
         case ITEM_BOW_ARROW_FIRE:
         case ITEM_BOW_ARROW_ICE:
         case ITEM_BOW_ARROW_LIGHT:
+        case ITEM_NAYRUS_LOVE:
+        case ITEM_DINS_FIRE:
+        case ITEM_FARORES_WIND:
             return true;
         default:
             return false;

@@ -45,6 +45,7 @@ static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
 static constexpr s16 BALL_FACING_STEP = 0x1800;
 static constexpr f32 BALL_SHADOW_SCALE = 14.0f;
 static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
+static constexpr f32 BALL_SPRING_JUMP_VELOCITY = 11.0f;
 // Far enough behind a wall that its one-sided collision no longer pushes the ball back.
 static constexpr f32 CRAWLSPACE_PASS_DEPTH = 8.0f;
 
@@ -295,6 +296,13 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
 
     if (SamusBombs_ConsumeBombJump(play, sView.center)) {
         actor.velocity.y = BALL_BOMB_JUMP_VELOCITY;
+    }
+
+    // Spring ball: A hops the ball off the ground.
+    if (grounded && (sView.phase == MorphBallPhase::Rolling) && SamusAbilities_IsOn(SamusAbility::SpringBall) &&
+        CHECK_BTN_ALL(input.press.button, BTN_A) && (play->msgCtx.msgMode == MSGMODE_NONE)) {
+        actor.velocity.y = BALL_SPRING_JUMP_VELOCITY;
+        Player_PlaySfx(&player.actor, NA_SE_PL_JUMP);
     }
 
     if ((actor.bgCheckFlags & BGCHECKFLAG_WALL) && !passedCrawlspace) {
