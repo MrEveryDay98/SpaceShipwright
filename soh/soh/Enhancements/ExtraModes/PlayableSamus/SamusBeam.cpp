@@ -837,6 +837,20 @@ static std::vector<Actor*> sWoundedOctoroks;
     return true;
 }
 
+// Enemies that shrug off arrows but not swords, like Redeads, take a beam shot as a Master Sword slash: the beam's
+// power comes from the swords.
+static void TakeShotAsSlash(Actor& target) {
+    static constexpr size_t MASTER_SLASH_ENTRY = 9;
+    const DamageTable* table = target.colChkInfo.damageTable;
+    const bool isEnemy = (target.category == ACTORCAT_ENEMY) || (target.category == ACTORCAT_BOSS);
+    if (!isEnemy || (table == nullptr) || (target.colChkInfo.damage != 0) || (target.colChkInfo.damageEffect != 0)) {
+        return;
+    }
+    const u8 entry = table->table[MASTER_SLASH_ENTRY];
+    target.colChkInfo.damage = entry & 0xF;
+    target.colChkInfo.damageEffect = entry >> 4;
+}
+
 // The power beam does half the damage the enemy's damage table gives it, rounded up so it never does nothing, until
 // Samus absorbs the Master Sword's power (normal damage) and then the Biggoron's Sword's (double).
 // Returns false for a target already scaled this frame.
@@ -873,6 +887,9 @@ static void ProcessShotHits() {
             Actor* target = quad->base.at;
             if (!(quad->base.atFlags & AT_HIT) || (target == nullptr) || (target == actor)) {
                 continue;
+            }
+            if (!IsMissile(beam)) {
+                TakeShotAsSlash(*target);
             }
             if (beam.actor.params == SAMUS_SHOT_POWER_BEAM) {
                 const bool halfPower = SamusAbilities_GetSwordPower() == SamusSwordPower::None;

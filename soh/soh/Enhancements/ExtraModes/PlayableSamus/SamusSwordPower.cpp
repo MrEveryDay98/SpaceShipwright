@@ -7,6 +7,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSwordPower.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 
 extern "C" {
@@ -131,3 +132,22 @@ static void RegisterSwordPower() {
 }
 
 static RegisterShipInitFunc initFunc(RegisterSwordPower, { CVAR_PLAYABLE_SAMUS_NAME });
+
+// The debug save owns the big sword without the Biggoron's Sword flag, which reads as a Giant's Knife; Samus takes it
+// as the Biggoron's Sword, so it never breaks.
+static void GiveDebugSaveBiggoronsSword(bool isDebug) {
+    if (isDebug && CVAR_PLAYABLE_SAMUS_VALUE && CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON)) {
+        gSaveContext.bgsFlag = 1;
+    }
+}
+
+static void RegisterDebugSaveSword() {
+    static bool sRegistered = false;
+    if (sRegistered) {
+        return;
+    }
+    sRegistered = true;
+    SaveManager::Instance->AddInitFunction(GiveDebugSaveBiggoronsSword);
+}
+
+static RegisterShipInitFunc debugSaveInitFunc(RegisterDebugSaveSword);
