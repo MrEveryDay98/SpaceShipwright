@@ -34,3 +34,17 @@ void SamusAbilities_ToggleOn(SamusAbility ability);
 [[nodiscard]] bool SamusAbilities_OwnsBeam(SamusBeamKind beam);
 [[nodiscard]] SamusBeamKind SamusAbilities_GetBeam();
 void SamusAbilities_SetBeam(SamusBeamKind beam);
+
+// Beam damage tiers absorbed from the swords: half damage, then the Master Sword's normal damage, then the Biggoron's
+// Sword or Giant's Knife's double damage.
+enum class SamusSwordPower : uint8_t {
+    None,
+    MasterSword,
+    BigSword,
+};
+
+// The highest tier the owned swords give.
+[[nodiscard]] SamusSwordPower SamusAbilities_GetOwnedSwordPower();
+// The tier Samus has absorbed so far, which her beam uses. A file starts with what its swords give.
+[[nodiscard]] SamusSwordPower SamusAbilities_GetSwordPower();
+void SamusAbilities_SetSwordPower(SamusSwordPower power);

@@ -21,5 +21,6 @@
 struct SkelAnime;
 
 [[nodiscard]] bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime);
+[[nodiscard]] bool PlayableSamus_IsSamusSkeleton(const void* skeleton);
 // Falls back to the base suit when the tunic's suit isn't in the mod archive.
 [[nodiscard]] const char* PlayableSamus_GetAdultSkeletonPath(int tunic);

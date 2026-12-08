@@ -792,6 +792,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // CUR_UPG_VALUE(UPG_STRENGTH) >= 2
+    // ```
+    // #### `args`
+    // - `void**` (the player skeleton being drawn)
+    VB_DRAW_GAUNTLETS,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`

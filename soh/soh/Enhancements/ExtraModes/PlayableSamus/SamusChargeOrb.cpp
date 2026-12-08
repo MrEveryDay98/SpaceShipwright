@@ -3,6 +3,7 @@
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/frame_interpolation.h"
@@ -20,6 +21,31 @@ static constexpr f32 ORB_PULSE_AMOUNT = 0.2f;
 static constexpr s16 ORB_MIN_LIGHT_RADIUS = 60;
 static constexpr s16 ORB_MAX_LIGHT_RADIUS = 200;
 
+struct OrbColors {
+    Color_RGB8 prim;
+    Color_RGB8 charging;
+    Color_RGB8 charged;
+};
+
+// Gold, or the Power Beam's orange and green from the Master Sword's and Biggoron's Sword's power.
+static constexpr OrbColors GOLD_ORB = { { 255, 255, 220 }, { 255, 140, 0 }, { 255, 230, 60 } };
+static constexpr OrbColors MASTER_SWORD_ORB = { { 255, 230, 190 }, { 255, 80, 0 }, { 255, 130, 20 } };
+static constexpr OrbColors BIG_SWORD_ORB = { { 230, 255, 220 }, { 30, 200, 40 }, { 90, 255, 90 } };
+
+[[nodiscard]] static const OrbColors& GetOrbColors() {
+    if (SamusAbilities_GetBeam() != SamusBeamKind::Power) {
+        return GOLD_ORB;
+    }
+    switch (SamusAbilities_GetSwordPower()) {
+        case SamusSwordPower::MasterSword:
+            return MASTER_SWORD_ORB;
+        case SamusSwordPower::BigSword:
+            return BIG_SWORD_ORB;
+        default:
+            return GOLD_ORB;
+    }
+}
+
 typedef struct SamusChargeOrb {
     Actor actor;
     LightNode* lightNode;
@@ -35,8 +61,9 @@ static void SamusChargeOrb_UpdateLight(SamusChargeOrb& orb, f32 progress) {
     point.x = static_cast<s16>(orb.actor.world.pos.x);
     point.y = static_cast<s16>(orb.actor.world.pos.y);
     point.z = static_cast<s16>(orb.actor.world.pos.z);
-    Lights_PointSetColorAndRadius(&orb.lightInfo, static_cast<u8>(255 * flicker),
-                                  static_cast<u8>(((progress >= 1.0f) ? 230 : 150) * flicker), 40, radius);
+    const Color_RGB8& color = (progress >= 1.0f) ? GetOrbColors().charged : GetOrbColors().charging;
+    Lights_PointSetColorAndRadius(&orb.lightInfo, static_cast<u8>(color.r * flicker),
+                                  static_cast<u8>(color.g * flicker), static_cast<u8>(color.b * flicker), radius);
 }
 
 static void SamusChargeOrb_Init(Actor* thisx, PlayState* play) {
@@ -71,12 +98,10 @@ static void SamusChargeOrb_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Xlu2(play->state.gfxCtx);
-    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 220, 255);
-    if (fullyCharged) {
-        gDPSetEnvColor(POLY_XLU_DISP++, 255, 230, 60, 255);
-    } else {
-        gDPSetEnvColor(POLY_XLU_DISP++, 255, 140, 0, 255);
-    }
+    const OrbColors& colors = GetOrbColors();
+    const Color_RGB8& env = fullyCharged ? colors.charged : colors.charging;
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, colors.prim.r, colors.prim.g, colors.prim.b, 255);
+    gDPSetEnvColor(POLY_XLU_DISP++, env.r, env.g, env.b, 255);
 
     Matrix_Translate(thisx->world.pos.x, thisx->world.pos.y, thisx->world.pos.z, MTXMODE_NEW);
     Matrix_Mult(&play->billboardMtxF, MTXMODE_APPLY);

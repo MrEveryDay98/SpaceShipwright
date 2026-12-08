@@ -9,6 +9,7 @@
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSwordPower.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFreeze.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -62,6 +63,22 @@ static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { DMG_ARROW_FIRE | DMG_SLINGSHOT, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
     { DMG_ARROW_LIGHT | DMG_SLINGSHOT, 8.0f, 60.0f, { 255, 255, 240 }, { 255, 230, 120 }, 260, 140, 220 },
 };
+
+[[nodiscard]] static constexpr SamusShotInfo WithColors(SamusShotInfo info, Color_RGB8 primColor, Color_RGB8 envColor) {
+    info.primColor = primColor;
+    info.envColor = envColor;
+    return info;
+}
+
+// The Power Beam turns orange with the Master Sword's power and green with the Biggoron's Sword's.
+static constexpr SamusShotInfo sMasterPowerBeamInfo =
+    WithColors(sShotInfo[SAMUS_SHOT_POWER_BEAM], { 255, 215, 150 }, { 255, 80, 0 });
+static constexpr SamusShotInfo sMasterChargedBeamInfo =
+    WithColors(sShotInfo[SAMUS_SHOT_CHARGED_BEAM], { 255, 245, 220 }, { 255, 110, 0 });
+static constexpr SamusShotInfo sBigSwordPowerBeamInfo =
+    WithColors(sShotInfo[SAMUS_SHOT_POWER_BEAM], { 220, 255, 200 }, { 30, 255, 40 });
+static constexpr SamusShotInfo sBigSwordChargedBeamInfo =
+    WithColors(sShotInfo[SAMUS_SHOT_CHARGED_BEAM], { 240, 255, 230 }, { 70, 255, 70 });
 
 static constexpr f32 BEAM_SPEED = 40.0f;
 static constexpr f32 LIGHT_BEAM_SPEED = 240.0f;
@@ -145,6 +162,17 @@ static ColliderCylinderInit sBlastColliderInit = {
 static constexpr Cylinder16 SUPER_MISSILE_BLAST_DIM = { 90, 90, -45, { 0, 0, 0 } };
 
 [[nodiscard]] static const SamusShotInfo& GetShotInfo(const SamusBeam& beam) {
+    const bool charged = beam.actor.params == SAMUS_SHOT_CHARGED_BEAM;
+    if ((beam.actor.params == SAMUS_SHOT_POWER_BEAM) || charged) {
+        switch (SamusAbilities_GetSwordPower()) {
+            case SamusSwordPower::MasterSword:
+                return charged ? sMasterChargedBeamInfo : sMasterPowerBeamInfo;
+            case SamusSwordPower::BigSword:
+                return charged ? sBigSwordChargedBeamInfo : sBigSwordPowerBeamInfo;
+            default:
+                break;
+        }
+    }
     return sShotInfo[beam.actor.params];
 }
 
@@ -178,12 +206,13 @@ static void SamusBeam_SpawnChargedImpactEffects(SamusBeam& beam, PlayState* play
     const bool ice = beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM;
     const bool fire = beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM;
     Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    const SamusShotInfo& info = GetShotInfo(beam);
     Color_RGBA8 primColor = ice    ? Color_RGBA8{ 240, 250, 255, 255 }
                             : fire ? Color_RGBA8{ 255, 230, 120, 255 }
-                                   : Color_RGBA8{ 255, 255, 230, 255 };
+                                   : Color_RGBA8{ info.primColor.r, info.primColor.g, info.primColor.b, 255 };
     Color_RGBA8 envColor = ice    ? Color_RGBA8{ 80, 170, 255, 255 }
                            : fire ? Color_RGBA8{ 255, 50, 0, 255 }
-                                  : Color_RGBA8{ 255, 200, 0, 255 };
+                                  : Color_RGBA8{ info.envColor.r, info.envColor.g, info.envColor.b, 255 };
 
     EffectSsHitMark_SpawnCustomScale(play, 0, 400, &beam.actor.world.pos);
     EffectSsBlast_Spawn(play, &beam.actor.world.pos, &zero, &zero, &primColor, &envColor, 100, 450, 35, 10);
@@ -792,7 +821,7 @@ static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Octoroks only had the one hit point their own code kills them at; as Samus they take two Power Beam shots.
+// Octoroks only had the one hit point their own code kills them at; they take two half-power Power Beam shots.
 static std::vector<Actor*> sWoundedOctoroks;
 
 [[nodiscard]] static bool WoundOctorok(Actor& target) {
@@ -808,20 +837,32 @@ static std::vector<Actor*> sWoundedOctoroks;
     return true;
 }
 
-// The power beam does half the damage the enemy's damage table gives it, rounded up so it never does nothing.
-static void HalveDamage(Actor& target, std::vector<Actor*>& halved) {
-    if (std::find(halved.begin(), halved.end(), &target) != halved.end()) {
-        return;
+// The power beam does half the damage the enemy's damage table gives it, rounded up so it never does nothing, until
+// Samus absorbs the Master Sword's power (normal damage) and then the Biggoron's Sword's (double).
+// Returns false for a target already scaled this frame.
+static bool ScaleDamage(Actor& target, std::vector<Actor*>& scaled) {
+    if (std::find(scaled.begin(), scaled.end(), &target) != scaled.end()) {
+        return false;
     }
-    halved.push_back(&target);
-    target.colChkInfo.damage = static_cast<u8>((target.colChkInfo.damage + 1) / 2);
+    scaled.push_back(&target);
+    switch (SamusAbilities_GetSwordPower()) {
+        case SamusSwordPower::None:
+            target.colChkInfo.damage = static_cast<u8>((target.colChkInfo.damage + 1) / 2);
+            break;
+        case SamusSwordPower::BigSword:
+            target.colChkInfo.damage = static_cast<u8>(std::min(target.colChkInfo.damage * 2, 0xFF));
+            break;
+        default:
+            break;
+    }
+    return true;
 }
 
 // Run in the player's update: after the collision check worked out each hit's damage, before the enemies apply it.
 // Ice shots freeze what they hit before it can react; hits on frozen enemies are dealt last.
 static void ProcessShotHits() {
     const s16 beamId = SamusBeam_GetActorId();
-    std::vector<Actor*> halved;
+    std::vector<Actor*> scaled;
     for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_ITEMACTION].head; actor != nullptr;
          actor = actor->next) {
         if (actor->id != beamId) {
@@ -834,8 +875,10 @@ static void ProcessShotHits() {
                 continue;
             }
             if (beam.actor.params == SAMUS_SHOT_POWER_BEAM) {
-                if (!WoundOctorok(*target)) {
-                    HalveDamage(*target, halved);
+                const bool halfPower = SamusAbilities_GetSwordPower() == SamusSwordPower::None;
+                const bool isEnemy = (target->category == ACTORCAT_ENEMY) || (target->category == ACTORCAT_BOSS);
+                if ((!halfPower || !WoundOctorok(*target)) && ScaleDamage(*target, scaled) && isEnemy) {
+                    SamusSwordPower_OnBeamHit();
                 }
             } else if (IsIceShot(beam)) {
                 SamusFreeze_FreezeBeforeReaction(*target, gPlayState);

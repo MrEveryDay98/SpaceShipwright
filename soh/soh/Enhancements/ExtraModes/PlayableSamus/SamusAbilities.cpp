@@ -14,6 +14,7 @@ static constexpr uint32_t ALL_ABILITIES = (1u << static_cast<uint32_t>(SamusAbil
 static uint32_t sOwned = ALL_ABILITIES;
 static uint32_t sSwitchedOff = 0;
 static uint32_t sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
+static SamusSwordPower sSwordPower = SamusSwordPower::None;
 
 [[nodiscard]] static uint32_t Bit(SamusAbility ability) {
     return 1u << static_cast<uint32_t>(ability);
@@ -73,6 +74,26 @@ SamusBeamKind SamusAbilities_GetBeam() {
 
 void SamusAbilities_SetBeam(SamusBeamKind beam) {
     sBeam = static_cast<uint32_t>(beam);
+}
+
+SamusSwordPower SamusAbilities_GetOwnedSwordPower() {
+    // A broken Giant's Knife has no health left.
+    if (CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON) &&
+        ((gSaveContext.bgsFlag != 0) || (gSaveContext.swordHealth > 0))) {
+        return SamusSwordPower::BigSword;
+    }
+    if (CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER)) {
+        return SamusSwordPower::MasterSword;
+    }
+    return SamusSwordPower::None;
+}
+
+SamusSwordPower SamusAbilities_GetSwordPower() {
+    return sSwordPower;
+}
+
+void SamusAbilities_SetSwordPower(SamusSwordPower power) {
+    sSwordPower = power;
 }
 
 // Every file starts with all abilities on, including saves from before this section existed.

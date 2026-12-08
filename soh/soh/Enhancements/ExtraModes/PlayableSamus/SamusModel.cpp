@@ -172,6 +172,11 @@ static void RegisterSamusModel() {
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, LowerCannonArmForOcarina);
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideGameplayLimb(args); });
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW_PAUSE, CVAR_PLAYABLE_SAMUS_VALUE, { OverridePauseLimb(args); });
+    COND_VB_SHOULD(VB_DRAW_GAUNTLETS, CVAR_PLAYABLE_SAMUS_VALUE, {
+        if (PlayableSamus_IsSamusSkeleton(va_arg(args, void**))) {
+            *should = false;
+        }
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusModel, { CVAR_PLAYABLE_SAMUS_NAME });

@@ -26,11 +26,15 @@ static constexpr std::array<const char*, 3> sAdultSkeletonPaths = {
         Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(path));
 }
 
-bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime) {
-    return std::any_of(sAdultSkeletonPaths.begin(), sAdultSkeletonPaths.end(), [&skelAnime](const char* path) {
+bool PlayableSamus_IsSamusSkeleton(const void* skeleton) {
+    return std::any_of(sAdultSkeletonPaths.begin(), sAdultSkeletonPaths.end(), [skeleton](const char* path) {
         const auto samusSkel = LoadSamusSkeleton(path);
-        return (samusSkel != nullptr) && (skelAnime.skeleton == samusSkel->skeletonData.skeletonHeader.segment);
+        return (samusSkel != nullptr) && (skeleton == samusSkel->skeletonData.skeletonHeader.segment);
     });
+}
+
+bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime) {
+    return PlayableSamus_IsSamusSkeleton(skelAnime.skeleton);
 }
 
 const char* PlayableSamus_GetAdultSkeletonPath(int tunic) {

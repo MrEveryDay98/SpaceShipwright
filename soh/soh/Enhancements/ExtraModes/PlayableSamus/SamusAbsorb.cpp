@@ -34,6 +34,8 @@ static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
 // Double Defense's text, shown when it's held up and in the Great Fairy's cutscene.
 static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
+// Any message id: the absorb text replaces it.
+static constexpr u16 SWORD_POWER_TEXT_ID = 0x000C;
 static constexpr f32 ITEM_CAMERA_DISTANCE = 150.0f;
 static constexpr f32 ITEM_CAMERA_EYE_HEIGHT = 60.0f;
 static constexpr f32 ITEM_CAMERA_AT_HEIGHT = 45.0f;
@@ -106,6 +108,20 @@ typedef struct SamusAbsorbFlash {
     }
 }
 
+// Swords aren't absorbed when found; their power is, once Samus is free again (SamusSwordPower).
+[[nodiscard]] static const char* SwordPowerText(s32 item) {
+    switch (item) {
+        case ITEM_SWORD_MASTER:
+            return "Samus absorbed power from the %rBlade of Evil's Bane%w!&Her shots are now %gstronger%w!";
+        case ITEM_SWORD_BGS:
+            return "Samus absorbed power from the %rBiggoron's Sword%w!&Her shots are now %geven stronger%w!";
+        case ITEM_SWORD_KNIFE:
+            return "Samus absorbed power from the %rGiant's Knife%w!&Her shots are now %geven stronger%w!";
+        default:
+            return nullptr;
+    }
+}
+
 [[nodiscard]] static bool IsSamus() {
     return PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
 }
@@ -138,7 +154,7 @@ static void ReplaceAbsorbText(uint16_t* textId, bool* loadFromMessageTable) {
         return;
     }
 
-    CustomMessage msg(AbsorbText(sItem));
+    CustomMessage msg((SwordPowerText(sItem) != nullptr) ? SwordPowerText(sItem) : AbsorbText(sItem));
     if (sItem == ITEM_DOUBLE_DEFENSE) {
         msg.AutoFormat();
     } else {
@@ -359,6 +375,17 @@ static void StartAbsorbing(Player& player) {
                 player.actor.world.pos.y, player.actor.world.pos.z, 0, 0, 0, 0);
     sTimer = ABSORB_TEXT_DELAY;
     sStep = AbsorbStep::Absorbing;
+}
+
+bool SamusAbsorb_Start(int32_t item) {
+    if ((sStep != AbsorbStep::None) || (SwordPowerText(item) == nullptr)) {
+        return false;
+    }
+    sItem = item;
+    sTextId = SWORD_POWER_TEXT_ID;
+    sBurstDone = false;
+    StartAbsorbing(*GET_PLAYER(gPlayState));
+    return true;
 }
 
 static void FinishAbsorbing(Camera* camera) {
