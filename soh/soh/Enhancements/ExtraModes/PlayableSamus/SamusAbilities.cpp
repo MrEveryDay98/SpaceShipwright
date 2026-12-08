@@ -27,13 +27,15 @@ static uint32_t sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
 bool SamusAbilities_Owns(SamusAbility ability) {
     switch (ability) {
         case SamusAbility::Missiles:
-            return true;
+            return INV_CONTENT(ITEM_BOW) == ITEM_BOW;
         case SamusAbility::GrappleBeam:
             return INV_CONTENT(ITEM_HOOKSHOT) != ITEM_NONE;
         case SamusAbility::SuperMissile:
             return INV_CONTENT(ITEM_HAMMER) == ITEM_HAMMER;
         case SamusAbility::LongBeam:
             return INV_CONTENT(ITEM_SLINGSHOT) == ITEM_SLINGSHOT;
+        case SamusAbility::SpaceJump:
+            return CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_HOVER);
         default:
             return (sOwned & Bit(ability)) != 0;
     }
@@ -53,6 +55,8 @@ bool SamusAbilities_OwnsBeam(SamusBeamKind beam) {
             return INV_CONTENT(ITEM_ARROW_ICE) == ITEM_ARROW_ICE;
         case SamusBeamKind::Fire:
             return INV_CONTENT(ITEM_ARROW_FIRE) == ITEM_ARROW_FIRE;
+        case SamusBeamKind::Light:
+            return INV_CONTENT(ITEM_ARROW_LIGHT) == ITEM_ARROW_LIGHT;
         default:
             return true;
     }

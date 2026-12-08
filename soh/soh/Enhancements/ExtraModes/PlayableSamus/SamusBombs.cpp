@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdlib>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -16,6 +17,9 @@ extern "C" {
 #include "variables.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
+#include "overlays/actors/ovl_Boss_Dodongo/z_boss_dodongo.h"
+void BossDodongo_Inhale(BossDodongo* thisx, PlayState* play);
+extern PlayState* gPlayState;
 }
 
 static constexpr s32 MAX_BOMBS = 3;
@@ -31,6 +35,12 @@ static constexpr f32 FLARE_SCALE = 0.85f;
 static constexpr f32 FLARE_INNER_SCALE = 0.6f;
 static constexpr f32 HALO_SCALE = 0.016f;
 static constexpr s32 FLARE_SPIN_SPEED = 0x2400;
+// King Dodongo's inhale, on the frames he can swallow a bomb.
+static constexpr s16 INHALE_FIRST_FRAME = 21;
+static constexpr s16 INHALE_LAST_FRAME = 81;
+static constexpr f32 INHALE_REACH = 300.0f;
+static constexpr s16 INHALE_HALF_ANGLE = 0x2800;
+static constexpr f32 INHALE_PULL_SPEED = 10.0f;
 
 static u32 sLastDropFrame = 0;
 
@@ -157,7 +167,49 @@ static void SkipFuseEffects(va_list args, bool* should) {
     }
 }
 
+[[nodiscard]] static BossDodongo* FindInhalingDodongo(PlayState* play) {
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_BOSS].head; actor != nullptr; actor = actor->next) {
+        if (actor->id != ACTOR_BOSS_DODONGO) {
+            continue;
+        }
+        BossDodongo* dodongo = reinterpret_cast<BossDodongo*>(actor);
+        if ((dodongo->actionFunc == BossDodongo_Inhale) && (dodongo->unk_1AC >= INHALE_FIRST_FRAME) &&
+            (dodongo->unk_1AC <= INHALE_LAST_FRAME)) {
+            return dodongo;
+        }
+    }
+    return nullptr;
+}
+
+static void PullTowardMouth(Vec3f& pos, BossDodongo& dodongo) {
+    const f32 distance = Math_Vec3f_DistXYZ(&pos, &dodongo.mouthPos);
+    const s16 yawFromDodongo = Math_Vec3f_Yaw(&dodongo.actor.world.pos, &pos);
+    if ((distance > INHALE_REACH) || (distance <= 0.0f) ||
+        (std::abs(static_cast<s16>(yawFromDodongo - dodongo.actor.shape.rot.y)) > INHALE_HALF_ANGLE)) {
+        return;
+    }
+    const f32 step = std::fmin(INHALE_PULL_SPEED, distance) / distance;
+    pos.x += (dodongo.mouthPos.x - pos.x) * step;
+    pos.y += (dodongo.mouthPos.y - pos.y) * step;
+    pos.z += (dodongo.mouthPos.z - pos.z) * step;
+}
+
+// Samus bombs hang where they were dropped, unless King Dodongo breathes them in.
+static void HoldBombInPlace(void* actorPtr) {
+    Actor& bomb = *static_cast<Actor*>(actorPtr);
+    if (!IsSamusBomb(bomb) || (bomb.params != BOMB_BODY) || (bomb.update == nullptr)) {
+        return;
+    }
+    if (BossDodongo* dodongo = FindInhalingDodongo(gPlayState)) {
+        PullTowardMouth(bomb.home.pos, *dodongo);
+    }
+    bomb.world.pos = bomb.home.pos;
+    bomb.velocity = { 0.0f, 0.0f, 0.0f };
+    bomb.speedXZ = 0.0f;
+}
+
 static void RegisterSamusBombs() {
+    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_BOM, CVAR_PLAYABLE_SAMUS_VALUE, HoldBombInPlace);
     COND_VB_SHOULD(VB_DRAW_BOMB, CVAR_PLAYABLE_SAMUS_VALUE, { ReplaceBombDraw(args, should); });
     COND_VB_SHOULD(VB_SPAWN_BOMB_FUSE_EFFECTS, CVAR_PLAYABLE_SAMUS_VALUE, { SkipFuseEffects(args, should); });
 }

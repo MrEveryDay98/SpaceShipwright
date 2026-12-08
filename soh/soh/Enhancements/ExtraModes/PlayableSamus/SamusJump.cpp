@@ -1,9 +1,11 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidLarva.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
@@ -24,6 +26,12 @@ void Player_Action_8084411C(Player* thisx, PlayState* play);
 
 // About 50 units high with the player's gravity of -1.
 static constexpr f32 JUMP_VELOCITY = 10.0f;
+// About 50 feet above where Samus left the ground.
+static constexpr f32 MAX_SPACE_JUMP_HEIGHT = 500.0f;
+// A space jump starts from around the top of the last jump until the fall gets fast.
+static constexpr f32 SPACE_JUMP_WINDOW_TOP = 1.0f;
+static constexpr f32 SPACE_JUMP_WINDOW_BOTTOM = -12.0f;
+static constexpr f32 MIN_SPACE_JUMP_HEIGHT = 4.0f;
 static constexpr f32 TARGETED_JUMP_SPEED = 6.0f;
 static constexpr f32 TARGETED_BACK_JUMP_SPEED = 5.0f;
 static constexpr f32 ROLL_START_FRAME = 2.0f;
@@ -60,6 +68,8 @@ static bool sShotInAir = false;
 static bool sJumpJustStarted = false;
 static s16 sSpinAngle = 0;
 static s16 sSpinDirection = 1;
+// Space jumps never take Samus higher than MAX_SPACE_JUMP_HEIGHT above where she left the ground.
+static f32 sSpaceJumpCeilingY = 0.0f;
 
 [[nodiscard]] static LinkAnimationHeader* RollAnimation() {
     return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_normal_landing_roll));
@@ -69,9 +79,23 @@ static s16 sSpinDirection = 1;
     return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_normal_landing));
 }
 
+[[nodiscard]] static bool IsHeldByMetroid(const Player& player) {
+    return PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (MetroidLarva_LatchedCount(gPlayState) > 0);
+}
+
 [[nodiscard]] static bool CanJump(const Player& player) {
     return PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !MorphBall_IsActive() &&
-           (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !(player.stateFlags1 & BLOCKING_STATE1);
+           (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !(player.stateFlags1 & BLOCKING_STATE1) &&
+           !IsHeldByMetroid(player);
+}
+
+[[nodiscard]] static f32 Gravity(const Player& player) {
+    return std::max(fabsf(player.actor.gravity), 0.1f);
+}
+
+// Speed drops by gravity each frame before Samus moves.
+[[nodiscard]] static f32 SpeedForHeight(f32 height, f32 gravity) {
+    return (gravity + sqrtf(gravity * gravity + 8.0f * gravity * height)) / 2.0f;
 }
 
 static void StartJump(Player& player, PlayState* play, s16 yaw, f32 speed, s16 spinDirection) {
@@ -91,6 +115,7 @@ static void StartJump(Player& player, PlayState* play, s16 yaw, f32 speed, s16 s
     sJumpJustStarted = true;
     sSpinAngle = 0;
     sSpinDirection = spinDirection;
+    sSpaceJumpCeilingY = player.actor.world.pos.y + MAX_SPACE_JUMP_HEIGHT;
 }
 
 bool SamusJump_IsScrewAttacking() {
@@ -116,15 +141,21 @@ static void SteerInAir(Player& player) {
     }
 }
 
-// Space jump: A in midair jumps again, as often as Samus likes, while she's spinning.
+// Space jump: A while falling from the top of a jump jumps again, up to the ceiling.
 static void UpdateSpaceJump(Player& player) {
-    if (sShotInAir || !SamusAbilities_IsOn(SamusAbility::SpaceJump) ||
+    const f32 fallSpeed = player.actor.velocity.y;
+    if ((fallSpeed > SPACE_JUMP_WINDOW_TOP) || (fallSpeed < SPACE_JUMP_WINDOW_BOTTOM) || sShotInAir ||
+        !SamusAbilities_IsOn(SamusAbility::SpaceJump) ||
         !CHECK_BTN_ALL(gPlayState->state.input[0].press.button, BTN_A) ||
         (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
         return;
     }
 
-    player.actor.velocity.y = JUMP_VELOCITY;
+    const f32 room = sSpaceJumpCeilingY - player.actor.world.pos.y;
+    if (room < MIN_SPACE_JUMP_HEIGHT) {
+        return;
+    }
+    player.actor.velocity.y = std::min(JUMP_VELOCITY, SpeedForHeight(room, Gravity(player)));
     player.fallStartHeight = static_cast<s16>(player.actor.world.pos.y);
     Player_PlaySfx(&player.actor, NA_SE_PL_JUMP);
 }
@@ -135,8 +166,9 @@ static void StopSpin(Player& player) {
     SamusAudio_StopLoop(SamusLoop::Spin);
 }
 
-// Checks the action too: on the landing frame the jump is only noticed ending after other player hooks run.
-void SamusJump_OnShot(Player& player) {
+// Drops Samus into her falling pose for the rest of the jump. Checks the action too: on the landing frame the jump is
+// only noticed ending after other player hooks run.
+static void FallForRestOfJump(Player& player) {
     if (!sJumping || sShotInAir || (player.actionFunc != Player_Action_8084411C) ||
         (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
         return;
@@ -147,6 +179,24 @@ void SamusJump_OnShot(Player& player) {
     LinkAnimation_Change(gPlayState, &player.skelAnime, FallAnimation(), 1.0f, 0.0f, 0.0f, ANIMMODE_ONCE, 4.0f);
     // Tells the midair action the falling animation is already set.
     player.av2.actionVar2 = -1;
+}
+
+void SamusJump_OnShot(Player& player) {
+    FallForRestOfJump(player);
+}
+
+// A Metroid's weight stops Samus moving through the air: she drops straight down.
+static void FallWhileHeld() {
+    Player& player = *GET_PLAYER(gPlayState);
+    if ((player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) || (player.actionFunc != Player_Action_8084411C) ||
+        !IsHeldByMetroid(player)) {
+        return;
+    }
+
+    FallForRestOfJump(player);
+    player.linearVelocity = 0.0f;
+    player.actor.speedXZ = 0.0f;
+    player.actor.velocity.y = std::min(player.actor.velocity.y, 0.0f);
 }
 
 static void MirrorSpinPose(void* actor, bool* result) {
@@ -166,11 +216,14 @@ static void EndJump(Player& player) {
     StopSpin(player);
 }
 
+// Held by a Metroid, A does nothing rather than rolling.
 static void JumpInsteadOfRoll(va_list args, bool* should) {
     Player& player = *va_arg(args, Player*);
     PlayState* play = va_arg(args, PlayState*);
 
-    if (CanJump(player)) {
+    if (IsHeldByMetroid(player)) {
+        *should = false;
+    } else if (CanJump(player)) {
         *should = false;
         StartJump(player, play, player.yaw, player.linearVelocity, 1);
     }
@@ -182,6 +235,10 @@ static void JumpInsteadOfHop(va_list args, bool* should) {
     PlayState* play = va_arg(args, PlayState*);
     const s32 stickDirection = va_arg(args, s32);
 
+    if (IsHeldByMetroid(player)) {
+        *should = false;
+        return;
+    }
     if (!CanJump(player)) {
         return;
     }
@@ -202,6 +259,27 @@ static void BlockLedgeMove(va_list args, bool* should) {
     const Player& player = *va_arg(args, Player*);
 
     if (PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+        *should = false;
+    }
+}
+
+// A hookshot pull can leave her just short of a ledge, so she still catches it then.
+static void BlockLedgeGrabUnlessHookshotted(va_list args, bool* should) {
+    const Player& player = *va_arg(args, Player*);
+
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !(player.stateFlags1 & PLAYER_STATE1_HOOKSHOT_FALLING)) {
+        *should = false;
+    }
+}
+
+// She can't jump while carrying something or walking underwater in the Iron Boots, so she still hops up low ledges.
+static void BlockLowLedgeHopWhenJumpable(va_list args, bool* should) {
+    const Player& player = *va_arg(args, Player*);
+    const bool ironBootsUnderwater =
+        (player.currentBoots == PLAYER_BOOTS_IRON) && (player.stateFlags1 & PLAYER_STATE1_IN_WATER);
+
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !(player.stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) &&
+        !ironBootsUnderwater) {
         *should = false;
     }
 }
@@ -229,9 +307,11 @@ static void UpdateSpin() {
         return;
     }
 
-    SteerInAir(player);
-    if (!sJumpJustStarted) {
-        UpdateSpaceJump(player);
+    if (!IsHeldByMetroid(player)) {
+        SteerInAir(player);
+        if (!sJumpJustStarted) {
+            UpdateSpaceJump(player);
+        }
     }
     sJumpJustStarted = false;
 
@@ -270,10 +350,12 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_AFTER_WALKING_OFF, CVAR_PLAYABLE_SAMUS_VALUE,
                    { BlockLedgeMove(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING, CVAR_PLAYABLE_SAMUS_VALUE,
-                   { BlockLedgeMove(args, should); });
-    COND_VB_SHOULD(VB_PLAYER_HOP_ONTO_LOW_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeMove(args, should); });
+                   { BlockLedgeGrabUnlessHookshotted(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_HOP_ONTO_LOW_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE,
+                   { BlockLowLedgeHopWhenJumpable(args, should); });
     COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FallWhileHeld);
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetJump);
     COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, MirrorSpinPose);
 }

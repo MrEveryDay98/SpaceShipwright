@@ -4005,10 +4005,13 @@ void BossGanon_LightBall_Update(Actor* thisx, PlayState* play2) {
 
         switch (this->unk_1C2) {
             case 0:
-                if ((player->stateFlags1 & PLAYER_STATE1_SWINGING_BOTTLE) &&
-                    (ABS((s16)(player->actor.shape.rot.y - (s16)(ganondorf->actor.yawTowardsPlayer + 0x8000))) <
-                     0x2000) &&
-                    (sqrtf(SQ(xDistFromLink) + SQ(yDistFromLink) + SQ(zDistFromLink)) <= 25.0f)) {
+                if (GameInteractor_Should(
+                        VB_BOTTLE_REFLECT_ENERGY_BALL,
+                        (player->stateFlags1 & PLAYER_STATE1_SWINGING_BOTTLE) &&
+                            (ABS((s16)(player->actor.shape.rot.y - (s16)(ganondorf->actor.yawTowardsPlayer + 0x8000))) <
+                             0x2000) &&
+                            (sqrtf(SQ(xDistFromLink) + SQ(yDistFromLink) + SQ(zDistFromLink)) <= 25.0f),
+                        this)) {
                     hitWithBottle = true;
                 } else {
                     hitWithBottle = false;

@@ -1,6 +1,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFirstPerson.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
@@ -8,7 +10,37 @@
 extern "C" {
 #include "z64.h"
 #include "macros.h"
+#include "functions.h"
+#include "objects/gameplay_keep/gameplay_keep.h"
+extern PlayState* gPlayState;
 }
+
+static Vec3s sRestPoseJoints[PLAYER_LIMB_BUF_COUNT];
+
+static u8 sCannonArmCopyMap[PLAYER_LIMB_MAX] = {
+    false, // PLAYER_LIMB_NONE
+    false, // PLAYER_LIMB_ROOT
+    false, // PLAYER_LIMB_WAIST
+    false, // PLAYER_LIMB_LOWER
+    false, // PLAYER_LIMB_R_THIGH
+    false, // PLAYER_LIMB_R_SHIN
+    false, // PLAYER_LIMB_R_FOOT
+    false, // PLAYER_LIMB_L_THIGH
+    false, // PLAYER_LIMB_L_SHIN
+    false, // PLAYER_LIMB_L_FOOT
+    false, // PLAYER_LIMB_UPPER
+    false, // PLAYER_LIMB_HEAD
+    false, // PLAYER_LIMB_HAT
+    false, // PLAYER_LIMB_COLLAR
+    false, // PLAYER_LIMB_L_SHOULDER
+    false, // PLAYER_LIMB_L_FOREARM
+    false, // PLAYER_LIMB_L_HAND
+    true,  // PLAYER_LIMB_R_SHOULDER
+    true,  // PLAYER_LIMB_R_FOREARM
+    true,  // PLAYER_LIMB_R_HAND
+    false, // PLAYER_LIMB_SHEATH
+    false  // PLAYER_LIMB_TORSO
+};
 
 [[nodiscard]] static Gfx* GetSamusLimbDL(const SkelAnime& skelAnime, s32 limbIndex) {
     const LodLimb* limb = static_cast<LodLimb*>(skelAnime.skeleton[limbIndex - 1]);
@@ -26,11 +58,31 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     }
 }
 
-[[nodiscard]] static bool IsFirstPersonView(const Player& player) {
-    return (player.unk_6AD == 1) || (player.unk_6AD == 2);
+[[nodiscard]] static bool HoldsOcarina(const Player& player) {
+    return (player.rightHandType == PLAYER_MODELTYPE_RH_OCARINA) || (player.rightHandType == PLAYER_MODELTYPE_RH_OOT) ||
+           (player.stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING);
 }
 
-// Sword, shield, hookshot and empty hands use Samus's own limbs; other held items keep their vanilla models.
+[[nodiscard]] static bool InSamusFirstPersonView(PlayState* play) {
+    return SamusFirstPerson_IsEngaged() && (Play_GetCamera(play, CAM_ID_MAIN)->mode == CAM_MODE_FIRST_PERSON);
+}
+
+// Mirrors the condition Player_Draw uses to switch to the first-person limb override.
+[[nodiscard]] static bool UsesFirstPersonDraw(PlayState* play, const Player& player) {
+    if (InSamusFirstPersonView(play)) {
+        return true;
+    }
+    if (player.unk_6AD == 0) {
+        return false;
+    }
+    Vec3f projectedHeadPos;
+    SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, const_cast<Vec3f*>(&player.actor.focus.pos),
+                                &projectedHeadPos);
+    return projectedHeadPos.z < -4.0f;
+}
+
+// Sword, shield, hookshot, ocarina and empty hands use Samus's own limbs; other held items keep their vanilla models.
+// The Mirror Shield shows only while it's held up.
 [[nodiscard]] static bool UsesSamusHand(const Player& player, s32 limbIndex) {
     if (limbIndex == PLAYER_LIMB_L_HAND) {
         switch (player.leftHandType) {
@@ -47,10 +99,13 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
 
     if (limbIndex == PLAYER_LIMB_R_HAND) {
         switch (player.rightHandType) {
+            case PLAYER_MODELTYPE_RH_SHIELD:
+                return !SamusParry_IsMirrorRaised();
             case PLAYER_MODELTYPE_RH_OPEN:
             case PLAYER_MODELTYPE_RH_CLOSED:
-            case PLAYER_MODELTYPE_RH_SHIELD:
             case PLAYER_MODELTYPE_RH_HOOKSHOT:
+            case PLAYER_MODELTYPE_RH_OCARINA:
+            case PLAYER_MODELTYPE_RH_OOT:
                 return true;
             default:
                 return false;
@@ -60,10 +115,18 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     return true;
 }
 
+// In first person only the cannon arm shows, without the shoulder.
+static void OverrideFirstPersonLimb(const Player& player, s32 limbIndex, Gfx** dList) {
+    const bool aiming = (player.unk_6AD == 1) || (player.unk_6AD == 2) || SamusFirstPerson_IsEngaged();
+    const bool cannonArm = (limbIndex == PLAYER_LIMB_R_FOREARM) || (limbIndex == PLAYER_LIMB_R_HAND);
+    *dList = (aiming && cannonArm) ? GetSamusLimbDL(player.skelAnime, limbIndex) : nullptr;
+}
+
 static void OverrideGameplayLimb(va_list args) {
     const s32 limbIndex = va_arg(args, s32);
     Gfx** dList = va_arg(args, Gfx**);
     const Player* player = static_cast<Player*>(va_arg(args, void*));
+    PlayState* play = va_arg(args, PlayState*);
 
     if (!PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
         return;
@@ -73,11 +136,10 @@ static void OverrideGameplayLimb(va_list args) {
         MirrorNearLodToFar(player->skelAnime);
     }
 
-    if (IsFirstPersonView(*player)) {
-        if (*dList != nullptr) {
-            *dList = GetSamusLimbDL(player->skelAnime, limbIndex);
-        }
-    } else if (UsesSamusHand(*player, limbIndex)) {
+    if (UsesFirstPersonDraw(play, *player)) {
+        OverrideFirstPersonLimb(*player, limbIndex, dList);
+    } else if (UsesSamusHand(*player, limbIndex) ||
+               (HoldsOcarina(*player) && ((limbIndex == PLAYER_LIMB_L_HAND) || (limbIndex == PLAYER_LIMB_R_HAND)))) {
         *dList = GetSamusLimbDL(player->skelAnime, limbIndex);
     }
 }
@@ -94,7 +156,20 @@ static void OverridePauseLimb(va_list args) {
     }
 }
 
+// Samus plays the ocarina with her left hand on her helmet, keeping the cannon arm at her side.
+static void LowerCannonArmForOcarina() {
+    Player* player = GET_PLAYER(gPlayState);
+    if (!HoldsOcarina(*player) || !PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
+        return;
+    }
+    AnimationContext_SetLoadFrame(gPlayState, (LinkAnimationHeader*)gPlayerAnim_link_normal_wait, 0,
+                                  player->skelAnime.limbCount, sRestPoseJoints);
+    AnimationContext_SetCopyTrue(gPlayState, player->skelAnime.limbCount, player->skelAnime.jointTable, sRestPoseJoints,
+                                 sCannonArmCopyMap);
+}
+
 static void RegisterSamusModel() {
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, LowerCannonArmForOcarina);
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideGameplayLimb(args); });
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW_PAUSE, CVAR_PLAYABLE_SAMUS_VALUE, { OverridePauseLimb(args); });
 }

@@ -11,7 +11,10 @@ enum SamusShotType : s16 {
     SAMUS_SHOT_CHARGED_ICE_BEAM,
     SAMUS_SHOT_FIRE_BEAM,
     SAMUS_SHOT_CHARGED_FIRE_BEAM,
+    SAMUS_SHOT_LIGHT_BEAM,
     SAMUS_SHOT_MAX,
 };
+
+inline constexpr u8 SAMUS_SUPER_MISSILE_DAMAGE_MULTIPLIER = 4;
 
 [[nodiscard]] s16 SamusBeam_GetActorId();

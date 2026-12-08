@@ -1,7 +1,9 @@
+#include <array>
 #include <cmath>
 #include <optional>
 
 #include "soh/ActorDB.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidLarva.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
@@ -60,6 +62,8 @@ static constexpr f32 LATCH_DISTANCE = 30.0f;
 static constexpr f32 HEAD_LATCH_HEIGHT = 4.0f;
 static constexpr s16 DRAIN_INTERVAL = 20;
 static constexpr s16 DRAIN_AMOUNT = 4;
+static constexpr f32 ARM_LATCH_OUT = 8.0f;
+static constexpr f32 CHEST_LATCH_FORWARD = 10.0f;
 static constexpr s16 STUN_FRAMES = 40;
 static constexpr s16 RELATCH_GRACE_FRAMES = 20;
 static constexpr f32 STUN_JUMP_SPEED = 6.0f;
@@ -82,11 +86,26 @@ enum class MetroidState : u8 {
     Frozen,
 };
 
+// Filled in order: the head, then the arms, then the chest.
+enum class LatchSlot : s8 {
+    None = -1,
+    Head,
+    RightArm,
+    LeftArm,
+    Chest,
+    Count,
+};
+
+// Each latched Metroid faces the body part it holds, tipped back so its mouth is on it and its top points away.
+static constexpr std::array<s16, static_cast<size_t>(LatchSlot::Count)> LATCH_FACING = { 0, 0x4000, -0x4000, -0x8000 };
+static constexpr std::array<s16, static_cast<size_t>(LatchSlot::Count)> LATCH_TILT = { 0, -0x4000, -0x4000, -0x4000 };
+
 typedef struct MetroidLarva {
     Actor actor;
     SkelAnime skelAnime;
     ColliderCylinder collider;
     MetroidState state;
+    LatchSlot latchSlot;
     s16 timer;
     s16 drainTimer;
     s16 latchCooldown;
@@ -122,14 +141,96 @@ static ColliderCylinderInit sColliderInit = {
     return PlayableSamus_UsesSamusSkeleton(player.skelAnime);
 }
 
-[[nodiscard]] static Vec3f LatchPoint(const Player& player) {
-    if (IsSamus(player) && MorphBall_IsActive()) {
-        Vec3f point = MorphBall_GetView().center;
-        point.y += MORPH_BALL_RADIUS + HEAD_LATCH_HEIGHT;
-        return point;
+static s16 MetroidLarva_GetActorId();
+
+template <typename Fn> static void ForEachLatchedMetroid(PlayState* play, Fn&& fn) {
+    const s16 id = MetroidLarva_GetActorId();
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_ENEMY].head; actor != nullptr; actor = actor->next) {
+        const MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(actor);
+        if ((actor->id == id) && (actor->update != nullptr) && (metroid.state == MetroidState::Latched)) {
+            fn(metroid);
+        }
     }
-    Vec3f point = player.bodyPartsPos[PLAYER_BODYPART_HEAD];
-    point.y += HEAD_LATCH_HEIGHT;
+}
+
+int MetroidLarva_LatchedCount(PlayState* play) {
+    int count = 0;
+    if (play != nullptr) {
+        ForEachLatchedMetroid(play, [&count](const MetroidLarva&) { count++; });
+    }
+    return count;
+}
+
+[[nodiscard]] static LatchSlot FreeLatchSlot(PlayState* play) {
+    u32 taken = 0;
+    ForEachLatchedMetroid(play,
+                          [&taken](const MetroidLarva& other) { taken |= 1u << static_cast<u32>(other.latchSlot); });
+    for (s8 slot = 0; slot < static_cast<s8>(LatchSlot::Count); slot++) {
+        if (!(taken & (1u << slot))) {
+            return static_cast<LatchSlot>(slot);
+        }
+    }
+    return LatchSlot::None;
+}
+
+// The Metroid on the first taken slot drains for all of them.
+[[nodiscard]] static bool LeadsDrain(PlayState* play, const MetroidLarva& metroid) {
+    bool leads = true;
+    ForEachLatchedMetroid(play, [&](const MetroidLarva& other) {
+        if (other.latchSlot < metroid.latchSlot) {
+            leads = false;
+        }
+    });
+    return leads;
+}
+
+[[nodiscard]] static Vec3f Midpoint(const Vec3f& a, const Vec3f& b) {
+    return { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f };
+}
+
+// Where the mouth of a Metroid on the slot sits: on top of the head, or on the outside of the arms and chest (or the
+// morph ball).
+[[nodiscard]] static Vec3f LatchPoint(const Player& player, LatchSlot slot) {
+    const s16 yaw = player.actor.shape.rot.y;
+    const Vec3f forward = { Math_SinS(yaw), 0.0f, Math_CosS(yaw) };
+    const Vec3f left = { forward.z, 0.0f, -forward.x };
+    const bool ball = IsSamus(player) && MorphBall_IsActive();
+    const f32 sideReach = ball ? MORPH_BALL_RADIUS : ARM_LATCH_OUT;
+
+    Vec3f point;
+    f32 side = 0.0f;
+    f32 ahead = 0.0f;
+    switch (slot) {
+        case LatchSlot::RightArm:
+            point = ball ? MorphBall_GetView().center
+                         : Midpoint(player.bodyPartsPos[PLAYER_BODYPART_R_FOREARM],
+                                    player.bodyPartsPos[PLAYER_BODYPART_R_HAND]);
+            side = -sideReach;
+            break;
+        case LatchSlot::LeftArm:
+            point = ball ? MorphBall_GetView().center
+                         : Midpoint(player.bodyPartsPos[PLAYER_BODYPART_L_FOREARM],
+                                    player.bodyPartsPos[PLAYER_BODYPART_L_HAND]);
+            side = sideReach;
+            break;
+        case LatchSlot::Chest:
+            point = ball ? MorphBall_GetView().center
+                         : Midpoint(player.bodyPartsPos[PLAYER_BODYPART_WAIST],
+                                    player.bodyPartsPos[PLAYER_BODYPART_COLLAR]);
+            ahead = ball ? MORPH_BALL_RADIUS : CHEST_LATCH_FORWARD;
+            break;
+        default:
+            if (ball) {
+                point = MorphBall_GetView().center;
+                point.y += MORPH_BALL_RADIUS + HEAD_LATCH_HEIGHT;
+            } else {
+                point = player.bodyPartsPos[PLAYER_BODYPART_HEAD];
+                point.y += HEAD_LATCH_HEIGHT;
+            }
+            return point;
+    }
+    point.x += left.x * side + forward.x * ahead;
+    point.z += left.z * side + forward.z * ahead;
     return point;
 }
 
@@ -229,8 +330,9 @@ static void StartRecover(MetroidLarva& metroid) {
     metroid.timer = CHARGE_RECOVER_FRAMES;
 }
 
-static void StartLatch(MetroidLarva& metroid) {
+static void StartLatch(MetroidLarva& metroid, LatchSlot slot) {
     metroid.state = MetroidState::Latched;
+    metroid.latchSlot = slot;
     metroid.drainTimer = DRAIN_INTERVAL;
     metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
     PlayIdleLoop(metroid);
@@ -240,6 +342,7 @@ static void StartLatch(MetroidLarva& metroid) {
 static void StartStun(MetroidLarva& metroid, Player& player) {
     const s16 away = Math_Vec3f_Yaw(&player.actor.world.pos, &metroid.actor.world.pos);
     metroid.state = MetroidState::Stunned;
+    metroid.actor.shape.rot.x = 0;
     metroid.timer = STUN_FRAMES;
     metroid.latchCooldown = STUN_FRAMES + RELATCH_GRACE_FRAMES;
     metroid.actor.velocity = { Math_SinS(away) * STUN_PUSH_SPEED, STUN_JUMP_SPEED, Math_CosS(away) * STUN_PUSH_SPEED };
@@ -346,14 +449,15 @@ static void UpdateFloat(MetroidLarva& metroid, PlayState* play, Player& player) 
 
 // Closes in at torso height until the player is within charging distance.
 static void UpdateApproach(MetroidLarva& metroid, PlayState* play, Player& player) {
-    Vec3f latch = LatchPoint(player);
+    Vec3f latch = LatchPoint(player, LatchSlot::Head);
     const f32 distance = Math_Vec3f_DistXYZ(&metroid.actor.world.pos, &latch);
 
     if ((player.stateFlags1 & PLAYER_STATE1_DEAD) || (distance > LOSE_RANGE)) {
         StartFloat(metroid);
         return;
     }
-    if ((distance <= CHARGE_DISTANCE) && (metroid.latchCooldown == 0) && CanSeePlayer(metroid, play, player)) {
+    if ((distance <= CHARGE_DISTANCE) && (metroid.latchCooldown == 0) && (FreeLatchSlot(play) != LatchSlot::None) &&
+        CanSeePlayer(metroid, play, player)) {
         StartCharge(metroid);
         return;
     }
@@ -361,8 +465,9 @@ static void UpdateApproach(MetroidLarva& metroid, PlayState* play, Player& playe
 }
 
 // A short windup facing the player, then a straight dash at where the player was, at most CHARGE_DISTANCE long.
-static void UpdateCharge(MetroidLarva& metroid, Player& player) {
-    Vec3f latch = LatchPoint(player);
+static void UpdateCharge(MetroidLarva& metroid, PlayState* play, Player& player) {
+    const LatchSlot slot = FreeLatchSlot(play);
+    Vec3f latch = LatchPoint(player, (slot != LatchSlot::None) ? slot : LatchSlot::Head);
 
     if (metroid.timer > 0) {
         metroid.actor.velocity = { 0.0f, 0.0f, 0.0f };
@@ -378,9 +483,12 @@ static void UpdateCharge(MetroidLarva& metroid, Player& player) {
         return;
     }
 
-    if ((Math_Vec3f_DistXYZ(&metroid.actor.world.pos, &latch) < LATCH_DISTANCE) &&
-        !(player.stateFlags1 & PLAYER_STATE1_DEAD)) {
-        StartLatch(metroid);
+    if (Math_Vec3f_DistXYZ(&metroid.actor.world.pos, &latch) < LATCH_DISTANCE) {
+        if ((slot == LatchSlot::None) || (player.stateFlags1 & PLAYER_STATE1_DEAD)) {
+            StartRecover(metroid);
+        } else {
+            StartLatch(metroid, slot);
+        }
         return;
     }
     metroid.chargeLeft -= CHARGE_SPEED;
@@ -428,14 +536,16 @@ static void UpdateLatched(MetroidLarva& metroid, PlayState* play, Player& player
         StartStun(metroid, player);
         return;
     }
-    metroid.actor.world.pos = LatchPoint(player);
-    metroid.actor.shape.rot.y = player.actor.shape.rot.y;
+    metroid.actor.world.pos = LatchPoint(player, metroid.latchSlot);
+    metroid.actor.shape.rot.y =
+        static_cast<s16>(player.actor.shape.rot.y + LATCH_FACING[static_cast<size_t>(metroid.latchSlot)]);
+    metroid.actor.shape.rot.x = LATCH_TILT[static_cast<size_t>(metroid.latchSlot)];
 
-    if (DrainPaused(player) || (DECR(metroid.drainTimer) != 0)) {
+    if (!LeadsDrain(play, metroid) || DrainPaused(player) || (DECR(metroid.drainTimer) != 0)) {
         return;
     }
     metroid.drainTimer = DRAIN_INTERVAL;
-    SamusDamage_ChangeHealthExactly(play, -DRAIN_AMOUNT);
+    SamusDamage_ChangeHealthExactly(play, static_cast<s16>(-DRAIN_AMOUNT * MetroidLarva_LatchedCount(play)));
     Actor_SetColorFilter(&player.actor, 0x4000, 255, 0, 6);
     if (!SamusAudio_PlayUnlessPlaying(SamusSfx::MetroidDrain)) {
         Audio_PlayActorSound2(&metroid.actor, NA_SE_EN_BUBLE_BITE);
@@ -509,6 +619,7 @@ static void MetroidLarva_Init(Actor* thisx, PlayState* play) {
     metroid.actor.colChkInfo.mass = MASS_IMMOVABLE;
     metroid.actor.gravity = 0.0f;
     metroid.hits = 0;
+    metroid.latchSlot = LatchSlot::None;
     metroid.latchCooldown = 0;
     metroid.lastShot = nullptr;
     metroid.lastShotFrame = 0;
@@ -544,7 +655,7 @@ static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
             UpdateApproach(metroid, play, player);
             break;
         case MetroidState::Charge:
-            UpdateCharge(metroid, player);
+            UpdateCharge(metroid, play, player);
             break;
         case MetroidState::Recover:
             UpdateRecover(metroid);
@@ -570,8 +681,12 @@ static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
         KeepAboveFloor(metroid.actor);
     }
 
+    const Vec3s& rot = metroid.actor.shape.rot;
+    const f32 lean = Math_SinS(rot.x) * FOCUS_HEIGHT;
     metroid.actor.focus.pos = metroid.actor.world.pos;
-    metroid.actor.focus.pos.y += FOCUS_HEIGHT;
+    metroid.actor.focus.pos.x += Math_SinS(rot.y) * lean;
+    metroid.actor.focus.pos.y += Math_CosS(rot.x) * FOCUS_HEIGHT;
+    metroid.actor.focus.pos.z += Math_CosS(rot.y) * lean;
     Collider_UpdateCylinder(&metroid.actor, &metroid.collider);
     CollisionCheck_SetAC(play, &play->colChkCtx, &metroid.collider.base);
     if (metroid.state != MetroidState::Latched) {

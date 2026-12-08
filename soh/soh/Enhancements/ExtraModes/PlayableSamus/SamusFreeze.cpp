@@ -22,6 +22,8 @@ static constexpr s32 ICE_SHARDS = 8;
 static constexpr s32 SHATTER_SHARDS = 14;
 static constexpr f32 SHARD_SPREAD = 36.0f;
 
+namespace {
+
 struct FrozenEnemy {
     Actor* actor;
     std::vector<Collider*> hurtboxes;
@@ -36,6 +38,8 @@ struct PendingFreeze {
     Actor* actor;
     s16 framesLeft;
 };
+
+} // namespace
 
 static std::vector<FrozenEnemy> sFrozen;
 static std::vector<PendingFreeze> sPending;
@@ -63,13 +67,16 @@ static std::vector<HurtboxRecord> sCheckedHurtboxes;
         case ACTOR_EN_DH:
         case ACTOR_EN_DHA:
         case ACTOR_EN_FD:
+        case ACTOR_EN_FW:
         case ACTOR_EN_GELDB:
+        case ACTOR_EN_GOMA:
         case ACTOR_EN_IK:
         case ACTOR_EN_PO_FIELD:
         case ACTOR_EN_PO_SISTERS:
         case ACTOR_EN_RR:
         case ACTOR_EN_TORCH2:
         case ACTOR_EN_WALLMAS:
+        case ACTOR_EN_ZF:
             return true;
         case ACTOR_EN_SW:
             return ((actor.params & 0xE000) >> 0xD) != 0;

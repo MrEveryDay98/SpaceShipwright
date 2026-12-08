@@ -78,6 +78,7 @@
 #include "objects/object_gi_sword_1/object_gi_sword_1.h"
 #include "objects/object_fish/object_fish.h"
 #include "objects/object_st/object_st.h"
+#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
 #include "soh_assets.h"
 
@@ -401,7 +402,9 @@ DrawItemTableEntry sDrawItemTable[] = {
  * Calls the corresponding draw function for the given draw ID
  */
 void GetItem_Draw(PlayState* play, s16 drawId) {
-    sDrawItemTable[drawId].drawFunc(play, drawId);
+    if (GameInteractor_Should(VB_DRAW_GET_ITEM_MODEL, true, drawId)) {
+        sDrawItemTable[drawId].drawFunc(play, drawId);
+    }
 }
 
 /**

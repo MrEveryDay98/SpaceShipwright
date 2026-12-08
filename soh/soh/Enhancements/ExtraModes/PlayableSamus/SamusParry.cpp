@@ -16,7 +16,6 @@ extern "C" {
 #include "objects/gameplay_keep/gameplay_keep.h"
 extern PlayState* gPlayState;
 void func_80853080(Player* thisx, PlayState* play);
-void Player_AnimPlayOnceAdjusted(PlayState* play, Player* thisx, LinkAnimationHeader* anim);
 void Player_StartAnimMovement(PlayState* play, Player* thisx, s32 flags);
 void Player_FinishAnimMovement(Player* thisx);
 }
@@ -28,7 +27,9 @@ void Player_FinishAnimMovement(Player* thisx);
 // Same movement flags as the vanilla sword attacks.
 static constexpr s32 SWING_ANIM_MOVEMENT = 0x209;
 // The opening frames of the swing.
-static constexpr s16 PARRY_WINDOW_FRAMES = 3;
+static constexpr s16 PARRY_WINDOW_FRAMES = 6;
+// One swing every 0.8 seconds, so a returned energy ball can be volleyed back.
+static constexpr s16 PARRY_SWING_FRAMES = 16;
 static constexpr f32 PARRY_REACH = 22.0f;
 static constexpr f32 PARRY_HALF_WIDTH = 28.0f;
 static constexpr f32 PARRY_BOTTOM = 0.0f;
@@ -44,17 +45,29 @@ static constexpr u32 PARRY_BLOCKING_STATE1 =
 static constexpr u32 PARRY_BLOCKING_STATE2 =
     PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN | PLAYER_STATE2_CRAWLING | PLAYER_STATE2_OCARINA_PLAYING;
 
-enum class ParryPhase { None, Swing, Recover };
+enum class ParryPhase { None, Swing };
 
 static ParryPhase sPhase = ParryPhase::None;
 static PlayerActionFunc sParryActionFunc = nullptr;
+static s16 sParryAge = 0;
 // Counts the open window plus one frame, so a projectile that bounced reads the parry shield when it reflects.
 static s16 sShieldFrames = 0;
 static bool sShieldOverridden = false;
 static u8 sSavedShield = PLAYER_SHIELD_NONE;
+static bool sWindowOpen = false;
+static bool sMirrorRaised = false;
+static u8 sMirrorSavedShield = PLAYER_SHIELD_NONE;
 
 bool SamusParry_IsActive() {
     return sPhase != ParryPhase::None;
+}
+
+bool SamusParry_IsWindowOpen() {
+    return sWindowOpen;
+}
+
+bool SamusParry_IsMirrorRaised() {
+    return sMirrorRaised;
 }
 
 [[nodiscard]] static bool OwnsParryShield() {
@@ -100,6 +113,26 @@ static void LowerParryShield(Player& player) {
     if (sShieldOverridden) {
         player.currentShield = sSavedShield;
         sShieldOverridden = false;
+    }
+}
+
+[[nodiscard]] static bool CanRaiseMirror(const Player& player) {
+    return (CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) == EQUIP_VALUE_SHIELD_MIRROR) && !MorphBall_IsActive() &&
+           (player.heldActor == nullptr);
+}
+
+static void RaiseMirror(Player& player) {
+    sShieldFrames = 0;
+    LowerParryShield(player);
+    sMirrorSavedShield = player.currentShield;
+    player.currentShield = PLAYER_SHIELD_MIRROR;
+    sMirrorRaised = true;
+}
+
+static void LowerMirror(Player& player) {
+    if (sMirrorRaised) {
+        player.currentShield = sMirrorSavedShield;
+        sMirrorRaised = false;
     }
 }
 
@@ -153,11 +186,14 @@ static void StartParry(Player& player, PlayState* play) {
     if (player.focusActor != nullptr) {
         player.actor.shape.rot.y = player.yaw = Actor_WorldYawTowardActor(&player.actor, player.focusActor);
     }
-    Player_AnimPlayOnceAdjusted(play, &player, KeepAnim(gPlayerAnim_link_fighter_normal_kiru_finsh));
+    LinkAnimationHeader* swing = KeepAnim(gPlayerAnim_link_fighter_normal_kiru_finsh);
+    LinkAnimation_PlayOnceSetSpeed(play, &player.skelAnime, swing,
+                                   static_cast<f32>(Animation_GetLastFrame(swing)) / PARRY_SWING_FRAMES);
     Player_StartAnimMovement(play, &player, SWING_ANIM_MOVEMENT);
     Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_SWING_HARD);
     sParryActionFunc = player.actionFunc;
     sPhase = ParryPhase::Swing;
+    sParryAge = 0;
     sShieldFrames = PARRY_WINDOW_FRAMES + 1;
 }
 
@@ -167,31 +203,29 @@ static void StopParry() {
     sShieldFrames = std::min<s16>(sShieldFrames, 1);
 }
 
-// Returns false once the swing has finished and Samus is back to idle.
-[[nodiscard]] static bool StepParry(Player& player, PlayState* play) {
+// Returns false once the swing has finished and Samus is back to idle, or holding up the Mirror Shield.
+[[nodiscard]] static bool StepParry(Player& player, PlayState* play, bool shieldHeld) {
     player.linearVelocity = 0.0f;
     if (!LinkAnimation_Update(play, &player.skelAnime)) {
         return true;
     }
-    if (sPhase == ParryPhase::Swing) {
-        Player_FinishAnimMovement(&player);
-        Player_AnimPlayOnceAdjusted(play, &player, KeepAnim(gPlayerAnim_link_fighter_normal_kiru_finsh_end));
-        Player_StartAnimMovement(play, &player, SWING_ANIM_MOVEMENT);
-        sPhase = ParryPhase::Recover;
-        return true;
-    }
+    Player_FinishAnimMovement(&player);
     StopParry();
     func_80853080(&player, play);
+    if (shieldHeld && CanRaiseMirror(player)) {
+        RaiseMirror(player);
+    }
     return false;
 }
 
 static void UpdateParryShield(Player& player, PlayState* play) {
+    sWindowOpen = sShieldFrames > 1;
     if (sShieldFrames <= 0) {
         LowerParryShield(player);
         return;
     }
     RaiseParryShield(player);
-    if (sShieldFrames > 1) {
+    if (sWindowOpen) {
         RegisterParryCollider(player, play);
     }
     sShieldFrames--;
@@ -205,22 +239,33 @@ static void UpdateParry(va_list args, bool* should) {
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
         StopParry();
         sShieldFrames = 0;
+        sWindowOpen = false;
         LowerParryShield(player);
+        LowerMirror(player);
         return;
     }
 
     const bool parryPressed = CHECK_BTN_ALL(input.press.button, BTN_R);
-    input.cur.button &= static_cast<u16>(~BTN_R);
-    input.press.button &= static_cast<u16>(~BTN_R);
+    const bool shieldHeld = CHECK_BTN_ALL(input.cur.button, BTN_R);
 
     HandleParriedHit(player, play);
+
+    if (sMirrorRaised && (!shieldHeld || !CanRaiseMirror(player))) {
+        LowerMirror(player);
+    }
 
     if (SamusParry_IsActive() && MustStopParry(player, play)) {
         StopParry();
     }
 
+    if (SamusParry_IsActive() && parryPressed && (sParryAge >= PARRY_SWING_FRAMES)) {
+        Player_FinishAnimMovement(&player);
+        StopParry();
+    }
+
     if (SamusParry_IsActive()) {
-        if (StepParry(player, play)) {
+        sParryAge++;
+        if (StepParry(player, play, shieldHeld)) {
             *should = false;
         }
     } else if (parryPressed && CanParry(player, play)) {
@@ -228,14 +273,21 @@ static void UpdateParry(va_list args, bool* should) {
         *should = false;
     }
 
+    if (!sMirrorRaised) {
+        input.cur.button &= static_cast<u16>(~BTN_R);
+        input.press.button &= static_cast<u16>(~BTN_R);
+    }
     UpdateParryShield(player, play);
 }
 
 static void ResetParry() {
     sPhase = ParryPhase::None;
     sParryActionFunc = nullptr;
+    sParryAge = 0;
     sShieldFrames = 0;
     sShieldOverridden = false;
+    sWindowOpen = false;
+    sMirrorRaised = false;
 }
 
 static void RegisterSamusParry() {
@@ -248,6 +300,11 @@ static void RegisterSamusParry() {
     });
     COND_VB_SHOULD(VB_BURN_SHIELD, CVAR_PLAYABLE_SAMUS_VALUE, {
         if (sShieldOverridden) {
+            *should = false;
+        }
+    });
+    COND_VB_SHOULD(VB_MIRRAY_REFLECT_OFF_SHIELD, CVAR_PLAYABLE_SAMUS_VALUE, {
+        if (PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime) && !sMirrorRaised) {
             *should = false;
         }
     });

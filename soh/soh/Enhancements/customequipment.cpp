@@ -4,6 +4,7 @@
 #include "objects/object_link_boy/object_link_boy.h"
 #include "objects/object_link_child/object_link_child.h"
 #include "objects/object_custom_equip/object_custom_equip.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ResourceManagerHelpers.h"
@@ -251,6 +252,11 @@ static void RegisterCustomEquipment() {
 
         const bool isAdult = gSaveContext.linkAge == LINK_AGE_ADULT;
         const char* customDL = nullptr;
+
+        // Samus draws her own hands, so none of Link's equipment goes on her.
+        if (PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
+            limbIndex = PLAYER_LIMB_NONE;
+        }
 
         switch (limbIndex) {
             case PLAYER_LIMB_L_HAND: {
@@ -516,6 +522,10 @@ static void RegisterCustomEquipment() {
 
         const bool isAdult = gSaveContext.linkAge == LINK_AGE_ADULT;
         const char* customDL = nullptr;
+
+        if (PlayableSamus_UsesSamusSkeleton(play->pauseCtx.playerSkelAnime)) {
+            limbIndex = PLAYER_LIMB_NONE;
+        }
 
         switch (limbIndex) {
             case PLAYER_LIMB_L_HAND: {

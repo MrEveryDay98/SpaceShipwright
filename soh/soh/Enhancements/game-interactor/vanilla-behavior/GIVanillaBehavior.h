@@ -338,6 +338,15 @@ typedef enum {
     VB_BOTTLE_BIG_POE,
 
     // #### `result`
+    // Actor is ACTOR_BOSS_GANON (light ball), or ACTOR_EN_FHG_FIRE (energy ball)
+    // ```c
+    // (player->stateFlags1 & PLAYER_STATE1_SWINGING_BOTTLE) && (player faces the ball) && (ball within 25 units)
+    // ```
+    // #### `args`
+    // - `*Actor` (ball)
+    VB_BOTTLE_REFLECT_ENERGY_BALL,
+
+    // #### `result`
     // ```c
     // this->currentShield == PLAYER_SHIELD_DEKU
     // ```
@@ -756,6 +765,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // gSaveContext.equips.buttonItems[button] < 0xF0
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    // - `int` button (4 = D-Up, 5 = D-Down, 6 = D-Left, 7 = D-Right)
+    VB_DRAW_DPAD_BUTTON_ITEM,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`
@@ -771,6 +789,14 @@ typedef enum {
     // - `int32_t` (pauseCtx->equipTargetItem)
     // - `void**` (texture to draw instead when the result is false)
     VB_DRAW_EQUIP_ANIMATION_ITEM_ICON,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `int32_t` (drawId, a `GetItemDrawID`)
+    VB_DRAW_GET_ITEM_MODEL,
 
     // #### `args`
     // - `Player*` player
@@ -2003,6 +2029,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // Player_HasMirrorShieldSetToDraw(play)
+    // ```
+    // #### `args`
+    // - `*MirRay`
+    VB_MIRRAY_REFLECT_OFF_SHIELD,
+
+    // #### `result`
+    // ```c
     // false
     // ```
     // #### `args`
@@ -2749,6 +2783,15 @@ typedef enum {
     // - `s32` sControlInput != NULL
     VB_PLAYER_MODIFY_SWIM_SPEED,
 
+    // After the player's background check; handlers may change `yDistToWater` and the water bgCheckFlags.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_MODIFY_WATER_DEPTH,
+
     // #### `result`
     // ```c
     // true
@@ -2781,6 +2824,26 @@ typedef enum {
     // #### `args`
     // - `*Player`
     VB_PLAYER_RECOIL_FROM_BLOCKED_HIT,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // Player_UpdateCamAndSeqModes requests `*camMode` for the main camera; handlers may change it.
+    // #### `args`
+    // - `Player*`
+    // - `s32*` camMode
+    VB_PLAYER_REQUEST_CAMERA_MODE,
+
+    // The Goron Tunic protects from hot rooms, the heat timer and burning floors.
+    // #### `result`
+    // ```c
+    // this->currentTunic == PLAYER_TUNIC_GORON || CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0
+    // ```
+    // (`CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) == EQUIP_VALUE_TUNIC_GORON` in z_parameter.c)
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_RESIST_HEAT,
 
     // #### `result`
     // ```c

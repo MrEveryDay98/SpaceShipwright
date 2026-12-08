@@ -4881,9 +4881,11 @@ s32 func_808382DC(Player* this, PlayState* play) {
                     ((sp48 >= 0) &&
                      SurfaceType_IsWallDamage(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId) &&
                      (this->floorTypeTimer >= D_808544F4[sp48])) ||
-                    ((sp48 >= 0) &&
-                     ((this->currentTunic != PLAYER_TUNIC_GORON && CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) == 0) ||
-                      (this->floorTypeTimer >= D_808544F4[sp48])))) {
+                    ((sp48 >= 0) && (!GameInteractor_Should(VB_PLAYER_RESIST_HEAT,
+                                                            this->currentTunic == PLAYER_TUNIC_GORON ||
+                                                                CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0,
+                                                            this) ||
+                                     (this->floorTypeTimer >= D_808544F4[sp48])))) {
                     this->floorTypeTimer = 0;
                     this->actor.colChkInfo.damage = 4;
                     func_80837C0C(play, this, PLAYER_HIT_RESPONSE_NONE, 4.0f, 5.0f, this->actor.shape.rot.y, 20);
@@ -9537,7 +9539,9 @@ static AnimSfxEntry D_808545F0[] = {
 };
 
 void Player_Action_80843CEC(Player* this, PlayState* play) {
-    if (this->currentTunic != PLAYER_TUNIC_GORON && CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) == 0) {
+    if (!GameInteractor_Should(
+            VB_PLAYER_RESIST_HEAT,
+            this->currentTunic == PLAYER_TUNIC_GORON || CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0, this)) {
         if ((play->roomCtx.curRoom.behaviorType2 == ROOM_BEHAVIOR_TYPE2_3) || (sFloorType == 9) ||
             ((func_80838144(sFloorType) >= 0) &&
              !SurfaceType_IsWallDamage(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId))) {
@@ -11238,6 +11242,7 @@ void Player_ProcessSceneCollision(PlayState* play, Player* this) {
 
     Math_Vec3f_Copy(&unusedWorldPos, &this->actor.world.pos);
     Actor_UpdateBgCheckInfo(play, &this->actor, vWallCheckHeight, vWallCheckRadius, ceilingCheckHeight, flags);
+    GameInteractor_Should(VB_PLAYER_MODIFY_WATER_DEPTH, true, this);
 
     if (this->actor.bgCheckFlags & 0x10) {
         this->actor.velocity.y = 0.0f;
@@ -11552,7 +11557,9 @@ void Player_UpdateCamAndSeqModes(PlayState* play, Player* this) {
                 }
             }
 
-            Camera_RequestMode(Play_GetCamera(play, CAM_ID_MAIN), camMode);
+            if (GameInteractor_Should(VB_PLAYER_REQUEST_CAMERA_MODE, true, this, &camMode)) {
+                Camera_RequestMode(Play_GetCamera(play, CAM_ID_MAIN), camMode);
+            }
         } else {
             // First person mode
             seqMode = SEQ_MODE_STILL;
@@ -11638,7 +11645,9 @@ void Player_UpdateBodyBurn(PlayState* play, Player* this) {
     s32 sp58;
     s32 sp54;
 
-    if (this->currentTunic == PLAYER_TUNIC_GORON || CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0) {
+    if (GameInteractor_Should(
+            VB_PLAYER_RESIST_HEAT,
+            this->currentTunic == PLAYER_TUNIC_GORON || CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0, this)) {
         sp54 = 20;
     } else {
         sp54 = (s32)(this->linearVelocity * 0.4f) + 1;

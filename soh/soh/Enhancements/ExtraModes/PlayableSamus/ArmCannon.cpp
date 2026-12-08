@@ -10,6 +10,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFirstPerson.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
@@ -31,7 +32,15 @@ static constexpr u8 MISSILE_COOLDOWN_FRAMES = 10;
 static constexpr u8 BEAM_POSE_FRAMES = 12;
 static constexpr u8 CHARGE_ORB_DELAY_FRAMES = 8;
 static constexpr u8 CHARGE_FULL_FRAMES = 40;
+static constexpr s16 CHARGE_MAGIC_COST = 8;
+static constexpr s16 LIGHT_BEAM_MAGIC_COST = 8;
+static constexpr u8 MAGIC_STALL_FRAMES = 3;
 static constexpr f32 CANNON_TIP_OFFSET = 12.0f;
+static constexpr f32 AIM_DISTANCE = 3000.0f;
+static constexpr u8 MODE_FLASH_FRAMES = 15;
+static constexpr Color_RGB8 MODE_FLASH_TINT = { 90, 255, 90 };
+static constexpr Color_RGB8 MODE_ACTIVE_TINT = { 140, 210, 255 };
+static constexpr Color_RGB8 NO_TINT = { 255, 255, 255 };
 static constexpr u32 BEAM_BLOCKING_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
                                             PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_HANGING_OFF_LEDGE |
                                             PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_CLIMBING_LADDER |
@@ -46,7 +55,9 @@ enum class CannonMode : u8 {
 };
 
 static u8 sChargeFrames = 0;
+static bool sMagicSpent = false;
 static CannonMode sMode = CannonMode::Beam;
+static u8 sModeFlashFrames = 0;
 static std::optional<SamusShotType> sPendingShot;
 static Vec3s sBeamPoseJoints[PLAYER_LIMB_BUF_COUNT];
 
@@ -128,15 +139,32 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
     return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) && CanFireBeam(player);
 }
 
+// The point under the first-person crosshair: the first wall along the camera's view, or far ahead.
+[[nodiscard]] static Vec3f CrosshairTarget() {
+    const Camera* camera = GET_ACTIVE_CAM(gPlayState);
+    Vec3f eye = camera->eye;
+    Vec3f dir = { camera->at.x - eye.x, camera->at.y - eye.y, camera->at.z - eye.z };
+    const f32 length = std::max(sqrtf(SQ(dir.x) + SQ(dir.y) + SQ(dir.z)), 1.0f);
+    Vec3f far = { eye.x + dir.x * AIM_DISTANCE / length, eye.y + dir.y * AIM_DISTANCE / length,
+                  eye.z + dir.z * AIM_DISTANCE / length };
+    Vec3f hit;
+    CollisionPoly* poly;
+    s32 bgId;
+    if (BgCheck_EntityLineTest1(&gPlayState->colCtx, &eye, &far, &hit, &poly, true, true, true, true, &bgId)) {
+        return hit;
+    }
+    return far;
+}
+
 static void FireShot(Player* player, SamusShotType type) {
     Vec3f origin = ArmCannon_GetCannonTip(*player);
     s16 pitch = 0;
     s16 yaw = player->actor.shape.rot.y;
 
-    if (player->unk_6AD == 1) {
-        origin = player->actor.focus.pos;
-        pitch = player->actor.focus.rot.x;
-        yaw = player->actor.focus.rot.y;
+    if ((player->unk_6AD == 1) || SamusFirstPerson_IsEngaged()) {
+        Vec3f target = CrosshairTarget();
+        pitch = Math_Vec3f_Pitch(&origin, &target);
+        yaw = Math_Vec3f_Yaw(&origin, &target);
     } else if ((player->focusActor != nullptr) &&
                (player->stateFlags1 & (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS))) {
         pitch = Math_Vec3f_Pitch(&origin, &player->focusActor->focus.pos);
@@ -188,7 +216,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     sBeamPoseTimer = BEAM_POSE_FRAMES;
     SamusJump_OnShot(*player);
 
-    if (armRaised || (player->unk_6AD == 1)) {
+    if (armRaised || (player->unk_6AD == 1) || SamusFirstPerson_IsEngaged()) {
         FireShot(player, type);
     } else {
         sPendingShot = type;
@@ -210,14 +238,33 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
             }
             return (INV_CONTENT(ITEM_DINS_FIRE) == ITEM_DINS_FIRE) ? SAMUS_SHOT_CHARGED_FIRE_BEAM
                                                                    : SAMUS_SHOT_CHARGED_BEAM;
+        case SamusBeamKind::Light:
+            return SAMUS_SHOT_LIGHT_BEAM;
         default:
             return charged ? SAMUS_SHOT_CHARGED_BEAM : SAMUS_SHOT_POWER_BEAM;
     }
 }
 
+[[nodiscard]] static bool SpendMagic(s16 cost) {
+    if (!gSaveContext.isMagicAcquired) {
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return false;
+    }
+    if (!Magic_RequestChange(gPlayState, cost, MAGIC_CONSUME_NOW)) {
+        return false;
+    }
+    sMagicSpent = true;
+    return true;
+}
+
 static void PressFire(Player* player, bool armRaised) {
     if (sMode == CannonMode::Beam) {
-        RequestShot(player, BeamShot(false), armRaised);
+        const SamusShotType shot = BeamShot(false);
+        if ((shot == SAMUS_SHOT_LIGHT_BEAM) && !SpendMagic(LIGHT_BEAM_MAGIC_COST)) {
+            sBeamCooldown = BEAM_COOLDOWN_FRAMES;
+            return;
+        }
+        RequestShot(player, shot, armRaised);
         return;
     }
 
@@ -238,10 +285,15 @@ static void ResetCharge(Player* player) {
     sChargeFrames = 0;
 }
 
+[[nodiscard]] static bool CanAffordCharge() {
+    return (gSaveContext.magicState == MAGIC_STATE_IDLE) && (gSaveContext.magic >= CHARGE_MAGIC_COST);
+}
+
 static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     if ((sMode != CannonMode::Beam) || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) ||
-        !CHECK_BTN_ALL(input.cur.button, BTN_B)) {
-        if (sChargeFrames >= CHARGE_FULL_FRAMES) {
+        (SamusAbilities_GetBeam() == SamusBeamKind::Light) || !CHECK_BTN_ALL(input.cur.button, BTN_B) ||
+        !CanAffordCharge()) {
+        if ((sChargeFrames >= CHARGE_FULL_FRAMES) && SpendMagic(CHARGE_MAGIC_COST)) {
             RequestShot(player, BeamShot(true), armRaised);
         }
         ResetCharge(player);
@@ -278,9 +330,25 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     return false;
 }
 
+bool ArmCannon_IsActiveModeItem(u8 item) {
+    return (sMode != CannonMode::Beam) && (item == ModeItem(sMode));
+}
+
+// The active missile item's icon flashes green, then stays light blue.
+Color_RGB8 ArmCannon_GetButtonTint(u8 item) {
+    if (!ArmCannon_IsActiveModeItem(item)) {
+        return NO_TINT;
+    }
+    const f32 flash = static_cast<f32>(sModeFlashFrames) / MODE_FLASH_FRAMES;
+    auto blend = [flash](u8 from, u8 to) { return static_cast<u8>(to + (from - to) * flash); };
+    return { blend(MODE_FLASH_TINT.r, MODE_ACTIVE_TINT.r), blend(MODE_FLASH_TINT.g, MODE_ACTIVE_TINT.g),
+             blend(MODE_FLASH_TINT.b, MODE_ACTIVE_TINT.b) };
+}
+
 // Pressing a missile item's C button switches B to it, and pressing it again goes back to the beam.
 static void ToggleMode(CannonMode mode) {
     sMode = (sMode == mode) ? CannonMode::Beam : mode;
+    sModeFlashFrames = (sMode == CannonMode::Beam) ? 0 : MODE_FLASH_FRAMES;
     ResetCharge(GET_PLAYER(gPlayState));
     if (!SamusAudio_Play(SamusSfx::MissileSelect)) {
         Audio_PlaySfxGeneral((sMode != CannonMode::Beam) ? NA_SE_SY_CAMERA_ZOOM_UP : NA_SE_SY_CAMERA_ZOOM_DOWN,
@@ -308,11 +376,52 @@ static void ApplyBeamPose(Player* player) {
                                  sBeamPoseCopyMap);
 }
 
+// In first person the whole upper body follows the view, so the raised cannon points where the camera looks.
+static void AimUpperBodyAtFocus(Player* player, s16 bodyYaw) {
+    player->upperLimbRot.x = player->actor.focus.rot.x;
+    player->upperLimbRot.y = player->actor.focus.rot.y - bodyYaw;
+    player->headLimbRot.x = 0;
+    player->headLimbRot.y = 0;
+    player->unk_6AE_rotFlags |= UNK6AE_ROT_UPPER_X | UNK6AE_ROT_UPPER_Y;
+}
+
+// Magic stays in its spent state until the spell ends, as the magic arrows end theirs when they're destroyed.
+// A refill during consumption (e.g. the Infinite Magic cheat) keeps the meter from ever reaching its target.
+static void ReleaseSpentMagic() {
+    static s16 sLastMagic = 0;
+    static u8 sStalledFrames = 0;
+    const s16 lastMagic = sLastMagic;
+    sLastMagic = gSaveContext.magic;
+
+    if (!sMagicSpent) {
+        return;
+    }
+    if ((gSaveContext.magicState == MAGIC_STATE_CONSUME) && (gSaveContext.magic >= lastMagic)) {
+        sStalledFrames++;
+    } else {
+        sStalledFrames = 0;
+    }
+    if ((gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1) || (sStalledFrames >= MAGIC_STALL_FRAMES)) {
+        sStalledFrames = 0;
+        Magic_Reset(gPlayState);
+        sMagicSpent = false;
+    } else if (gSaveContext.magicState == MAGIC_STATE_IDLE) {
+        sMagicSpent = false;
+    }
+}
+
 static void UpdateArmCannon() {
     Player* player = GET_PLAYER(gPlayState);
     const Input& input = gPlayState->state.input[0];
 
     DECR(sBeamCooldown);
+    DECR(sModeFlashFrames);
+    ReleaseSpentMagic();
+
+    if ((player->unk_6AD == 2) && Player_HoldsHookshot(player) && PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
+        ApplyBeamPose(player);
+        AimUpperBodyAtFocus(player, player->actor.shape.rot.y);
+    }
 
     if (!CanUseArmCannon(player)) {
         ResetCharge(player);
@@ -343,8 +452,13 @@ static void UpdateArmCannon() {
 
     UpdateCharge(player, input, armRaised);
 
-    if (DECR(sBeamPoseTimer) != 0) {
+    const bool samusView = SamusFirstPerson_IsEngaged();
+    const bool firstPerson = (player->unk_6AD == 1) || samusView;
+    if ((DECR(sBeamPoseTimer) != 0) || firstPerson) {
         ApplyBeamPose(player);
+    }
+    if (firstPerson) {
+        AimUpperBodyAtFocus(player, samusView ? SamusFirstPerson_GetLookYaw() : player->actor.shape.rot.y);
     }
 }
 
@@ -362,7 +476,9 @@ static void RegisterArmCannon() {
     sBeamCooldown = 0;
     sBeamPoseTimer = 0;
     sChargeFrames = 0;
+    sMagicSpent = false;
     sMode = CannonMode::Beam;
+    sModeFlashFrames = 0;
     sPendingShot.reset();
     SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);

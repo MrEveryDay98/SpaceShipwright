@@ -50,19 +50,26 @@ struct SamusShotInfo {
 };
 
 // Beams also carry the slingshot flag so slingshot targets react; damage tables use the highest flag, so damage is
-// unchanged.
+// unchanged. Super missiles also count as hammer hits; enemies take 4x explosive damage instead (SamusMissileHits).
 static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { DMG_ARROW_NORMAL | DMG_SLINGSHOT, 10.0f, 80.0f, { 255, 255, 200 }, { 255, 140, 0 }, 220, 90, 160 },
     { DMG_SPIN_MASTER | DMG_SLINGSHOT, 25.0f, 200.0f, { 255, 255, 255 }, { 255, 210, 40 }, 320, 160, 420 },
     { DMG_EXPLOSIVE, 10.0f, 70.0f, { 255, 230, 200 }, { 255, 30, 0 }, 200, 100, 360 },
-    { DMG_EXPLOSIVE, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
+    { DMG_EXPLOSIVE | DMG_HAMMER_SWING, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
     { DMG_ARROW_ICE | DMG_SLINGSHOT, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
     { DMG_ARROW_ICE | DMG_SLINGSHOT, 25.0f, 200.0f, { 255, 255, 255 }, { 110, 200, 255 }, 320, 160, 420 },
     { DMG_ARROW_FIRE | DMG_SLINGSHOT, 10.0f, 50.0f, { 255, 220, 90 }, { 255, 40, 0 }, 220, 110, 200 },
     { DMG_ARROW_FIRE | DMG_SLINGSHOT, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
+    { DMG_ARROW_LIGHT | DMG_SLINGSHOT, 8.0f, 60.0f, { 255, 255, 240 }, { 255, 230, 120 }, 260, 140, 220 },
 };
 
 static constexpr f32 BEAM_SPEED = 40.0f;
+static constexpr f32 LIGHT_BEAM_SPEED = 240.0f;
+static constexpr f32 LIGHT_RAY_WIDTH = 2.0f;
+static constexpr f32 LIGHT_RAY_GLOW_WIDTH = 5.0f;
+static constexpr f32 LIGHT_RAY_TEXELS_PER_UNIT = 0.75f;
+static constexpr f32 LIGHT_RAY_MAX_TEXELS = 1000.0f;
+static constexpr s16 LIGHT_RAY_FADE_FRAMES = 4;
 static constexpr f32 MUZZLE_FLASH_SCALE = 1.6f;
 static constexpr s16 BEAM_LIFETIME = 20;
 static constexpr s16 SHORT_BEAM_LIFETIME = 5;
@@ -136,7 +143,6 @@ static ColliderCylinderInit sBlastColliderInit = {
 
 // A super missile's bigger blast also goes off on a direct hit, so a hit enemy takes both.
 static constexpr Cylinder16 SUPER_MISSILE_BLAST_DIM = { 90, 90, -45, { 0, 0, 0 } };
-static constexpr u8 SUPER_MISSILE_BLAST_DAMAGE = 0x10;
 
 [[nodiscard]] static const SamusShotInfo& GetShotInfo(const SamusBeam& beam) {
     return sShotInfo[beam.actor.params];
@@ -152,6 +158,10 @@ static constexpr u8 SUPER_MISSILE_BLAST_DAMAGE = 0x10;
 
 [[nodiscard]] static bool IsFireShot(const SamusBeam& beam) {
     return (beam.actor.params == SAMUS_SHOT_FIRE_BEAM) || (beam.actor.params == SAMUS_SHOT_CHARGED_FIRE_BEAM);
+}
+
+[[nodiscard]] static bool IsLightShot(const SamusBeam& beam) {
+    return beam.actor.params == SAMUS_SHOT_LIGHT_BEAM;
 }
 
 static void SamusBeam_SetLight(SamusBeam& beam, s16 radius) {
@@ -304,6 +314,16 @@ static void SamusBeam_SpawnIceTrail(SamusBeam& beam, PlayState* play) {
                   10);
 }
 
+static void SamusBeam_SpawnLightImpactEffects(SamusBeam& beam, PlayState* play) {
+    static Color_RGBA8 primColor = { 255, 255, 240, 255 };
+    static Color_RGBA8 envColor = { 255, 220, 100, 255 };
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+
+    EffectSsHitMark_SpawnCustomScale(play, 0, 250, &beam.actor.world.pos);
+    EffectSsBlast_Spawn(play, &beam.actor.world.pos, &zero, &zero, &primColor, &envColor, 60, 250, 30, 6);
+    SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 20, NA_SE_IT_EXPLOSION_LIGHT);
+}
+
 static void SamusBeam_SpawnMissileExplosion(SamusBeam& beam, PlayState* play) {
     Vec3f velocity = { 0.0f, 0.0f, 0.0f };
     Vec3f accel = { 0.0f, 0.1f, 0.0f };
@@ -376,6 +396,9 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
             EffectSsHitMark_SpawnCustomScale(play, 0, 150, &beam.actor.world.pos);
             SamusBeam_SpawnFireImpactEffects(beam, play);
             break;
+        case SAMUS_SHOT_LIGHT_BEAM:
+            SamusBeam_SpawnLightImpactEffects(beam, play);
+            break;
         case SAMUS_SHOT_MISSILE:
             SamusBeam_SpawnMissileExplosion(beam, play);
             beam.blastActive = !hitActor;
@@ -393,7 +416,9 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
     beam.impactTimer = IMPACT_LIGHT_FRAMES;
     beam.actor.speedXZ = 0.0f;
     beam.actor.velocity = { 0.0f, 0.0f, 0.0f };
-    beam.actor.draw = nullptr;
+    if (!IsLightShot(beam)) {
+        beam.actor.draw = nullptr;
+    }
     SamusBeam_SetLight(beam, GetShotInfo(beam).impactLightRadius);
 }
 
@@ -471,12 +496,16 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
         Collider_InitQuad(play, quad);
         Collider_SetQuad(play, quad, &beam.actor, &sColliderInit);
         quad->info.toucher.dmgFlags = GetShotInfo(beam).dmgFlags;
+        if (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) {
+            quad->info.toucher.damage *= SAMUS_SUPER_MISSILE_DAMAGE_MULTIPLIER;
+        }
     }
     Collider_InitCylinder(play, &beam.blastCollider);
     Collider_SetCylinder(play, &beam.blastCollider, &beam.actor, &sBlastColliderInit);
     if (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) {
         beam.blastCollider.dim = SUPER_MISSILE_BLAST_DIM;
-        beam.blastCollider.info.toucher.damage = SUPER_MISSILE_BLAST_DAMAGE;
+        beam.blastCollider.info.toucher.damage *= SAMUS_SUPER_MISSILE_DAMAGE_MULTIPLIER;
+        beam.blastCollider.info.toucher.dmgFlags = GetShotInfo(beam).dmgFlags;
     }
 
     Lights_PointGlowSetInfo(&beam.lightInfo, 0, 0, 0, 255, 255, 255, 0);
@@ -484,11 +513,16 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
     SamusBeam_UpdateFlightLight(beam);
 
     beam.timer = (IsMissile(beam) || SamusAbilities_Owns(SamusAbility::LongBeam)) ? BEAM_LIFETIME : SHORT_BEAM_LIFETIME;
+    if (IsLightShot(beam)) {
+        // The same reach in fewer frames: the first frame holds at the muzzle and the last one ends the shot.
+        const f32 flightFrames = static_cast<f32>(beam.timer - 2) * BEAM_SPEED / LIGHT_BEAM_SPEED;
+        beam.timer = static_cast<s16>(2 + std::max(1.0f, ceilf(flightFrames)));
+    }
     beam.age = 0;
     beam.impactTimer = 0;
     beam.blastActive = false;
     beam.actor.gravity = 0.0f;
-    Actor_SetProjectileSpeed(&beam.actor, BEAM_SPEED);
+    Actor_SetProjectileSpeed(&beam.actor, IsLightShot(beam) ? LIGHT_BEAM_SPEED : BEAM_SPEED);
     beam.actor.shape.rot = { 0, 0, 0 };
 }
 
@@ -507,6 +541,9 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
     // The frame a shot hits a wall still reaches whatever is on that wall, so this can land after the impact.
     if (Actor* target = SamusBeam_HitActor(beam)) {
         SamusBeam_ApplyHitEffects(beam, play, target);
+        if (IsLightShot(beam) && (beam.impactTimer == 0) && (target != &beam.actor)) {
+            beam.actor.world.pos = target->focus.pos;
+        }
         if (beam.impactTimer == 0) {
             SamusBeam_Impact(beam, play, true);
             return;
@@ -519,6 +556,12 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
     }
 
     if (DECR(beam.timer) == 0) {
+        if (IsLightShot(beam)) {
+            beam.impactTimer = IMPACT_LIGHT_FRAMES;
+            beam.actor.velocity = { 0.0f, 0.0f, 0.0f };
+            beam.actor.speedXZ = 0.0f;
+            return;
+        }
         if (!IsMissile(beam)) {
             SamusBeam_Fizzle(beam, play);
         }
@@ -620,8 +663,94 @@ static void SamusBeam_DrawFireFlame(const SamusBeam& beam, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+// One camera-facing strip from the muzzle to the shot's head, fading in from the tail.
+static Gfx* SamusBeam_DrawRayStrip(Gfx* gfx, PlayState* play, const Vec3f& tail, const Vec3f& head, f32 halfWidth,
+                                   const Color_RGB8& color, u8 alpha) {
+    const Vec3f& eye = play->view.eye;
+    const Vec3f axis = { head.x - tail.x, head.y - tail.y, head.z - tail.z };
+    const Vec3f toEye = { eye.x - (tail.x + head.x) * 0.5f, eye.y - (tail.y + head.y) * 0.5f,
+                          eye.z - (tail.z + head.z) * 0.5f };
+    Vec3f side = { axis.y * toEye.z - axis.z * toEye.y, axis.z * toEye.x - axis.x * toEye.z,
+                   axis.x * toEye.y - axis.y * toEye.x };
+    const f32 sideLength = sqrtf(SQ(side.x) + SQ(side.y) + SQ(side.z));
+    if (sideLength <= 0.0f) {
+        return gfx;
+    }
+    side = { side.x / sideLength * halfWidth, side.y / sideLength * halfWidth, side.z / sideLength * halfWidth };
+    const f32 length = sqrtf(SQ(axis.x) + SQ(axis.y) + SQ(axis.z));
+    const s16 headS = static_cast<s16>(std::min(length * LIGHT_RAY_TEXELS_PER_UNIT, LIGHT_RAY_MAX_TEXELS) * 32);
+
+    Vtx* vtx = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx)));
+    const Vec3f corners[4] = { { tail.x - side.x, tail.y - side.y, tail.z - side.z },
+                               { tail.x + side.x, tail.y + side.y, tail.z + side.z },
+                               { head.x + side.x, head.y + side.y, head.z + side.z },
+                               { head.x - side.x, head.y - side.y, head.z - side.z } };
+    for (s32 i = 0; i < 4; i++) {
+        vtx[i] = {};
+        vtx[i].v.ob[0] = static_cast<s16>(corners[i].x);
+        vtx[i].v.ob[1] = static_cast<s16>(corners[i].y);
+        vtx[i].v.ob[2] = static_cast<s16>(corners[i].z);
+        vtx[i].v.tc[0] = (i < 2) ? 0 : headS;
+        vtx[i].v.tc[1] = ((i == 1) || (i == 2)) ? (32 << 5) : 0;
+        vtx[i].v.cn[0] = 255;
+        vtx[i].v.cn[1] = 255;
+        vtx[i].v.cn[2] = 255;
+        vtx[i].v.cn[3] = (i < 2) ? 0 : 255;
+    }
+
+    gDPPipeSync(gfx++);
+    gDPSetPrimColor(gfx++, 0, 0, color.r, color.g, color.b, alpha);
+    gSPVertex(gfx++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
+    gSP2Triangles(gfx++, 0, 1, 2, 0, 0, 2, 3, 0);
+    return gfx;
+}
+
+static void SamusBeam_DrawLightRay(const SamusBeam& beam, PlayState* play) {
+    const SamusShotInfo& info = GetShotInfo(beam);
+    const s16 fadeFrames = beam.impactTimer - (IMPACT_LIGHT_FRAMES - LIGHT_RAY_FADE_FRAMES);
+    if ((beam.impactTimer != 0) && (fadeFrames <= 0)) {
+        return;
+    }
+    const u8 alpha = (beam.impactTimer == 0) ? 255 : static_cast<u8>(255 * fadeFrames / LIGHT_RAY_FADE_FRAMES);
+    const u32 frames = play->gameplayFrames;
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_LIGHTING | G_CULL_BOTH | G_FOG);
+    gDPSetRenderMode(POLY_XLU_DISP++, G_RM_PASS, G_RM_AA_ZB_XLU_SURF2);
+    gDPLoadTextureBlock(POLY_XLU_DISP++, gEffUnknown12Tex, G_IM_FMT_I, G_IM_SIZ_8b, 32, 32, 0,
+                        G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 5, 5, G_TX_NOLOD, G_TX_NOLOD);
+    gDPLoadMultiBlock(POLY_XLU_DISP++, gEffUnknown12Tex, 0x100, 1, G_IM_FMT_I, G_IM_SIZ_8b, 32, 32, 0,
+                      G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 5, 5, 1, 1);
+    gSPDisplayList(POLY_XLU_DISP++,
+                   Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, (frames * -40) & 511, (frames * 8) & 511, 32, 32, 1,
+                                      (frames * -24) & 511, (frames * -12) & 511, 32, 32, -40, 8, -24, -12));
+    gDPSetEnvColor(POLY_XLU_DISP++, info.envColor.r, info.envColor.g, info.envColor.b, 255);
+    Matrix_Translate(0.0f, 0.0f, 0.0f, MTXMODE_NEW);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    // The glow is broken up by the noise; the core keeps its full alpha and only shimmers in color.
+    gDPSetCombineLERP(POLY_XLU_DISP++, TEXEL0, 0, TEXEL1, TEXEL0, TEXEL0, 0, SHADE, 0, PRIMITIVE, ENVIRONMENT, COMBINED,
+                      ENVIRONMENT, COMBINED, 0, PRIMITIVE, 0);
+    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, beam.actor.home.pos, beam.actor.world.pos,
+                                           LIGHT_RAY_GLOW_WIDTH, info.envColor, alpha / 2);
+    gDPSetCombineLERP(POLY_XLU_DISP++, TEXEL0, 0, TEXEL1, TEXEL0, TEXEL0, 0, SHADE, SHADE, PRIMITIVE, ENVIRONMENT,
+                      COMBINED, ENVIRONMENT, COMBINED, 0, PRIMITIVE, 0);
+    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, beam.actor.home.pos, beam.actor.world.pos,
+                                           LIGHT_RAY_WIDTH, info.primColor, alpha);
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(thisx);
+
+    if (IsLightShot(beam)) {
+        SamusBeam_DrawLightRay(beam, play);
+        if (beam.impactTimer != 0) {
+            return;
+        }
+    }
 
     if (IsMissile(beam)) {
         Gfx* missileDL = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);

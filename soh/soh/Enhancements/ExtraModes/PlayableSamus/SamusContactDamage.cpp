@@ -21,9 +21,10 @@ static constexpr u32 IMMUNE_STATE1 = PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_CUTSC
 
 static Actor* sTouchedEnemy = nullptr;
 
+// Enemies still hiding, like a White Wolfos waiting to appear, can't be targeted and don't hurt.
 [[nodiscard]] static bool IsLivingEnemy(const Actor& actor) {
     return ((actor.category == ACTORCAT_ENEMY) || (actor.category == ACTORCAT_BOSS)) && (actor.update != nullptr) &&
-           (actor.colChkInfo.health > 0);
+           (actor.colChkInfo.health > 0) && (actor.flags & ACTOR_FLAG_ATTENTION_ENABLED);
 }
 
 // Read during the player's update, before its collider is reset for this frame's body contact check.
@@ -32,6 +33,10 @@ static void RecordTouchedEnemy(va_list args, bool* should) {
     const Collider& body = player.cylinder.base;
 
     sTouchedEnemy = nullptr;
+    // A frozen player's body collider isn't checked, so its last contact is stale.
+    if (player.stateFlags2 & PLAYER_STATE2_FROZEN) {
+        return;
+    }
     // The screw attack and speed booster hurt the enemy instead.
     if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (SamusAura_GetMode() == SamusAuraMode::None) &&
         (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) && IsLivingEnemy(*body.oc)) {

@@ -15,8 +15,10 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-// Each hit on Samus varies by up to this much health, but never drops below half its damage.
+// Each hit on Samus varies by up to this much health, but never drops below half its damage or more than doubles.
+// Small steady drains, like being frozen, stay exact.
 static constexpr s16 DAMAGE_SPREAD = 10;
+static constexpr s16 MIN_VARIED_DAMAGE = 4;
 
 static bool sExactChange = false;
 
@@ -33,8 +35,12 @@ static void RandomizeDamage(int16_t amount) {
     }
 
     const s16 damage = static_cast<s16>(-amount);
+    if (damage < MIN_VARIED_DAMAGE) {
+        return;
+    }
     const s16 lowest = static_cast<s16>(-std::min<s16>(DAMAGE_SPREAD, damage / 2));
-    const s16 modifier = Rand_S16Offset(lowest, static_cast<s16>(DAMAGE_SPREAD - lowest + 1));
+    const s16 highest = std::min<s16>(DAMAGE_SPREAD, damage);
+    const s16 modifier = Rand_S16Offset(lowest, static_cast<s16>(highest - lowest + 1));
     gSaveContext.health -= modifier;
     gSaveContext.ship.stats.count[COUNT_DAMAGE_TAKEN] += modifier;
 }

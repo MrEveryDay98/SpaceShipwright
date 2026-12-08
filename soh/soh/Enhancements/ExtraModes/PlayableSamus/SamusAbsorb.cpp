@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <optional>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbsorb.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -29,6 +31,13 @@ static constexpr s32 ABSORB_SPARKLES_PER_FRAME = 3;
 static constexpr s32 BURST_SPARKLES = 20;
 static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
+static constexpr f32 ITEM_CAMERA_DISTANCE = 150.0f;
+static constexpr f32 ITEM_CAMERA_EYE_HEIGHT = 60.0f;
+static constexpr f32 ITEM_CAMERA_AT_HEIGHT = 45.0f;
+static constexpr f32 ITEM_CAMERA_WALL_GAP = 10.0f;
+static constexpr f32 OPENED_CHEST_RADIUS = 120.0f;
+static constexpr s16 ITEM_CAMERA_BLEND_FRAMES = 20;
+static constexpr f32 ITEM_CAMERA_FOV = 60.0f;
 
 enum class AbsorbStep : u8 {
     None,
@@ -41,6 +50,13 @@ static AbsorbStep sStep = AbsorbStep::None;
 static s32 sItem = ITEM_NONE;
 static u16 sTextId = 0;
 static s16 sTimer = 0;
+static bool sBurstDone = false;
+static s16 sItemCamId = SUBCAM_NONE;
+static s16 sItemCamYaw = 0;
+static s16 sItemCamBlendFrame = 0;
+static Vec3f sItemCamFromAt;
+static Vec3f sItemCamFromEye;
+static f32 sItemCamFromFov = ITEM_CAMERA_FOV;
 
 typedef struct SamusAbsorbFlash {
     Actor actor;
@@ -52,22 +68,29 @@ typedef struct SamusAbsorbFlash {
 [[nodiscard]] static const char* AbsorbText(s32 item) {
     switch (item) {
         case ITEM_HOOKSHOT:
-            return "Samus absorbed the %rHookshot%w!&The %gGrapple Beam%w is ready to&equip from the Items page.";
+            return "Samus absorbed the %rHookshot%w!&The %gGrapple Beam%w is ready to equip from the Items page.";
         case ITEM_LONGSHOT:
-            return "Samus absorbed the %rLongshot%w!&The %gGrapple Beam%w now reaches&twice as far.";
+            return "Samus absorbed the %rLongshot%w!&The %gGrapple Beam%w now reaches twice as far.";
         case ITEM_HAMMER:
-            return "Samus absorbed the %rMegaton Hammer%w!&%gSuper Missiles%w acquired! Each&one uses 5 missiles.";
+            return "Samus absorbed the %rMegaton Hammer%w!&%gSuper Missiles%w acquired! Each one uses 5 missiles.";
         case ITEM_BOMB_BAG_20:
-            return "Samus absorbed the %rBomb Bag%w!&%gMorph Ball Bombs%w acquired!&Press B while rolling.";
+            return "Samus absorbed the %rBomb Bag%w!&%gMorph Ball Bombs%w acquired! Press B while rolling.";
         case ITEM_SLINGSHOT:
-            return "Samus absorbed the %rSlingshot%w and gained&the %gLong Beam%w!";
+            return "Samus absorbed the %rSlingshot%w and gained the %gLong Beam%w!";
+        case ITEM_TUNIC_GORON:
+            return "Samus absorbed the %rGoron Tunic%w!&The %rVaria Suit%w shields her from heat and fire.";
+        case ITEM_TUNIC_ZORA:
+            return "Samus absorbed the %bZora Tunic%w!&The %pGravity Suit%w resists heat and lets her breathe "
+                   "underwater. Press %yD-Up%w to move through water freely.";
+        case ITEM_BOOTS_HOVER:
+            return "Samus absorbed the %rHover Boots%w!&The %gSpace Jump%w lets her jump again in midair.";
         case ITEM_BOW:
-            return "Samus absorbed the %rFairy Bow%w!&Its power flows into her&%gArm Cannon%w.";
+            return "Samus absorbed the %rFairy Bow%w!&%gMissiles%w acquired! Equip them from the Items page.";
         case ITEM_ARROW_FIRE:
-            return "Samus absorbed the %rFire Arrows%w!&The %rFire Beam%w is ready. Press %rA%w&on them in the Items "
+            return "Samus absorbed the %rFire Arrows%w!&The %rFire Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
         case ITEM_ARROW_ICE:
-            return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w&on them in the Items "
+            return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
         default:
             return nullptr;
@@ -156,6 +179,7 @@ static void SamusAbsorbFlash_Update(Actor* thisx, PlayState* play) {
         }
     } else {
         if (flash.timer == BURST_FRAME) {
+            sBurstDone = true;
             SpawnBurst(play, waist);
             Actor_SetColorFilter(&player.actor, WHITE_FILTER, 255, 0, BURST_FRAME / 2);
         }
@@ -189,30 +213,100 @@ static s16 SamusAbsorbFlash_GetActorId() {
     return *sActorId;
 }
 
+bool SamusAbsorb_IsHoldingBack(int32_t item) {
+    return (sItem == item) && !sBurstDone && ((sStep == AbsorbStep::HoldingUp) || (sStep == AbsorbStep::Absorbing));
+}
+
 static void QueueAbsorb(GetItemEntry itemEntry) {
     if ((itemEntry.modIndex != MOD_NONE) || (AbsorbText(itemEntry.itemId) == nullptr) || !IsSamus()) {
         return;
     }
     sItem = itemEntry.itemId;
     sTextId = itemEntry.textId;
+    sBurstDone = false;
     sStep = AbsorbStep::HoldingUp;
 }
 
-// The vanilla hold-up camera frames Link's face; Samus gets the full-body item framing instead.
-static void KeepWideItemCamera(Camera* camera, bool force) {
-    if (force && (camera->setting != CAM_SET_TURN_AROUND)) {
-        Camera_RequestSetting(camera, CAM_SET_TURN_AROUND);
+[[nodiscard]] static Actor* FindOpenedChest(Player& player) {
+    for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_CHEST].head; actor != nullptr; actor = actor->next) {
+        if ((actor->id == ACTOR_EN_BOX) && (Actor_WorldDistXZToActor(&player.actor, actor) < OPENED_CHEST_RADIUS)) {
+            return actor;
+        }
     }
-    if ((camera->setting == CAM_SET_TURN_AROUND) && (force || (camera->data2 == CAM_ITEM_TYPE_9)) &&
-        (camera->data2 != CAM_ITEM_TYPE_1)) {
-        Camera_SetCameraData(camera, CAM_DATA_SET_2, nullptr, nullptr, CAM_ITEM_TYPE_1, 0, 0);
+    return nullptr;
+}
+
+[[nodiscard]] static bool WantsItemCamera(const Player& player) {
+    const bool holdsUpItem = (player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM) && (player.unk_862 != 0);
+    return holdsUpItem || (sStep == AbsorbStep::Absorbing) || (sStep == AbsorbStep::Telling);
+}
+
+// Faces Samus from her side of the chest she opened, so the chest stays behind her, or else from the side the camera
+// was already on.
+static void StartItemCamera(Player& player) {
+    Actor* chest = FindOpenedChest(player);
+    sItemCamYaw = (chest != nullptr) ? Math_Vec3f_Yaw(&chest->world.pos, &player.actor.world.pos)
+                                     : Math_Vec3f_Yaw(&player.actor.world.pos, &GET_ACTIVE_CAM(gPlayState)->eye);
+    sItemCamId = Play_CreateSubCamera(gPlayState);
+    if (sItemCamId == SUBCAM_NONE) {
+        return;
+    }
+    const Camera* mainCam = Play_GetCamera(gPlayState, CAM_ID_MAIN);
+    sItemCamFromAt = mainCam->at;
+    sItemCamFromEye = mainCam->eye;
+    sItemCamFromFov = mainCam->fov;
+    sItemCamBlendFrame = 0;
+    Play_ChangeCameraStatus(gPlayState, CAM_ID_MAIN, CAM_STAT_WAIT);
+    Play_ChangeCameraStatus(gPlayState, sItemCamId, CAM_STAT_ACTIVE);
+}
+
+static void StopItemCamera() {
+    Play_ClearCamera(gPlayState, sItemCamId);
+    Play_ChangeCameraStatus(gPlayState, CAM_ID_MAIN, CAM_STAT_ACTIVE);
+    sItemCamId = SUBCAM_NONE;
+}
+
+[[nodiscard]] static Vec3f Lerp(const Vec3f& from, const Vec3f& to, f32 t) {
+    return { from.x + ((to.x - from.x) * t), from.y + ((to.y - from.y) * t), from.z + ((to.z - from.z) * t) };
+}
+
+// Eases from wherever the camera was, like the big chest's opening shot, into the item framing.
+static void PlaceItemCamera(const Player& player) {
+    const Vec3f& pos = player.actor.world.pos;
+    Vec3f at = { pos.x, pos.y + ITEM_CAMERA_AT_HEIGHT, pos.z };
+    Vec3f eye = { pos.x + (Math_SinS(sItemCamYaw) * ITEM_CAMERA_DISTANCE), pos.y + ITEM_CAMERA_EYE_HEIGHT,
+                  pos.z + (Math_CosS(sItemCamYaw) * ITEM_CAMERA_DISTANCE) };
+    Vec3f wall;
+    CollisionPoly* poly;
+    s32 bgId;
+    if (BgCheck_CameraLineTest1(&gPlayState->colCtx, &at, &eye, &wall, &poly, true, true, true, true, &bgId)) {
+        const f32 distance = Math_Vec3f_DistXYZ(&at, &wall);
+        const f32 scale = std::max(distance - ITEM_CAMERA_WALL_GAP, 0.0f) / std::max(distance, 1.0f);
+        eye = Lerp(at, wall, scale);
+    }
+
+    const f32 t = static_cast<f32>(sItemCamBlendFrame) / ITEM_CAMERA_BLEND_FRAMES;
+    const f32 eased = t * t * (3.0f - (2.0f * t));
+    sItemCamBlendFrame = std::min<s16>(sItemCamBlendFrame + 1, ITEM_CAMERA_BLEND_FRAMES);
+    at = Lerp(sItemCamFromAt, at, eased);
+    eye = Lerp(sItemCamFromEye, eye, eased);
+    Play_CameraSetAtEye(gPlayState, sItemCamId, &at, &eye);
+    Play_GetCamera(gPlayState, sItemCamId)->fov = sItemCamFromFov + ((ITEM_CAMERA_FOV - sItemCamFromFov) * eased);
+}
+
+static void UpdateItemCamera(Player& player) {
+    const bool wanted = IsSamus() && WantsItemCamera(player);
+    if (wanted && (sItemCamId == SUBCAM_NONE) && (gPlayState->activeCamera == CAM_ID_MAIN)) {
+        StartItemCamera(player);
+    } else if (!wanted && (sItemCamId != SUBCAM_NONE)) {
+        StopItemCamera();
+    }
+    if (sItemCamId != SUBCAM_NONE) {
+        PlaceItemCamera(player);
     }
 }
 
-static void StartAbsorbing(Player& player, Camera* camera) {
-    // The hold-up has just asked the camera to return to normal; it stays on Samus for the absorb instead.
-    camera->unk_14C &= ~8;
-    KeepWideItemCamera(camera, true);
+static void StartAbsorbing(Player& player) {
     Player_SetCsActionWithHaltedActors(gPlayState, nullptr, PLAYER_CSACTION_1);
     Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusAbsorbFlash_GetActorId(), player.actor.world.pos.x,
                 player.actor.world.pos.y, player.actor.world.pos.z, 0, 0, 0, 0);
@@ -230,25 +324,19 @@ static void UpdateAbsorb() {
     Player& player = *GET_PLAYER(gPlayState);
     Camera* camera = Play_GetCamera(gPlayState, CAM_ID_MAIN);
 
-    if (IsSamus()) {
-        KeepWideItemCamera(camera, false);
-    }
-
     switch (sStep) {
         case AbsorbStep::HoldingUp:
             if (!(player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM)) {
-                StartAbsorbing(player, camera);
+                StartAbsorbing(player);
             }
             break;
         case AbsorbStep::Absorbing:
-            KeepWideItemCamera(camera, true);
             if ((DECR(sTimer) == 0) && (Message_GetState(&gPlayState->msgCtx) == TEXT_STATE_NONE)) {
                 sStep = AbsorbStep::Telling;
                 Message_StartTextbox(gPlayState, sTextId, nullptr);
             }
             break;
         case AbsorbStep::Telling:
-            KeepWideItemCamera(camera, true);
             if (Message_GetState(&gPlayState->msgCtx) == TEXT_STATE_NONE) {
                 FinishAbsorbing(camera);
             }
@@ -256,6 +344,7 @@ static void UpdateAbsorb() {
         default:
             break;
     }
+    UpdateItemCamera(player);
 }
 
 static void RegisterSamusAbsorb() {
@@ -263,7 +352,10 @@ static void RegisterSamusAbsorb() {
     COND_HOOK(OnOpenText, CVAR_PLAYABLE_SAMUS_VALUE, ReplaceAbsorbText);
     COND_HOOK(OnItemReceive, CVAR_PLAYABLE_SAMUS_VALUE, QueueAbsorb);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateAbsorb);
-    COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sStep = AbsorbStep::None; });
+    COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) {
+        sStep = AbsorbStep::None;
+        sItemCamId = SUBCAM_NONE;
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusAbsorb, { CVAR_PLAYABLE_SAMUS_NAME });

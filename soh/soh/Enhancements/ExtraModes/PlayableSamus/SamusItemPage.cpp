@@ -70,7 +70,10 @@ struct Cell {
             }
             return { CellKind::Empty };
         case SLOT_BOW:
-            return { CellKind::Ability, SAMUS_ITEM_MISSILE, SamusItems_Icon(SamusIcon::Missile), "Missiles" };
+            if (SamusAbilities_Owns(SamusAbility::Missiles)) {
+                return { CellKind::Ability, SAMUS_ITEM_MISSILE, SamusItems_Icon(SamusIcon::Missile), "Missiles" };
+            }
+            return { CellKind::Empty };
         case SLOT_HOOKSHOT:
             if (SamusAbilities_Owns(SamusAbility::GrappleBeam)) {
                 return { CellKind::Ability, INV_CONTENT(ITEM_HOOKSHOT), SamusItems_Icon(SamusIcon::Grapple),
@@ -99,7 +102,9 @@ struct Cell {
                              (SamusAbilities_GetBeam() == SamusBeamKind::Fire) ? "Fire Beam: on"
                                                                                : "Fire Beam: A to switch on" };
                 case ITEM_ARROW_LIGHT:
-                    return { CellKind::Beam, item, icon, "Light Beam: not ready" };
+                    return { CellKind::Beam, item, icon,
+                             (SamusAbilities_GetBeam() == SamusBeamKind::Light) ? "Light Beam: on"
+                                                                                : "Light Beam: A to switch on" };
                 case ITEM_SLINGSHOT:
                     return { CellKind::Beam, item, icon, "Long Beam" };
                 default:
@@ -136,6 +141,8 @@ struct Cell {
             return SamusBeamKind::Ice;
         case ITEM_ARROW_FIRE:
             return SamusBeamKind::Fire;
+        case ITEM_ARROW_LIGHT:
+            return SamusBeamKind::Light;
         default:
             return std::nullopt;
     }
@@ -177,7 +184,7 @@ static void TryEquip(PlayState* play, const Cell& cell, s32 slot) {
     }
 }
 
-// The magic arrows pick Samus's beam instead of going on a button; the Light Beam doesn't exist yet.
+// The magic arrows pick Samus's beam instead of going on a button.
 static void ToggleBeam(const Cell& cell) {
     const std::optional<SamusBeamKind> beam = BeamKindOf(cell);
     if (!beam.has_value()) {
@@ -267,6 +274,10 @@ static void DrawActiveBeamOutline(PlayState* play) {
             break;
         case SamusBeamKind::Fire:
             DrawOutline(play, SLOT_ARROW_FIRE, 255, static_cast<u8>(90 + 90 * pulse), static_cast<u8>(40 * pulse));
+            break;
+        case SamusBeamKind::Light:
+            DrawOutline(play, SLOT_ARROW_LIGHT, 255, static_cast<u8>(220 + 35 * pulse),
+                        static_cast<u8>(80 + 140 * pulse));
             break;
         default:
             break;

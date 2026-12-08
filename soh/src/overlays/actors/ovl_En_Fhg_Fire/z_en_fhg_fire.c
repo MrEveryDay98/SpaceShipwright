@@ -10,6 +10,7 @@
 #include "overlays/actors/ovl_Boss_Ganondrof/z_boss_ganondrof.h"
 #include "overlays/actors/ovl_En_fHG/z_en_fhg.h"
 #include "overlays/effects/ovl_Effect_Ss_Fhg_Flash/z_eff_ss_fhg_flash.h"
+#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED)
 
@@ -468,13 +469,15 @@ void EnFhgFire_EnergyBall(EnFhgFire* this, PlayState* play) {
         }
         switch (this->work[FHGFIRE_FIRE_MODE]) {
             case FHGFIRE_LIGHT_GREEN:
-                canBottleReflect1 =
+                canBottleReflect1 = GameInteractor_Should(
+                    VB_BOTTLE_REFLECT_ENERGY_BALL,
                     ((player->stateFlags1 & PLAYER_STATE1_SWINGING_BOTTLE) &&
                      (ABS((s16)(player->actor.shape.rot.y - (s16)(bossGnd->actor.yawTowardsPlayer + 0x8000))) <
                       0x2000) &&
                      (sqrtf(SQ(dxL) + SQ(dyL) + SQ(dzL)) <= 25.0f))
                         ? true
-                        : false;
+                        : false,
+                    this);
                 if ((this->collider.base.acFlags & AC_HIT) || canBottleReflect1) {
                     ColliderInfo* hurtbox = this->collider.info.acHitInfo;
                     s16 i2;

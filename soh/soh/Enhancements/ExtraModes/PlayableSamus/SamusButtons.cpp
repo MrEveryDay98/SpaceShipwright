@@ -1,11 +1,16 @@
+#include <algorithm>
+#include <cmath>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/libultraship.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSuits.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
@@ -15,10 +20,18 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
+#include "textures/icon_item_static/icon_item_static.h"
+#include "textures/parameter_static/parameter_static.h"
 extern PlayState* gPlayState;
 void Interface_DrawItemIconTexture(PlayState* play, void* texture, s16 button);
 void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha);
+Gfx* Gfx_TextureIA8(Gfx* displayListHead, void* texture, s16 textureWidth, s16 textureHeight, s16 rectLeft, s16 rectTop,
+                    s16 rectWidth, s16 rectHeight, u16 dsdx, u16 dtdy);
 }
+
+static constexpr f32 BUTTON_TO_ICON_SCALE = 32.0f * 0.87f / 24.0f;
+static constexpr f32 GLOW_INNER_SCALE = 1.2f;
+static constexpr f32 GLOW_OUTER_SCALE = 1.45f;
 
 #define CVAR_CLEFT_COLOR(suffix) CVAR_COSMETIC("HUD.CLeftButton." suffix)
 #define CVAR_SAMUS_CLEFT_COLOR_APPLIED CVAR_ENHANCEMENT("PlayableSamus.CLeftColorApplied")
@@ -41,13 +54,25 @@ static void RestoreCLeftButtonColor() {
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
 }
 
+static constexpr s32 DPAD_UP_BUTTON = 4;
+static constexpr s32 DPAD_DOWN_BUTTON = 5;
+static constexpr u8 DPAD_ABILITY_OFF_SHADE = 110;
+
+// D-Up and D-Down hold the Gravity Suit's water walking and the Morph Ball, so items can't sit there.
+[[nodiscard]] static bool IsAbilityDpadButton(s32 button) {
+    return (button == DPAD_UP_BUTTON) || (button == DPAD_DOWN_BUTTON);
+}
+
 static void RemoveUnequippableItemsFromButtons() {
     if (!IsSamus(gPlayState)) {
         return;
     }
 
     for (size_t button = 1; button < ARRAY_COUNT(gSaveContext.equips.buttonItems); button++) {
-        if (SamusItems_IsUnequippable(gSaveContext.equips.buttonItems[button])) {
+        const u8 item = gSaveContext.equips.buttonItems[button];
+        if (IsAbilityDpadButton(static_cast<s32>(button)) || SamusItems_IsUnequippable(item) ||
+            ((item == SAMUS_ITEM_MISSILE) && !SamusAbilities_Owns(SamusAbility::Missiles)) ||
+            ((item == SAMUS_ITEM_SUPER_MISSILE) && !SamusAbilities_Owns(SamusAbility::SuperMissile))) {
             gSaveContext.equips.buttonItems[button] = ITEM_NONE;
             gSaveContext.equips.cButtonSlots[button - 1] = SLOT_NONE;
         }
@@ -79,6 +104,92 @@ static void BlockUnequippableItemEquips(va_list args, bool* should) {
     }
 }
 
+struct IconRect {
+    s32 left;
+    s32 top;
+    s32 right;
+    s32 bottom;
+};
+
+[[nodiscard]] static s32 SignExtend24(u32 value) {
+    return static_cast<s32>(value << 8) >> 8;
+}
+
+// Interface_DrawItemIconTexture applies the HUD layout settings; its texture rectangle is found among the commands it
+// wrote, since debug builds close the list with a marker after it.
+[[nodiscard]] static Gfx* DrawIconRect(PlayState* play, const char* icon, s32 button) {
+    Gfx* start = play->state.gfxCtx->overlay.p;
+    Interface_DrawItemIconTexture(play, const_cast<char*>(icon), static_cast<s16>(button));
+    for (Gfx* cmd = play->state.gfxCtx->overlay.p - 3; cmd >= start; cmd--) {
+        if (((cmd->words.w0 >> 24) & 0xFF) == G_TEXRECT_WIDE) {
+            return cmd;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] static IconRect ReadIconRect(const Gfx* rect) {
+    return { SignExtend24(rect[1].words.w0 & 0xFFFFFF), SignExtend24(rect[1].words.w1 & 0xFFFFFF),
+             SignExtend24(rect[0].words.w0 & 0xFFFFFF), SignExtend24(rect[0].words.w1 & 0xFFFFFF) };
+}
+
+static void ScaleIconRect(Gfx* rect, f32 scale) {
+    if (rect == nullptr) {
+        return;
+    }
+    const IconRect r = ReadIconRect(rect);
+    const s32 halfWidth = static_cast<s32>((r.right - r.left) * scale / 2.0f);
+    const s32 halfHeight = static_cast<s32>((r.bottom - r.top) * scale / 2.0f);
+    const s32 centerX = (r.left + r.right) / 2;
+    const s32 centerY = (r.top + r.bottom) / 2;
+    const u16 dsdx = static_cast<u16>((rect[2].words.w1 >> 16) / scale);
+    const u16 dtdy = static_cast<u16>((rect[2].words.w1 & 0xFFFF) / scale);
+
+    rect[0].words.w0 = _SHIFTL(G_TEXRECT_WIDE, 24, 8) | ((centerX + halfWidth) & 0xFFFFFF);
+    rect[0].words.w1 = (centerY + halfHeight) & 0xFFFFFF;
+    rect[1].words.w0 = (rect[1].words.w0 & 0xFF000000) | ((centerX - halfWidth) & 0xFFFFFF);
+    rect[1].words.w1 = (centerY - halfHeight) & 0xFFFFFF;
+    rect[2].words.w1 = _SHIFTL(dsdx, 16, 16) | _SHIFTL(dtdy, 0, 16);
+}
+
+// The active missile item's button takes its tint, and its icon gets a pulsing glow.
+static void DrawActiveModeHighlight(PlayState* play, const char* icon, s32 button, Color_RGB8 tint, s16 alpha) {
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
+    Gfx* start = gfxCtx->overlay.p;
+    const Gfx* measured = DrawIconRect(play, icon, button);
+    gfxCtx->overlay.p = start;
+
+    if (measured == nullptr) {
+        return;
+    }
+    const IconRect icRect = ReadIconRect(measured);
+    if (icRect.right < 0) {
+        return;
+    }
+
+    const s16 buttonSize = static_cast<s16>((icRect.right - icRect.left) * BUTTON_TO_ICON_SCALE / 4.0f);
+    const f32 pulse = 0.5f + 0.5f * sinf(play->gameplayFrames * 0.25f);
+
+    OPEN_DISPS(gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, tint.r, tint.g, tint.b, alpha);
+    OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, const_cast<char*>(gButtonBackgroundTex), 32, 32,
+                                  static_cast<s16>(icRect.left >> 2), static_cast<s16>(icRect.top >> 2), buttonSize,
+                                  buttonSize, static_cast<u16>((32 << 10) / std::max<s16>(buttonSize, 1)),
+                                  static_cast<u16>((32 << 10) / std::max<s16>(buttonSize, 1)));
+
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, static_cast<u8>(alpha * (0.25f + 0.25f * pulse)));
+    ScaleIconRect(DrawIconRect(play, icon, button), GLOW_OUTER_SCALE);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, static_cast<u8>(alpha * (0.45f + 0.35f * pulse)));
+    ScaleIconRect(DrawIconRect(play, icon, button), GLOW_INNER_SCALE);
+    gDPPipeSync(OVERLAY_DISP++);
+    CLOSE_DISPS(gfxCtx);
+}
+
 static void DrawSamusCButtonItem(va_list args, bool* should) {
     PlayState* play = va_arg(args, PlayState*);
     const s32 button = va_arg(args, s32);
@@ -90,8 +201,12 @@ static void DrawSamusCButtonItem(va_list args, bool* should) {
     }
 
     const s16 alpha = CButtonAlpha(play->interfaceCtx, button);
+    const Color_RGB8 tint = ArmCannon_GetButtonTint(static_cast<u8>(item));
+    if (ArmCannon_IsActiveModeItem(static_cast<u8>(item))) {
+        DrawActiveModeHighlight(play, icon, button, tint, alpha);
+    }
     OPEN_DISPS(play->state.gfxCtx);
-    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, alpha);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, tint.r, tint.g, tint.b, alpha);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
     Interface_DrawItemIconTexture(play, const_cast<char*>(icon), static_cast<s16>(button));
     gDPPipeSync(OVERLAY_DISP++);
@@ -103,6 +218,44 @@ static void DrawSamusCButtonItem(va_list args, bool* should) {
         Interface_DrawAmmoCount(play, static_cast<s16>(button), alpha);
     }
     *should = false;
+}
+
+struct DpadAbilityIcon {
+    const char* texture;
+    bool owned;
+    bool on;
+    u16 alpha;
+};
+
+[[nodiscard]] static DpadAbilityIcon GetDpadAbilityIcon(const InterfaceContext& interfaceCtx, s32 button) {
+    if (button == DPAD_UP_BUTTON) {
+        return { gItemIconTunicZoraTex, CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA) != 0,
+                 SamusSuits_IsWaterWalking(), interfaceCtx.dpadUpAlpha };
+    }
+    return { gItemIconDekuNutTex, SamusAbilities_Owns(SamusAbility::MorphBall), MorphBall_IsActive(),
+             interfaceCtx.dpadDownAlpha };
+}
+
+static void DrawSamusDpadAbility(va_list args, bool* should) {
+    PlayState* play = va_arg(args, PlayState*);
+    const s32 button = va_arg(args, s32);
+    if (!IsAbilityDpadButton(button) || !IsSamus(play)) {
+        return;
+    }
+
+    *should = false;
+    const DpadAbilityIcon icon = GetDpadAbilityIcon(play->interfaceCtx, button);
+    if (!icon.owned) {
+        return;
+    }
+
+    const u8 shade = icon.on ? 255 : DPAD_ABILITY_OFF_SHADE;
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, shade, shade, shade, icon.alpha);
+    gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    Interface_DrawItemIconTexture(play, const_cast<char*>(icon.texture), static_cast<s16>(button));
+    gDPPipeSync(OVERLAY_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 [[nodiscard]] static bool ShowsBombsOnB(PlayState* play) {
@@ -166,6 +319,7 @@ static void RegisterSamusButtons() {
                    { BlockUnequippableItemEquips(args, should); });
     COND_VB_SHOULD(VB_DRAW_C_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawSamusCButtonItem(args, should); });
     COND_VB_SHOULD(VB_DRAW_B_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawBombOnB(args, should); });
+    COND_VB_SHOULD(VB_DRAW_DPAD_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawSamusDpadAbility(args, should); });
     COND_VB_SHOULD(VB_DRAW_EQUIP_ANIMATION_ITEM_ICON, CVAR_PLAYABLE_SAMUS_VALUE,
                    { ReplaceEquipAnimationIcon(args, should); });
     COND_VB_SHOULD(VB_DRAW_AMMO_COUNT, CVAR_PLAYABLE_SAMUS_VALUE, { ShowMissileCount(args, should); });

@@ -9,4 +9,7 @@ enum SamusPickupType : s16 {
     SAMUS_PICKUP_MAX,
 };
 
+struct PlayState;
+
 [[nodiscard]] s16 SamusPickup_GetActorId();
+void SamusPickup_DrawMissileExpansion(PlayState* play);

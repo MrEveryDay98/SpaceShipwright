@@ -41,7 +41,27 @@ const char* PlayableSamus_GetAdultSkeletonPath(int tunic) {
     return PLAYABLE_SAMUS_ADULT_SKEL_PATH;
 }
 
+// Camera settings the mode turns on unless the user has already set them.
+static constexpr std::array<const char*, 6> sDefaultOnSettings = {
+    CVAR_SETTING("FreeLook.Enabled"),   CVAR_SETTING("Controls.RightStickAim"),
+    CVAR_SETTING("A11yDisableIdleCam"), CVAR_SETTING("DisableFirstPersonAutoCenterView"),
+    CVAR_SETTING("MoveInFirstPerson"),  CVAR_ENHANCEMENT("DpadEquips"),
+};
+
+static void ApplyDefaultSettings() {
+    for (const char* setting : sDefaultOnSettings) {
+        if (CVarGet(setting) == nullptr) {
+            CVarSetInteger(setting, 1);
+            ShipInit::Init(setting);
+        }
+    }
+}
+
 static void RegisterPlayableSamus() {
+    if (CVAR_PLAYABLE_SAMUS_VALUE) {
+        ApplyDefaultSettings();
+    }
+
     if (GameInteractor::IsSaveLoaded(true) && (gPlayState != nullptr)) {
         SOH::SkeletonPatcher::UpdateCustomSkeletons();
     }

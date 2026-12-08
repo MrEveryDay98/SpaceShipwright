@@ -948,7 +948,10 @@ s32 Player_GetEnvironmentalHazard(PlayState* play) {
 
         if ((triggerEntry->flag != 0) && !(gSaveContext.textTriggerFlags & triggerEntry->flag) &&
             (((envHazard == (PLAYER_ENV_HAZARD_HOTROOM - 1)) &&
-              (this->currentTunic != PLAYER_TUNIC_GORON && CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) == 0 &&
+              (!GameInteractor_Should(VB_PLAYER_RESIST_HEAT,
+                                      this->currentTunic == PLAYER_TUNIC_GORON ||
+                                          CVarGetInteger(CVAR_CHEAT("SuperTunic"), 0) != 0,
+                                      this) &&
                CVarGetInteger(CVAR_ENHANCEMENT("DisableTunicWarningText"), 0) == 0)) ||
              (((envHazard == (PLAYER_ENV_HAZARD_UNDERWATER_FLOOR - 1)) ||
                (envHazard == (PLAYER_ENV_HAZARD_UNDERWATER_FREE - 1))) &&
