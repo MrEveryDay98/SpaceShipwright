@@ -432,6 +432,12 @@ void GameInteractor_ExecuteOnOpenText(uint16_t* textId, bool* loadFromMessageTab
     GameInteractor::Instance->ExecuteHooksForFilter<GameInteractor::OnOpenText>(textId, loadFromMessageTable);
 }
 
+void GameInteractor_ExecuteOnTextLoaded(uint16_t textId) {
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnTextLoaded>(textId);
+    GameInteractor::Instance->ExecuteHooksForID<GameInteractor::OnTextLoaded>(textId, textId);
+    GameInteractor::Instance->ExecuteHooksForFilter<GameInteractor::OnTextLoaded>(textId);
+}
+
 // Mark: Audio
 void GameInteractor_ExecuteOnSeqPlayerInit(int32_t playerIdx, int32_t seqId) {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnSeqPlayerInit>(playerIdx, seqId);

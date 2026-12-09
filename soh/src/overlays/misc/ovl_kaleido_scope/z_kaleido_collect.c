@@ -466,9 +466,12 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
         gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
         gSPVertex(POLY_OPA_DISP++, &pauseCtx->questVtx[sp21A], 4, 0);
 
-        POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
-            POLY_OPA_DISP, gItemIcons[0x79 + (((gSaveContext.inventory.questItems & 0xF0000000) & 0xF0000000) >> 0x1C)],
-            48, 48, 0);
+        if (GameInteractor_Should(VB_KALEIDO_DRAW_HEART_PIECES, true, &POLY_OPA_DISP)) {
+            POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
+                POLY_OPA_DISP,
+                gItemIcons[0x79 + (((gSaveContext.inventory.questItems & 0xF0000000) & 0xF0000000) >> 0x1C)], 48, 48,
+                0);
+        }
     }
 
     if (pauseCtx->state == 6) {

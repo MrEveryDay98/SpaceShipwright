@@ -20,13 +20,21 @@ struct IconTexture {
     const char* fallback;
 };
 
-static const std::array<IconTexture, 6> sIcons = { {
+static const std::array<IconTexture, 14> sIcons = { {
     { "__OTR__textures/samus/gSamusMissileIconTex", gItemIconArrowFireTex },
     { "__OTR__textures/samus/gSamusGrappleIconTex", gItemIconHookshotTex },
     { "__OTR__textures/samus/gSamusSuperMissileIconTex", gItemIconHammerTex },
     { "__OTR__textures/samus/gSamusBombIconTex", gItemIconBombTex },
     { "__OTR__textures/samus/gSamusBeamRingIconTex", nullptr },
     { "__OTR__textures/samus/gSamusBeamCoreIconTex", nullptr },
+    { "__OTR__textures/samus/gSamusMorphBallIconTex", gItemIconDekuNutTex },
+    { "__OTR__textures/samus/gSamusSwimIconTex", gItemIconTunicZoraTex },
+    { "__OTR__textures/samus/gSamusSinkIconTex", gItemIconTunicZoraTex },
+    { "__OTR__textures/samus/gSamusEnergyTankIcon24Tex", nullptr },
+    { "__OTR__textures/samus/gSamusEnergyTankQuestTex", nullptr },
+    { "__OTR__textures/samus/gSamusEnergyTankQuestFill1Tex", nullptr },
+    { "__OTR__textures/samus/gSamusEnergyTankQuestFill2Tex", nullptr },
+    { "__OTR__textures/samus/gSamusEnergyTankQuestFill3Tex", nullptr },
 } };
 
 bool SamusItems_IsCustom(s32 item) {
@@ -61,14 +69,19 @@ bool SamusItems_IsUnequippable(s32 item) {
     }
 }
 
-const char* SamusItems_Icon(SamusIcon icon) {
+bool SamusItems_IsIconInstalled(SamusIcon icon) {
     static std::array<std::optional<bool>, sIcons.size()> sInstalled;
     const size_t index = static_cast<size_t>(icon);
 
     if (!sInstalled[index].has_value()) {
         sInstalled[index] = ResourceMgr_FileExists(sIcons[index].path) != 0;
     }
-    return *sInstalled[index] ? sIcons[index].path : sIcons[index].fallback;
+    return *sInstalled[index];
+}
+
+const char* SamusItems_Icon(SamusIcon icon) {
+    const IconTexture& texture = sIcons[static_cast<size_t>(icon)];
+    return SamusItems_IsIconInstalled(icon) ? texture.path : texture.fallback;
 }
 
 const char* SamusItems_ButtonIcon(s32 item) {

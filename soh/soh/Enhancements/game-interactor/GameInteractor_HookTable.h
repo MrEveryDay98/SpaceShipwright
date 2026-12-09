@@ -95,6 +95,8 @@ DEFINE_HOOK(OnKaleidoDrawPageContents, (int16_t pageIndex));
 
 // Messages
 DEFINE_HOOK(OnOpenText, (uint16_t * textId, bool* loadFromMessageTable));
+// The message's text is in msgCtx.font.msgBuf, whether it came from the message table or a custom message.
+DEFINE_HOOK(OnTextLoaded, (uint16_t textId));
 
 // Audio
 DEFINE_HOOK(OnSeqPlayerInit, (int32_t playerIdx, int32_t seqId));

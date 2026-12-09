@@ -364,7 +364,6 @@ static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.si
         if (entry.kind == EntryKind::Beam) {
             const auto beam = static_cast<SamusBeamKind>(entry.index);
             const Color_RGBA8 color = SamusPauseUi_BeamColor(beam);
-            SamusPauseUi_AddBeamIcon(canvas, CenterOf(entry), 1.0f, color);
             if (SamusAbilities_GetBeam() == beam) {
                 SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f,
                                        { color.r, color.g, color.b, static_cast<u8>(140 + 115 * pulse) });
@@ -386,11 +385,15 @@ static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.si
 static void DrawIcons(PlayState* play, const std::array<EntryInfo, ENTRIES.size()>& infos) {
     for (size_t i = 0; i < ENTRIES.size(); i++) {
         const Entry& entry = ENTRIES[i];
-        if (infos[i].shown && (infos[i].icon != nullptr)) {
-            SamusPauseUi_DrawIcon(play,
-                                  SamusPauseUi_IconQuad(play, entry.left + ICON_INSET, entry.top - ICON_INSET,
-                                                        CELL_SIZE - ICON_INSET * 2.0f),
-                                  infos[i].icon, infos[i].greyed);
+        if (!infos[i].shown) {
+            continue;
+        }
+        Vtx* vtx =
+            SamusPauseUi_IconQuad(play, entry.left + ICON_INSET, entry.top - ICON_INSET, CELL_SIZE - ICON_INSET * 2.0f);
+        if (entry.kind == EntryKind::Beam) {
+            SamusPauseUi_DrawBeamIcon(play, vtx, SamusPauseUi_BeamColor(static_cast<SamusBeamKind>(entry.index)));
+        } else if (infos[i].icon != nullptr) {
+            SamusPauseUi_DrawIcon(play, vtx, infos[i].icon, infos[i].greyed);
         }
     }
 }

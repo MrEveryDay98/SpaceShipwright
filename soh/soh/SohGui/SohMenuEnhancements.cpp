@@ -1877,11 +1877,12 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Samus in Child Era", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_PLAYABLE_SAMUS_CHILD_ERA_NAME)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
-        .Options(CheckboxOptions()
-                     .DefaultValue(CVAR_PLAYABLE_SAMUS_CHILD_ERA_DEFAULT)
-                     .Tooltip("Samus stays adult in child time. The world, NPCs and story still treat the game as child "
-                              "time until she pulls the Master Sword; only Samus herself and her items follow adult "
-                              "rules. Turning it off brings back child Link on the next area load."));
+        .Options(
+            CheckboxOptions()
+                .DefaultValue(CVAR_PLAYABLE_SAMUS_CHILD_ERA_DEFAULT)
+                .Tooltip("Samus stays adult in child time. The world, NPCs and story still treat the game as child "
+                         "time until she pulls the Master Sword; only Samus herself and her items follow adult "
+                         "rules. Turning it off brings back child Link on the next area load."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })

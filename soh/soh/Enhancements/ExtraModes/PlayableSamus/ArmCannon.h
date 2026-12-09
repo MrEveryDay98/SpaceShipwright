@@ -7,9 +7,19 @@ extern "C" {
 
 struct Player;
 
+enum class ArmCannonMissileMode : u8 {
+    None,
+    Missile,
+    SuperMissile,
+};
+
 [[nodiscard]] bool ArmCannon_IsCharging();
 [[nodiscard]] f32 ArmCannon_GetChargeProgress();
 [[nodiscard]] Vec3f ArmCannon_GetCannonTip(const Player& player);
+// None while the cannon fires beams or can't fire at all.
+[[nodiscard]] ArmCannonMissileMode ArmCannon_GetMissileMode();
+// 1 as a missile leaves the cannon, falling to 0 over a few frames.
+[[nodiscard]] f32 ArmCannon_GetMissileShotFlash();
 [[nodiscard]] Color_RGB8 ArmCannon_GetButtonTint(u8 item);
 [[nodiscard]] bool ArmCannon_IsActiveModeItem(u8 item);
 // Spends magic until the meter has drained, as the vanilla spells do; false (with the error sound) if it can't.

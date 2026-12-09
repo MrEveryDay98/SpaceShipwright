@@ -105,6 +105,7 @@ void GameInteractor_ExecuteOnKaleidoDrawPageContents(int16_t pageIndex);
 
 // MARK: - Messages
 void GameInteractor_ExecuteOnOpenText(uint16_t* textId, bool* loadFromMessageTable);
+void GameInteractor_ExecuteOnTextLoaded(uint16_t textId);
 
 // Mark: - Audio
 void GameInteractor_ExecuteOnSeqPlayerInit(int32_t playerIdx, int32_t seqId);

@@ -1870,6 +1870,15 @@ typedef enum {
     // - `*PlayState`
     VB_KALEIDO_DRAW_EQUIPMENT,
 
+    // KaleidoScope_DrawQuestStatus: draws the Quest page's heart piece icon on its loaded quad.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `**Gfx` (POLY_OPA_DISP)
+    VB_KALEIDO_DRAW_HEART_PIECES,
+
     // KaleidoScope_DrawPages: draws the Select Item page's items and cursor and handles its input.
     // #### `result`
     // ```c

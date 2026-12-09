@@ -20,9 +20,11 @@ static SamusSwordPower sSwordPower = SamusSwordPower::None;
     return 1u << static_cast<uint32_t>(ability);
 }
 
-[[nodiscard]] static bool IsButtonAbility(SamusAbility ability) {
+// Button abilities are used from a button, and the Spring Ball has no switch, so none of them can be off.
+[[nodiscard]] static bool HasNoSwitch(SamusAbility ability) {
     return (ability == SamusAbility::Missiles) || (ability == SamusAbility::GrappleBeam) ||
-           (ability == SamusAbility::SuperMissile) || (ability == SamusAbility::LongBeam);
+           (ability == SamusAbility::SuperMissile) || (ability == SamusAbility::LongBeam) ||
+           (ability == SamusAbility::SpringBall);
 }
 
 bool SamusAbilities_Owns(SamusAbility ability) {
@@ -49,7 +51,7 @@ bool SamusAbilities_Owns(SamusAbility ability) {
 }
 
 bool SamusAbilities_IsOn(SamusAbility ability) {
-    return SamusAbilities_Owns(ability) && (IsButtonAbility(ability) || !(sSwitchedOff & Bit(ability)));
+    return SamusAbilities_Owns(ability) && (HasNoSwitch(ability) || !(sSwitchedOff & Bit(ability)));
 }
 
 void SamusAbilities_ToggleOn(SamusAbility ability) {

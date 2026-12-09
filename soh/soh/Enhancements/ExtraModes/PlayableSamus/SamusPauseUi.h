@@ -42,6 +42,8 @@ void SamusPauseUi_MoveInGrid(PlayState* play, const SamusPauseDirections& direct
 // Half-size font characters centered on centerX, in page units.
 void SamusPauseUi_DrawLabel(PlayState* play, std::string_view text, s16 centerX, s16 top, u8 r, u8 g, u8 b);
 void SamusPauseUi_DrawIcon(PlayState* play, Vtx* vtx, const char* texture, bool greyed);
+// The beam ring around a core in the beam's color.
+void SamusPauseUi_DrawBeamIcon(PlayState* play, Vtx* vtx, Color_RGBA8 core);
 // A square texture quad at a page position (y up, before offsetY), for icons off the vanilla vertex grids.
 [[nodiscard]] Vtx* SamusPauseUi_IconQuad(PlayState* play, f32 left, f32 top, f32 size, s16 texels = 32);
 
@@ -71,8 +73,6 @@ class SamusPauseCanvas {
     std::vector<Vtx> mVertices;
 };
 
-// No vanilla icon fits the Power Beam, so it is a ring around a core in the beam's color.
-void SamusPauseUi_AddBeamIcon(SamusPauseCanvas& canvas, SamusPausePoint center, f32 scale, Color_RGBA8 core);
 // The shot color the sword power gives the Power Beam.
 [[nodiscard]] Color_RGBA8 SamusPauseUi_SwordPowerColor(SamusSwordPower power);
 // The Power Beam takes the sword power's color.

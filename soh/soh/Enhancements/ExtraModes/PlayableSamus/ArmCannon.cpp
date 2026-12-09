@@ -39,6 +39,7 @@ static constexpr u8 MAGIC_STALL_FRAMES = 3;
 static constexpr f32 CANNON_TIP_OFFSET = 12.0f;
 static constexpr f32 AIM_DISTANCE = 3000.0f;
 static constexpr u8 MODE_FLASH_FRAMES = 15;
+static constexpr u8 MISSILE_SHOT_FLASH_FRAMES = 8;
 static constexpr Color_RGB8 MODE_FLASH_TINT = { 90, 255, 90 };
 static constexpr Color_RGB8 MODE_ACTIVE_TINT = { 140, 210, 255 };
 static constexpr Color_RGB8 NO_TINT = { 255, 255, 255 };
@@ -59,6 +60,8 @@ static u8 sChargeFrames = 0;
 static bool sMagicSpent = false;
 static CannonMode sMode = CannonMode::Beam;
 static u8 sModeFlashFrames = 0;
+static u8 sMissileShotFrames = 0;
+static bool sCannonReady = false;
 static std::optional<SamusShotType> sPendingShot;
 static Vec3s sBeamPoseJoints[PLAYER_LIMB_BUF_COUNT];
 
@@ -160,6 +163,9 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
 
 static void FireShot(Player* player, SamusShotType type) {
     Vec3f origin = ArmCannon_GetCannonTip(*player);
+    if ((type == SAMUS_SHOT_MISSILE) || (type == SAMUS_SHOT_SUPER_MISSILE)) {
+        sMissileShotFrames = MISSILE_SHOT_FLASH_FRAMES;
+    }
     s16 pitch = 0;
     s16 yaw = player->actor.shape.rot.y;
 
@@ -344,6 +350,24 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     return false;
 }
 
+ArmCannonMissileMode ArmCannon_GetMissileMode() {
+    if (!sCannonReady) {
+        return ArmCannonMissileMode::None;
+    }
+    switch (sMode) {
+        case CannonMode::Missile:
+            return ArmCannonMissileMode::Missile;
+        case CannonMode::SuperMissile:
+            return ArmCannonMissileMode::SuperMissile;
+        default:
+            return ArmCannonMissileMode::None;
+    }
+}
+
+f32 ArmCannon_GetMissileShotFlash() {
+    return static_cast<f32>(sMissileShotFrames) / MISSILE_SHOT_FLASH_FRAMES;
+}
+
 bool ArmCannon_IsActiveModeItem(u8 item) {
     return (sMode != CannonMode::Beam) && (item == ModeItem(sMode));
 }
@@ -430,7 +454,9 @@ static void UpdateArmCannon() {
 
     DECR(sBeamCooldown);
     DECR(sModeFlashFrames);
+    DECR(sMissileShotFrames);
     ReleaseSpentMagic();
+    sCannonReady = false;
 
     if ((player->unk_6AD == 2) && Player_HoldsHookshot(player) && PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
         ApplyBeamPose(player);
@@ -453,6 +479,7 @@ static void UpdateArmCannon() {
         FireShot(player, *sPendingShot);
         sPendingShot.reset();
     }
+    sCannonReady = true;
 
     const bool armRaised = sBeamPoseTimer != 0;
 
@@ -493,6 +520,8 @@ static void RegisterArmCannon() {
     sMagicSpent = false;
     sMode = CannonMode::Beam;
     sModeFlashFrames = 0;
+    sMissileShotFrames = 0;
+    sCannonReady = false;
     sPendingShot.reset();
     SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);

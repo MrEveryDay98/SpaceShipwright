@@ -243,12 +243,16 @@ struct DpadAbilityIcon {
     u16 alpha;
 };
 
+// D-Up shows how the Gravity Suit moves in water: the swim or the sink icon, both lit. The stand-in is dimmed while
+// swimming instead.
 [[nodiscard]] static DpadAbilityIcon GetDpadAbilityIcon(const InterfaceContext& interfaceCtx, s32 button) {
     if (button == DPAD_UP_BUTTON) {
-        return { gItemIconTunicZoraTex, CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA) != 0,
-                 SamusSuits_IsWaterWalking(), interfaceCtx.dpadUpAlpha };
+        const bool sinking = SamusSuits_IsWaterWalking();
+        return { SamusItems_Icon(sinking ? SamusIcon::Sink : SamusIcon::Swim),
+                 CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA) != 0,
+                 sinking || SamusItems_IsIconInstalled(SamusIcon::Swim), interfaceCtx.dpadUpAlpha };
     }
-    return { gItemIconDekuNutTex, SamusAbilities_Owns(SamusAbility::MorphBall), MorphBall_IsActive(),
+    return { SamusItems_Icon(SamusIcon::MorphBall), SamusAbilities_Owns(SamusAbility::MorphBall), MorphBall_IsActive(),
              interfaceCtx.dpadDownAlpha };
 }
 

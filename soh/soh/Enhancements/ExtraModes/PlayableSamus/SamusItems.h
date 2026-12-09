@@ -13,6 +13,14 @@ enum class SamusIcon : u8 {
     Bomb,
     BeamRing,
     BeamCore,
+    MorphBall,
+    Swim,
+    Sink,
+    EnergyTank24,
+    EnergyTankQuest,
+    EnergyTankQuestFill1,
+    EnergyTankQuestFill2,
+    EnergyTankQuestFill3,
 };
 
 [[nodiscard]] bool SamusItems_IsCustom(s32 item);
@@ -21,5 +29,6 @@ enum class SamusIcon : u8 {
 [[nodiscard]] bool SamusItems_IsUnequippable(s32 item);
 // The user's icon from the mod archive, or a vanilla stand-in when it isn't installed (nullptr for the beam icons).
 [[nodiscard]] const char* SamusItems_Icon(SamusIcon icon);
+[[nodiscard]] bool SamusItems_IsIconInstalled(SamusIcon icon);
 // The icon a button item shows as Samus, or nullptr for items that keep their vanilla icon.
 [[nodiscard]] const char* SamusItems_ButtonIcon(s32 item);

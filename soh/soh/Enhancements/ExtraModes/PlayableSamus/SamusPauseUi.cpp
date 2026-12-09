@@ -5,6 +5,7 @@
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPauseUi.h"
 #include "soh/ShipUtils.h"
 #include "soh/cvar_prefixes.h"
@@ -144,19 +145,33 @@ void SamusPauseUi_DrawLabel(PlayState* play, std::string_view text, s16 centerX,
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-void SamusPauseUi_DrawIcon(PlayState* play, Vtx* vtx, const char* texture, bool greyed) {
+static void DrawTintedIcon(PlayState* play, Vtx* vtx, const char* texture, Color_RGBA8 tint, bool greyed) {
     PauseContext& pauseCtx = play->pauseCtx;
 
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx.alpha);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, tint.r, tint.g, tint.b, pauseCtx.alpha);
     gDPSetGrayscaleColor(POLY_OPA_DISP++, 109, 109, 109, 255);
     gSPGrayscale(POLY_OPA_DISP++, greyed);
     gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
     KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, const_cast<char*>(texture), ICON_SIZE, ICON_SIZE, 0);
     gSPGrayscale(POLY_OPA_DISP++, false);
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void SamusPauseUi_DrawIcon(PlayState* play, Vtx* vtx, const char* texture, bool greyed) {
+    DrawTintedIcon(play, vtx, texture, { 255, 255, 255, 255 }, greyed);
+}
+
+void SamusPauseUi_DrawBeamIcon(PlayState* play, Vtx* vtx, Color_RGBA8 core) {
+    const char* ring = SamusItems_Icon(SamusIcon::BeamRing);
+    const char* coreTexture = SamusItems_Icon(SamusIcon::BeamCore);
+    if ((ring == nullptr) || (coreTexture == nullptr)) {
+        return;
+    }
+    DrawTintedIcon(play, vtx, coreTexture, core, false);
+    DrawTintedIcon(play, vtx, ring, { 255, 255, 255, 255 }, false);
 }
 
 SamusPauseCanvas::SamusPauseCanvas(PlayState* play, bool pageSpace) : mPlay(play), mPageSpace(pageSpace) {
@@ -254,17 +269,6 @@ Vtx* SamusPauseUi_IconQuad(PlayState* play, f32 left, f32 top, f32 size, s16 tex
     SetQuad(vtx, static_cast<s16>(lroundf(left)), static_cast<s16>(lroundf(top) + pauseCtx.offsetY), side, side, texels,
             texels, static_cast<u8>(pauseCtx.alpha));
     return vtx;
-}
-
-void SamusPauseUi_AddBeamIcon(SamusPauseCanvas& canvas, SamusPausePoint center, f32 scale, Color_RGBA8 core) {
-    static constexpr Color_RGBA8 RING_COLOR = { 93, 202, 165, 255 };
-    static constexpr Color_RGBA8 GLINT_COLOR = { 255, 255, 230, 255 };
-    const f32 ring = 10.0f * scale;
-    const f32 radius = 6.0f * scale;
-    canvas.Ring(center, ring, 2.0f * scale, 16, RING_COLOR);
-    canvas.Quad({ center.x, center.y + radius }, { center.x + radius, center.y }, { center.x - radius, center.y },
-                { center.x, center.y - radius }, core);
-    canvas.Rect(center.x - scale, center.y + 2.0f * scale, center.x + scale, center.y, GLINT_COLOR);
 }
 
 Color_RGBA8 SamusPauseUi_SwordPowerColor(SamusSwordPower power) {

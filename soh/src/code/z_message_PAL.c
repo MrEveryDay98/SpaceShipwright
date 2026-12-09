@@ -2812,6 +2812,8 @@ void Message_OpenText(PlayState* play, u16 textId) {
         memcpy(font->msgBuf, src, font->msgLength);
     }
 
+    GameInteractor_ExecuteOnTextLoaded(textId);
+
     msgCtx->textBoxProperties = font->charTexBuf[0];
     msgCtx->textBoxType = msgCtx->textBoxProperties >> 4;
     msgCtx->textBoxPos = msgCtx->textBoxProperties & 0xF;

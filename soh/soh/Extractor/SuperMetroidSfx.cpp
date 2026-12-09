@@ -290,7 +290,7 @@ std::string GetArchivePath() {
         return std::nullopt;
     }
 
-    std::array<Snes_Spc::sample_t, CHUNK_FRAMES * CHANNELS> chunk = {};
+    std::array<Snes_Spc::sample_t, CHUNK_FRAMES* CHANNELS> chunk = {};
     const auto runChunk = [&spc, &chunk]() -> size_t {
         spc->set_output(chunk.data(), static_cast<int>(chunk.size()));
         spc->end_frame(static_cast<int>(CHUNK_FRAMES) * Snes_Spc::clocks_per_sample);

@@ -5,6 +5,7 @@
 #include <string>
 
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/libultraship.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
@@ -95,15 +96,15 @@ struct AbilitySwitch {
     SamusAbility ability;
     const char* icon;
     const char* name;
+    std::optional<SamusIcon> customIcon = std::nullopt;
 };
 
-// Stand-in vanilla icons except bombs.
-static const std::array<AbilitySwitch, 8> ABILITIES = { {
+// Stand-in vanilla icons except the morph ball and bombs.
+static const std::array<AbilitySwitch, 7> ABILITIES = { {
     { SamusAbility::ChargeBeam, gItemIconArrowLightTex, "Charge Beam" },
-    { SamusAbility::MorphBall, gItemIconDekuNutTex, "Morph Ball" },
-    { SamusAbility::Bombs, nullptr, "Bombs" },
+    { SamusAbility::MorphBall, nullptr, "Morph Ball", SamusIcon::MorphBall },
+    { SamusAbility::Bombs, nullptr, "Bombs", SamusIcon::Bomb },
     { SamusAbility::PowerBomb, gItemIconGoldenGauntletsTex, "Power Bomb" },
-    { SamusAbility::SpringBall, gItemIconMaskBunnyHoodTex, "Spring Ball" },
     { SamusAbility::SpaceJump, gItemIconBootsHoverTex, "Space Jump" },
     { SamusAbility::ScrewAttack, gItemIconFaroresWindTex, "Screw Attack" },
     { SamusAbility::SpeedBooster, gItemIconNayrusLoveTex, "Speed Booster" },
@@ -128,7 +129,7 @@ static const std::array<AbilitySwitch, 8> ABILITIES = { {
 }
 
 // Beam power comes first: it is always owned, so the cursor can always rest there.
-static constexpr std::array<Slot, 28> SLOTS = { {
+static constexpr std::array<Slot, 27> SLOTS = { {
     EntrySlot(SlotKind::BeamPower, BEAM_POWER_TOP),
     EntrySlot(SlotKind::Suit, SUIT_TOP),
     EntrySlot(SlotKind::Parry, PARRY_TOP),
@@ -139,7 +140,6 @@ static constexpr std::array<Slot, 28> SLOTS = { {
     AbilitySlot(4),
     AbilitySlot(5),
     AbilitySlot(6),
-    AbilitySlot(7),
     UpgradeSlot(0),
     UpgradeSlot(1),
     UpgradeSlot(2),
@@ -207,7 +207,7 @@ static size_t sCursor = 0;
     }
     name += on ? ": on" : ": off";
     return { SamusAbilities_Owns(entry.ability),
-             (entry.icon != nullptr) ? entry.icon : SamusItems_Icon(SamusIcon::Bomb), name, !on };
+             entry.customIcon.has_value() ? SamusItems_Icon(*entry.customIcon) : entry.icon, name, !on };
 }
 
 [[nodiscard]] static SlotInfo UpgradeInfo(s32 index) {
@@ -341,8 +341,6 @@ static void DrawBackdrop(PlayState* play, const std::array<SlotInfo, SLOTS.size(
         SamusPauseUi_AddSquare(canvas, slot.left + 1.0f, slot.top - 1.0f, slot.size - 2.0f, 1.0f,
                                SAMUS_PAUSE_SOCKET_COLOR);
     }
-    SamusPauseUi_AddBeamIcon(canvas, CenterOf(SLOTS[0]), 0.75f,
-                             SamusPauseUi_SwordPowerColor(SamusAbilities_GetSwordPower()));
     canvas.Flush();
 
     SamusPauseUi_DrawLabel(play, "Abilities", static_cast<s16>((ABILITY_LEFT[0] + ABILITY_LEFT[1] + ABILITY_SIZE) / 2),
@@ -380,10 +378,16 @@ static void DrawIcons(PlayState* play, const std::array<SlotInfo, SLOTS.size()>&
     for (size_t i = 0; i < SLOTS.size(); i++) {
         const Slot& slot = SLOTS[i];
         const SlotInfo& info = infos[i];
+        const f32 inset = (slot.size > ENTRY_SIZE) ? ICON_INSET : SMALL_ICON_INSET;
+        if (slot.kind == SlotKind::BeamPower) {
+            SamusPauseUi_DrawBeamIcon(
+                play, SamusPauseUi_IconQuad(play, slot.left + inset, slot.top - inset, slot.size - inset * 2.0f),
+                SamusPauseUi_SwordPowerColor(SamusAbilities_GetSwordPower()));
+            continue;
+        }
         if (!info.owned || (info.icon == nullptr)) {
             continue;
         }
-        const f32 inset = (slot.size > ENTRY_SIZE) ? ICON_INSET : SMALL_ICON_INSET;
         SamusPauseUi_DrawIcon(
             play, SamusPauseUi_IconQuad(play, slot.left + inset, slot.top - inset, slot.size - inset * 2.0f), info.icon,
             info.greyed);
@@ -496,7 +500,19 @@ static void FillPreviewBackground(PlayState* play) {
     FillSpan(play, cx + reach - tick, cy - 1, cx + reach, cy);
 }
 
+#define CVAR_PAUSE_MENU_ANIMATED_PLAYER CVAR_ENHANCEMENT("PauseMenuAnimatedLink")
+
+// Samus's preview is animated unless the player has set the option themselves.
+static void DefaultToAnimatedPreview() {
+    if (!CVAR_PLAYABLE_SAMUS_VALUE || (CVarGet(CVAR_PAUSE_MENU_ANIMATED_PLAYER) != nullptr)) {
+        return;
+    }
+    CVarSetInteger(CVAR_PAUSE_MENU_ANIMATED_PLAYER, 1);
+    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+}
+
 static void RegisterSamusSuitPage() {
+    DefaultToAnimatedPreview();
     COND_VB_SHOULD(VB_KALEIDO_DRAW_EQUIPMENT, CVAR_PLAYABLE_SAMUS_VALUE, {
         PlayState* play = va_arg(args, PlayState*);
         if (PlayableSamus_UsesSamusSkeleton(GET_PLAYER(play)->skelAnime)) {
