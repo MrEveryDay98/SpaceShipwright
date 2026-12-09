@@ -20,11 +20,13 @@ struct IconTexture {
     const char* fallback;
 };
 
-static const std::array<IconTexture, 4> sIcons = { {
+static const std::array<IconTexture, 6> sIcons = { {
     { "__OTR__textures/samus/gSamusMissileIconTex", gItemIconArrowFireTex },
     { "__OTR__textures/samus/gSamusGrappleIconTex", gItemIconHookshotTex },
     { "__OTR__textures/samus/gSamusSuperMissileIconTex", gItemIconHammerTex },
     { "__OTR__textures/samus/gSamusBombIconTex", gItemIconBombTex },
+    { "__OTR__textures/samus/gSamusBeamRingIconTex", nullptr },
+    { "__OTR__textures/samus/gSamusBeamCoreIconTex", nullptr },
 } };
 
 bool SamusItems_IsCustom(s32 item) {

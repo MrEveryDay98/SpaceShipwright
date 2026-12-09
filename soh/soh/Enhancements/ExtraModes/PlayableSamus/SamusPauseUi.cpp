@@ -278,6 +278,19 @@ Color_RGBA8 SamusPauseUi_SwordPowerColor(SamusSwordPower power) {
     }
 }
 
+Color_RGBA8 SamusPauseUi_BeamColor(SamusBeamKind beam) {
+    switch (beam) {
+        case SamusBeamKind::Ice:
+            return { 60, 160, 255, 255 };
+        case SamusBeamKind::Fire:
+            return { 255, 70, 10, 255 };
+        case SamusBeamKind::Light:
+            return { 255, 230, 120, 255 };
+        default:
+            return SamusPauseUi_SwordPowerColor(SamusAbilities_GetSwordPower());
+    }
+}
+
 void SamusPauseUi_AddPlate(SamusPauseCanvas& canvas, f32 left, f32 top, f32 right, f32 bottom) {
     static constexpr Color_RGBA8 PLATE_FILL = { 42, 26, 4, 255 };
     const f32 point = (top - bottom) * 0.5f;

@@ -10,6 +10,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPauseUi.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSuits.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -282,10 +283,43 @@ static bool sDrawingPowerBombCount = false;
             SamusAbilities_IsOn(SamusAbility::PowerBomb));
 }
 
-static void DrawBombOnB(va_list args, bool* should) {
+[[nodiscard]] static bool IsSwordOnB() {
+    switch (gSaveContext.equips.buttonItems[0]) {
+        case ITEM_SWORD_KOKIRI:
+        case ITEM_SWORD_MASTER:
+        case ITEM_SWORD_BGS:
+        case ITEM_SWORD_KNIFE:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The sword is the arm cannon, so B shows the selected beam: its core in the beam's color inside the ring.
+static void DrawBeamOnB(PlayState* play, bool* should) {
+    const char* ring = SamusItems_Icon(SamusIcon::BeamRing);
+    const char* core = SamusItems_Icon(SamusIcon::BeamCore);
+    if (!IsSamus(play) || !IsSwordOnB() || !SamusAbilities_HasArmCannon() || (ring == nullptr) || (core == nullptr)) {
+        return;
+    }
+
+    const Color_RGBA8 color = SamusPauseUi_BeamColor(SamusAbilities_GetBeam());
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, color.r, color.g, color.b, play->interfaceCtx.bAlpha);
+    Interface_DrawItemIconTexture(play, const_cast<char*>(core), 0);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, play->interfaceCtx.bAlpha);
+    Interface_DrawItemIconTexture(play, const_cast<char*>(ring), 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+    *should = false;
+}
+
+static void DrawSamusBButtonItem(va_list args, bool* should) {
     PlayState* play = va_arg(args, PlayState*);
 
     if (!ShowsBombsOnB(play)) {
+        DrawBeamOnB(play, should);
         return;
     }
 
@@ -353,7 +387,7 @@ static void RegisterSamusButtons() {
     COND_VB_SHOULD(VB_EQUIP_ITEM_TO_C_BUTTON, CVAR_PLAYABLE_SAMUS_VALUE,
                    { BlockUnequippableItemEquips(args, should); });
     COND_VB_SHOULD(VB_DRAW_C_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawSamusCButtonItem(args, should); });
-    COND_VB_SHOULD(VB_DRAW_B_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawBombOnB(args, should); });
+    COND_VB_SHOULD(VB_DRAW_B_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawSamusBButtonItem(args, should); });
     COND_VB_SHOULD(VB_DRAW_DPAD_BUTTON_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { DrawSamusDpadAbility(args, should); });
     COND_VB_SHOULD(VB_DRAW_EQUIP_ANIMATION_ITEM_ICON, CVAR_PLAYABLE_SAMUS_VALUE,
                    { ReplaceEquipAnimationIcon(args, should); });

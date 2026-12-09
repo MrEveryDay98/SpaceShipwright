@@ -75,6 +75,8 @@ class SamusPauseCanvas {
 void SamusPauseUi_AddBeamIcon(SamusPauseCanvas& canvas, SamusPausePoint center, f32 scale, Color_RGBA8 core);
 // The shot color the sword power gives the Power Beam.
 [[nodiscard]] Color_RGBA8 SamusPauseUi_SwordPowerColor(SamusSwordPower power);
+// The Power Beam takes the sword power's color.
+[[nodiscard]] Color_RGBA8 SamusPauseUi_BeamColor(SamusBeamKind beam);
 // An amber plate with pointed ends.
 void SamusPauseUi_AddPlate(SamusPauseCanvas& canvas, f32 left, f32 top, f32 right, f32 bottom);
 // The selected entry's name on a plate across the bottom edge of the page.

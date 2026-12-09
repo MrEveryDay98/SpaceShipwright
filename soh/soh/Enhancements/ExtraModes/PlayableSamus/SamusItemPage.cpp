@@ -183,19 +183,6 @@ static size_t sCursor = GRID_CELLS;
     return { true, ITEM_NONE, icon, "Warp Point: A to return" };
 }
 
-[[nodiscard]] static Color_RGBA8 BeamColor(SamusBeamKind beam) {
-    switch (beam) {
-        case SamusBeamKind::Ice:
-            return { 60, 160, 255, 255 };
-        case SamusBeamKind::Fire:
-            return { 255, 70, 10, 255 };
-        case SamusBeamKind::Light:
-            return { 255, 230, 120, 255 };
-        default:
-            return SamusPauseUi_SwordPowerColor(SamusAbilities_GetSwordPower());
-    }
-}
-
 [[nodiscard]] static EntryInfo BeamInfo(SamusBeamKind beam) {
     static constexpr std::array<std::string_view, 4> ON = { "Power Beam: on", "Ice Beam: on", "Fire Beam: on",
                                                             "Light Beam: on" };
@@ -376,7 +363,7 @@ static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.si
         }
         if (entry.kind == EntryKind::Beam) {
             const auto beam = static_cast<SamusBeamKind>(entry.index);
-            const Color_RGBA8 color = BeamColor(beam);
+            const Color_RGBA8 color = SamusPauseUi_BeamColor(beam);
             SamusPauseUi_AddBeamIcon(canvas, CenterOf(entry), 1.0f, color);
             if (SamusAbilities_GetBeam() == beam) {
                 SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f,
