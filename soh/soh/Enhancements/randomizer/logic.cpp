@@ -13,6 +13,7 @@
 #include "SeedContext.h"
 #include "randomizer.h"
 #include "location_access.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSuits.h"
 
 extern "C" {
 #include "macros.h"
@@ -77,9 +78,11 @@ bool Logic::HasItem(RandomizerGet itemName) {
         case RG_HYLIAN_SHIELD:
         case RG_MIRROR_SHIELD:
         case RG_MASTER_SWORD:
-        case RG_IRON_BOOTS:
         case RG_HOVER_BOOTS:
             return CheckEquipment(RandoGetToEquipFlag[itemName]);
+        case RG_IRON_BOOTS:
+            return CheckEquipment(EQUIP_FLAG_BOOTS_IRON) ||
+                   (SamusSuits_GravitySuitReplacesIronBoots() && CheckEquipment(EQUIP_FLAG_TUNIC_ZORA));
         case RG_PROGRESSIVE_GORONSWORD:
         case RG_GIANTS_KNIFE:
             // progressive leaves Medigoron replacing broken knives, so the first one has to be found

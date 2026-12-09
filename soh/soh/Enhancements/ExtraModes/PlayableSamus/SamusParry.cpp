@@ -4,6 +4,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDinsFire.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -80,7 +81,8 @@ bool SamusParry_IsMirrorRaised() {
     return OwnsParryShield() && (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
            !(player.stateFlags1 & PARRY_BLOCKING_STATE1) && !(player.stateFlags2 & PARRY_BLOCKING_STATE2) &&
            (player.csAction == 0) && (player.unk_6AD == 0) && (player.heldActor == nullptr) &&
-           (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play) && !MorphBall_IsActive();
+           (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play) && !MorphBall_IsActive() &&
+           !SamusDinsFire_IsActive();
 }
 
 [[nodiscard]] static bool MustStopParry(const Player& player, PlayState* play) {

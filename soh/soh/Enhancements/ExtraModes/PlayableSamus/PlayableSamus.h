@@ -14,6 +14,7 @@
 #define PLAYABLE_SAMUS_ADULT_GORON_SKEL_PATH "objects/object_samus/gSamusAdultGoronTunicSkel"
 #define PLAYABLE_SAMUS_ADULT_ZORA_SKEL_PATH "objects/object_samus/gSamusAdultZoraTunicSkel"
 #define PLAYABLE_SAMUS_MISSILE_DL_PATH "objects/object_missile/gMissileDL"
+#define PLAYABLE_SAMUS_SUPER_MISSILE_DL_PATH "objects/object_supermissile/gSuperMissileDL"
 #define PLAYABLE_SAMUS_MORPH_BALL_DL_PATH "objects/object_morphball/gMorphBallDL"
 #define PLAYABLE_SAMUS_ENERGY_DL_PATH "objects/object_healthpickup/gHealthPickupDL"
 #define PLAYABLE_SAMUS_ENERGY_SHELL_MATERIAL_PATH "objects/object_healthpickup/mat_gHealthPickupDL_health_layerOpaque"

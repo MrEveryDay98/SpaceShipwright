@@ -41,7 +41,7 @@ bool SamusAbilities_Owns(SamusAbility ability) {
             return gSaveContext.isDoubleDefenseAcquired != 0;
         case SamusAbility::PowerBomb:
             return CUR_UPG_VALUE(UPG_STRENGTH) >= 3;
-        case SamusAbility::SpringBall:
+        case SamusAbility::SpeedBooster:
             return INV_CONTENT(ITEM_NAYRUS_LOVE) == ITEM_NAYRUS_LOVE;
         default:
             return (sOwned & Bit(ability)) != 0;
@@ -88,6 +88,12 @@ SamusSwordPower SamusAbilities_GetOwnedSwordPower() {
         return SamusSwordPower::MasterSword;
     }
     return SamusSwordPower::None;
+}
+
+bool SamusAbilities_HasArmCannon() {
+    return CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI) ||
+           CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER) ||
+           CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON);
 }
 
 SamusSwordPower SamusAbilities_GetSwordPower() {

@@ -619,13 +619,14 @@ void Cutscene_Command_Terminator(PlayState* play, CutsceneContext* csCtx, CsCmdB
                 play->transitionType = TRANS_TYPE_INSTANT;
                 break;
             case 8:
-                if (CVarGetInteger(CVAR_ENHANCEMENT("BetterFarore"), 0)) {
+                if (GameInteractor_Should(VB_CLEAR_FARORES_WIND_ON_TIME_TRAVEL,
+                                          !CVarGetInteger(CVAR_ENHANCEMENT("BetterFarore"), 0))) {
+                    gSaveContext.fw.set = 0;
+                    gSaveContext.respawn[RESPAWN_MODE_TOP].data = 0;
+                } else {
                     FaroresWindData tempFW = gSaveContext.ship.backupFW;
                     gSaveContext.ship.backupFW = gSaveContext.fw;
                     gSaveContext.fw = tempFW;
-                } else {
-                    gSaveContext.fw.set = 0;
-                    gSaveContext.respawn[RESPAWN_MODE_TOP].data = 0;
                 }
                 if (GameInteractor_Should(VB_PLAY_PULL_MASTER_SWORD_CS,
                                           !Flags_GetEventChkInf(EVENTCHKINF_PULLED_MASTER_SWORD_FROM_PEDESTAL))) {

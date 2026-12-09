@@ -10,6 +10,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusChargeOrb.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDinsFire.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFirstPerson.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
@@ -132,11 +133,12 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
            (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive() &&
-           !SamusParry_IsActive();
+           !SamusParry_IsActive() && !SamusDinsFire_IsActive();
 }
 
 [[nodiscard]] static bool CanUseArmCannon(Player* player) {
-    return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) && CanFireBeam(player);
+    return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) &&
+           SamusAbilities_HasArmCannon() && CanFireBeam(player);
 }
 
 // The point under the first-person crosshair: the first wall along the camera's view, or far ahead.
@@ -224,6 +226,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
 }
 
 // The charged Ice and Fire shots need Nayru's Love and Din's Fire; without them a charge fires the plain charged beam.
+// On the ground, Din's Fire turns the charged Fire shot into a fire burst instead.
 [[nodiscard]] static SamusShotType BeamShot(bool charged) {
     switch (SamusAbilities_GetBeam()) {
         case SamusBeamKind::Ice:
@@ -245,7 +248,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     }
 }
 
-[[nodiscard]] static bool SpendMagic(s16 cost) {
+bool ArmCannon_SpendMagic(s16 cost) {
     if (!gSaveContext.isMagicAcquired) {
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
         return false;
@@ -260,7 +263,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
 static void PressFire(Player* player, bool armRaised) {
     if (sMode == CannonMode::Beam) {
         const SamusShotType shot = BeamShot(false);
-        if ((shot == SAMUS_SHOT_LIGHT_BEAM) && !SpendMagic(LIGHT_BEAM_MAGIC_COST)) {
+        if ((shot == SAMUS_SHOT_LIGHT_BEAM) && !ArmCannon_SpendMagic(LIGHT_BEAM_MAGIC_COST)) {
             sBeamCooldown = BEAM_COOLDOWN_FRAMES;
             return;
         }
@@ -275,6 +278,17 @@ static void PressFire(Player* player, bool armRaised) {
         return;
     }
     RequestShot(player, super ? SAMUS_SHOT_SUPER_MISSILE : SAMUS_SHOT_MISSILE, armRaised);
+}
+
+static void ReleaseCharge(Player* player, bool armRaised) {
+    const SamusShotType shot = BeamShot(true);
+    if ((shot == SAMUS_SHOT_CHARGED_FIRE_BEAM) && SamusDinsFire_TryStart(*player, gPlayState)) {
+        sBeamPoseTimer = 0;
+        return;
+    }
+    if (ArmCannon_SpendMagic(CHARGE_MAGIC_COST)) {
+        RequestShot(player, shot, armRaised);
+    }
 }
 
 static void ResetCharge(Player* player) {
@@ -293,8 +307,8 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     if ((sMode != CannonMode::Beam) || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) ||
         (SamusAbilities_GetBeam() == SamusBeamKind::Light) || !CHECK_BTN_ALL(input.cur.button, BTN_B) ||
         !CanAffordCharge()) {
-        if ((sChargeFrames >= CHARGE_FULL_FRAMES) && SpendMagic(CHARGE_MAGIC_COST)) {
-            RequestShot(player, BeamShot(true), armRaised);
+        if (sChargeFrames >= CHARGE_FULL_FRAMES) {
+            ReleaseCharge(player, armRaised);
         }
         ResetCharge(player);
         return;

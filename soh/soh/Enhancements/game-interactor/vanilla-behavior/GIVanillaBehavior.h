@@ -422,6 +422,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // !CVarGetInteger(CVAR_ENHANCEMENT("BetterFarore"), 0)
+    // ```
+    // #### `args`
+    // - None
+    VB_CLEAR_FARORES_WIND_ON_TIME_TRAVEL,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`

@@ -34,6 +34,7 @@ static constexpr s16 PICKUP_COLLECT_DELAY = 10;
 static constexpr f32 PICKUP_COLLECT_XZ_DIST = 30.0f;
 static constexpr f32 PICKUP_COLLECT_Y_DIST = 60.0f;
 static constexpr f32 PICKUP_SPAWN_HEIGHT = 25.0f;
+static constexpr f32 PLACED_PICKUP_HEIGHT = 15.0f;
 static constexpr f32 PICKUP_BOB_HEIGHT = 3.0f;
 static constexpr s16 PICKUP_SPIN_SPEED = 0x3C0;
 static constexpr u8 MISSILE_PICKUP_AMOUNT = 5;
@@ -74,6 +75,11 @@ static constexpr f32 MISSILE_MODEL_CENTER_Y = 35.0f;
 static constexpr f32 ENERGY_PICKUP_SCALE = 0.3f;
 // Get-item models are drawn at a fifth of world scale.
 static constexpr f32 EXPANSION_MODEL_SCALE = 1.0f;
+static constexpr f32 ENERGY_MODEL_SCALE = 2.0f;
+// Model-space: the missile is 72 wide, so bundled missiles sit just apart around a ring, leaning out.
+static constexpr f32 MISSILE_MODEL_HALF_WIDTH = 36.0f;
+static constexpr f32 BUNDLE_SCALE = 0.75f;
+static constexpr f32 BUNDLE_LEAN = 0.15f;
 static constexpr Color_RGB8 EXPANSION_GLOW_COLOR = { 255, 150, 20 };
 static constexpr s16 EXPANSION_GLOW_FOG_FAR = 1150;
 static constexpr f32 EXPANSION_GLOW_PULSE = 450.0f;
@@ -99,6 +105,8 @@ typedef struct SamusPickup {
     f32 pullSpeed;
     bool settling;
     Vec3f settlePos;
+    bool permanent;
+    s32 collectibleFlag;
 } SamusPickup;
 
 typedef struct SamusPickupBurst {
@@ -129,6 +137,9 @@ static void SamusPickup_Collect(SamusPickup& pickup, PlayState* play) {
         Sfx_PlaySfxCentered(NA_SE_SY_GET_ITEM);
     } else {
         Health_ChangeBy(play, sPickupInfo[pickup.actor.params].healAmount);
+    }
+    if (pickup.collectibleFlag != 0) {
+        Flags_SetCollectible(play, pickup.collectibleFlag);
     }
     Actor_Kill(&pickup.actor);
 }
@@ -163,7 +174,7 @@ static void SamusPickup_Collect(SamusPickup& pickup, PlayState* play) {
 static void SamusPickup_Update(Actor* thisx, PlayState* play) {
     SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(thisx);
 
-    if (DECR(pickup.timer) == 0) {
+    if (!pickup.permanent && (DECR(pickup.timer) == 0)) {
         Actor_Kill(&pickup.actor);
         return;
     }
@@ -207,6 +218,19 @@ static void PatchEnergyShellColor() {
     }
 }
 
+static void SetEnergyShellColor(PlayState* play, s16 type) {
+    const Color_RGB8& color = sPickupInfo[type].shellColor;
+    Gfx* colorDList = static_cast<Gfx*>(Graph_Alloc(play->state.gfxCtx, 2 * sizeof(Gfx)));
+    gDPSetPrimColor(&colorDList[0], 0, 0, color.r, color.g, color.b, 255);
+    gSPEndDisplayList(&colorDList[1]);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gSPSegment(POLY_OPA_DISP++, 0x08, reinterpret_cast<uintptr_t>(colorDList));
+    CLOSE_DISPS(play->state.gfxCtx);
+
+    PatchEnergyShellColor();
+}
+
 static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
     const SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(thisx);
     const bool isMissile = pickup.actor.params == SAMUS_PICKUP_MISSILE;
@@ -227,12 +251,7 @@ static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     if (!isMissile) {
-        const Color_RGB8& color = sPickupInfo[pickup.actor.params].shellColor;
-        Gfx* colorDList = static_cast<Gfx*>(Graph_Alloc(play->state.gfxCtx, 2 * sizeof(Gfx)));
-        gDPSetPrimColor(&colorDList[0], 0, 0, color.r, color.g, color.b, 255);
-        gSPEndDisplayList(&colorDList[1]);
-        gSPSegment(POLY_OPA_DISP++, 0x08, reinterpret_cast<uintptr_t>(colorDList));
-        PatchEnergyShellColor();
+        SetEnergyShellColor(play, pickup.actor.params);
     }
 
     Matrix_Translate(pickup.actor.world.pos.x, pickup.actor.world.pos.y + bob, pickup.actor.world.pos.z, MTXMODE_NEW);
@@ -245,6 +264,68 @@ static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
     gSPDisplayList(POLY_OPA_DISP++, dList);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void SamusPickup_DrawMissileModel(PlayState* play, s32 count) {
+    Gfx* dList = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);
+    if (dList == nullptr) {
+        return;
+    }
+
+    const f32 scale = EXPANSION_MODEL_SCALE * ((count > 1) ? BUNDLE_SCALE : 1.0f);
+    const f32 ringRadius = (count > 1) ? (MISSILE_MODEL_HALF_WIDTH / sinf(static_cast<f32>(M_PI) / count)) : 0.0f;
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    for (s32 i = 0; i < count; i++) {
+        Matrix_Push();
+        Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+        if (count > 1) {
+            Matrix_RotateY(2.0f * static_cast<f32>(M_PI) * i / count, MTXMODE_APPLY);
+            Matrix_Translate(ringRadius, 0.0f, 0.0f, MTXMODE_APPLY);
+            Matrix_RotateZ(-BUNDLE_LEAN, MTXMODE_APPLY);
+        }
+        Matrix_Translate(0.0f, -MISSILE_MODEL_CENTER_Y, 0.0f, MTXMODE_APPLY);
+        gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        gSPDisplayList(POLY_OPA_DISP++, dList);
+        Matrix_Pop();
+    }
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void SamusPickup_DrawLargeEnergyModel(PlayState* play) {
+    Gfx* dList = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_ENERGY_DL_PATH);
+    if (dList == nullptr) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    SetEnergyShellColor(play, SAMUS_PICKUP_ENERGY_LARGE);
+    Matrix_Push();
+    Matrix_Scale(ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_OPA_DISP++, dList);
+    Matrix_Pop();
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void SamusPickup_SpawnPlacedEnergy(PlayState* play, f32 x, f32 y, f32 z, s32 collectibleFlag) {
+    if ((collectibleFlag != 0) && Flags_GetCollectible(play, collectibleFlag)) {
+        return;
+    }
+    Actor* actor = Actor_Spawn(&play->actorCtx, play, SamusPickup_GetActorId(), x, y + PLACED_PICKUP_HEIGHT, z, 0, 0, 0,
+                               SAMUS_PICKUP_ENERGY_LARGE);
+    if (actor == nullptr) {
+        return;
+    }
+    SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(actor);
+    pickup.permanent = true;
+    pickup.collectibleFlag = collectibleFlag;
 }
 
 // A missile expansion is the missile pickup tinted a pulsing bright orange, giving off sparkles.

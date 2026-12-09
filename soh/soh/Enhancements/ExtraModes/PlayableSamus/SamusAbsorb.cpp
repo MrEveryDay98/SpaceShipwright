@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <optional>
 
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -34,8 +35,12 @@ static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
 // Double Defense's text, shown when it's held up and in the Great Fairy's cutscene.
 static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
-// Nayru's Love's text, likewise.
+// The three spells' texts, likewise.
+static constexpr u16 DINS_FIRE_TEXT_ID = 0x00AD;
+static constexpr u16 FARORES_WIND_TEXT_ID = 0x00AE;
 static constexpr u16 NAYRUS_LOVE_TEXT_ID = 0x00AF;
+// The Light Arrows' text, shown in Zelda's cutscene when they aren't held up.
+static constexpr u16 LIGHT_ARROWS_TEXT_ID = 0x0072;
 // Any message id: the absorb text replaces it.
 static constexpr u16 SWORD_POWER_TEXT_ID = 0x000C;
 static constexpr f32 ITEM_CAMERA_DISTANCE = 150.0f;
@@ -96,7 +101,13 @@ typedef struct SamusAbsorbFlash {
             return "Samus absorbed the %rGolden Gauntlets%w!&%gPower Bombs%w acquired! Hold B while rolling to lay "
                    "one.";
         case ITEM_NAYRUS_LOVE:
-            return "Samus absorbed %bNayru's Love%w!&The %gSpring Ball%w lets her jump with %rA%w while rolling.";
+            return "Samus absorbed %bNayru's Love%w!&The %gSpeed Booster%w kicks in after running flat out in a "
+                   "straight line.";
+        case ITEM_DINS_FIRE:
+            return "Samus absorbed %rDin's Fire%w!&Release a full %rFire Beam%w charge on the ground to unleash a "
+                   "%rfire burst%w.";
+        case ITEM_FARORES_WIND:
+            return "Samus absorbed %gFarore's Wind%w!&Set a %gwarp point%w and return to it from the Items page.";
         case ITEM_BOOTS_HOVER:
             return "Samus absorbed the %rHover Boots%w!&The %gSpace Jump%w lets her jump again in midair.";
         case ITEM_BOW:
@@ -104,6 +115,11 @@ typedef struct SamusAbsorbFlash {
         case ITEM_ARROW_FIRE:
             return "Samus absorbed the %rFire Arrows%w!&The %rFire Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
+        case ITEM_ARROW_LIGHT:
+            return "Samus absorbed the %yLight Arrows%w!&The %yLight Beam%w is ready. Press %rA%w on them in the "
+                   "Items page.";
+        case ITEM_SWORD_KOKIRI:
+            return "Samus absorbed the %gKokiri Sword%w!&Her %gArm Cannon%w is online! Press %rB%w to fire.";
         case ITEM_ARROW_ICE:
             return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
@@ -149,23 +165,46 @@ static void ReplaceDoubleDefenseText(bool* loadFromMessageTable) {
     }
 }
 
-// Nayru's Love is the Spring Ball, held up and absorbed, or given in the Great Fairy's cutscene.
-static void ReplaceNayrusLoveText(bool* loadFromMessageTable) {
-    if (GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) {
-        CustomMessage msg("You got %bNayru's Love%w!");
-        msg.AutoFormat(ITEM_NAYRUS_LOVE);
-        LoadText(msg, loadFromMessageTable);
-    } else {
-        CustomMessage msg("Your suit gained the %gSpring Ball%w! Press %rA%w while rolling in the Morph Ball to jump.");
-        msg.AutoFormat(ITEM_NAYRUS_LOVE);
-        LoadText(msg, loadFromMessageTable);
+struct SpellText {
+    u16 textId;
+    ItemID item;
+    const char* got;
+    const char* gained;
+    bool flashInCutscene;
+};
+
+static s16 SamusAbsorbFlash_GetActorId();
+
+// Each of these is held up and absorbed, or given in a cutscene (a Great Fairy's, or Zelda's for the Light Arrows).
+static constexpr std::array<SpellText, 4> SPELL_TEXTS = { {
+    { DINS_FIRE_TEXT_ID, ITEM_DINS_FIRE, "You got %rDin's Fire%w!",
+      "Your suit gained a %rfire burst%w! Release a full %rFire Beam%w charge on the ground to unleash it.", false },
+    { FARORES_WIND_TEXT_ID, ITEM_FARORES_WIND, "You got %gFarore's Wind%w!",
+      "Your suit can now hold a %gwarp point%w! Set it and return to it from the Items page.", false },
+    { NAYRUS_LOVE_TEXT_ID, ITEM_NAYRUS_LOVE, "You got %bNayru's Love%w!",
+      "Your suit gained the %gSpeed Booster%w! Run flat out in a straight line to charge it.", false },
+    { LIGHT_ARROWS_TEXT_ID, ITEM_ARROW_LIGHT, "You got the %yLight Arrows%w!",
+      "Samus absorbed the %yLight Arrows%w! The %yLight Beam%w is ready. Press %rA%w on them in the Items page.",
+      true },
+} };
+
+static void ReplaceSpellText(const SpellText& spell, bool* loadFromMessageTable) {
+    const bool holdingUp = GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM;
+    CustomMessage msg(holdingUp ? spell.got : spell.gained);
+    msg.AutoFormat(spell.item);
+    LoadText(msg, loadFromMessageTable);
+    if (!holdingUp && spell.flashInCutscene) {
+        const Vec3f& pos = GET_PLAYER(gPlayState)->actor.world.pos;
+        Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusAbsorbFlash_GetActorId(), pos.x, pos.y, pos.z, 0, 0, 0, 0);
     }
 }
 
 static void ReplaceAbsorbText(uint16_t* textId, bool* loadFromMessageTable) {
-    if ((*textId == NAYRUS_LOVE_TEXT_ID) && IsSamus() && (sStep != AbsorbStep::Telling)) {
-        ReplaceNayrusLoveText(loadFromMessageTable);
-        return;
+    for (const SpellText& spell : SPELL_TEXTS) {
+        if ((*textId == spell.textId) && IsSamus() && (sStep != AbsorbStep::Telling)) {
+            ReplaceSpellText(spell, loadFromMessageTable);
+            return;
+        }
     }
     if ((*textId == DOUBLE_DEFENSE_TEXT_ID) && IsSamus() && (sStep != AbsorbStep::Telling)) {
         ReplaceDoubleDefenseText(loadFromMessageTable);
@@ -303,6 +342,10 @@ bool SamusAbsorb_IsHoldingBack(int32_t item) {
 static void QueueAbsorb(GetItemEntry itemEntry) {
     const s32 item = AbsorbedItem(itemEntry);
     if ((AbsorbText(item) == nullptr) || !IsSamus()) {
+        return;
+    }
+    // Zelda's cutscene shows the Light Arrows' absorb in its own text box.
+    if ((item == ITEM_ARROW_LIGHT) && (gPlayState->csCtx.state != CS_STATE_IDLE)) {
         return;
     }
     sItem = item;

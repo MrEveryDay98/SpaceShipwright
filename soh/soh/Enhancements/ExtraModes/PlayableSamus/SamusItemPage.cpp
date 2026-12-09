@@ -7,6 +7,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFaroresWind.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPauseUi.h"
@@ -23,10 +24,13 @@ extern "C" {
 extern const char* _gAmmoDigit0Tex[];
 }
 
-// Samus's Select Item page: the items she can put on C, her beams, and the D-pad items, each boxed off.
+// Samus's Select Item page: the items she can put on C, her Farore's Wind warp point, her beams, and the D-pad items.
 // Page units (y up, before offsetY).
 static constexpr s32 GRID_COLUMNS = 7;
 static constexpr s32 GRID_CELLS = GRID_COLUMNS * 2;
+static constexpr s32 ITEM_CELLS = GRID_CELLS - 2;
+static constexpr s32 TRADE_CELL = ITEM_CELLS - 1;
+static constexpr f32 WARP_MARK_SIZE = 4.0f;
 static constexpr f32 GRID_LEFT = -105.0f;
 static constexpr f32 GRID_TOP = 60.0f;
 static constexpr f32 PITCH = 30.0f;
@@ -61,6 +65,7 @@ static constexpr Color_RGB8 HEADING_COLOR = { 239, 159, 39 };
 
 enum class EntryKind : u8 {
     Item,
+    Warp,
     Beam,
     Dpad,
 };
@@ -78,11 +83,17 @@ struct EntryInfo {
     const char* icon = nullptr;
     std::string_view name;
     u8 slot = SLOT_NONE;
+    bool greyed = false;
 };
 
 [[nodiscard]] static constexpr Entry GridEntry(s32 cell) {
     return { EntryKind::Item, cell, GRID_LEFT + (cell % GRID_COLUMNS) * PITCH,
              GRID_TOP - (cell / GRID_COLUMNS) * PITCH };
+}
+
+[[nodiscard]] static constexpr Entry WarpEntry(s32 index) {
+    const Entry cell = GridEntry(ITEM_CELLS + index);
+    return { EntryKind::Warp, index, cell.left, cell.top };
 }
 
 [[nodiscard]] static constexpr Entry BeamEntry(SamusBeamKind beam) {
@@ -103,8 +114,8 @@ static constexpr std::array<Entry, GRID_CELLS + 6> ENTRIES = { {
     GridEntry(9),
     GridEntry(10),
     GridEntry(11),
-    GridEntry(12),
-    GridEntry(13),
+    WarpEntry(0),
+    WarpEntry(1),
     BeamEntry(SamusBeamKind::Power),
     BeamEntry(SamusBeamKind::Ice),
     BeamEntry(SamusBeamKind::Fire),
@@ -113,10 +124,9 @@ static constexpr std::array<Entry, GRID_CELLS + 6> ENTRIES = { {
     { EntryKind::Dpad, 1, OCARINA_LEFT, BOX_CELL_TOP },
 } };
 
-// The inventory slots of the story items after Samus's three abilities; the last cell stays empty.
-static constexpr std::array<u8, GRID_CELLS - 3> STORY_SLOTS = {
-    SLOT_BOMBCHU,  SLOT_BOOMERANG, SLOT_BEAN,        SLOT_STICK,       SLOT_BOTTLE_1, SLOT_BOTTLE_2,
-    SLOT_BOTTLE_3, SLOT_BOTTLE_4,  SLOT_TRADE_ADULT, SLOT_TRADE_CHILD, SLOT_NONE,
+// The inventory slots of the story items after Samus's three abilities, before the shared trade item cell.
+static constexpr std::array<u8, TRADE_CELL - 3> STORY_SLOTS = {
+    SLOT_BOMBCHU, SLOT_BOOMERANG, SLOT_BEAN, SLOT_STICK, SLOT_BOTTLE_1, SLOT_BOTTLE_2, SLOT_BOTTLE_3, SLOT_BOTTLE_4,
 };
 
 static size_t sCursor = GRID_CELLS;
@@ -127,6 +137,15 @@ static size_t sCursor = GRID_CELLS;
         return {};
     }
     return { true, item, SamusItems_Icon(icon), name, slot };
+}
+
+[[nodiscard]] static EntryInfo StoryInfo(u8 slot) {
+    const s32 item = gSaveContext.inventory.items[slot];
+    if ((item == ITEM_NONE) || (item == ITEM_SOLD_OUT) || SamusItems_IsUnequippable(item) ||
+        !CHECK_AGE_REQ_SLOT(slot)) {
+        return {};
+    }
+    return { true, item, static_cast<const char*>(gItemIcons[item]), {}, slot };
 }
 
 [[nodiscard]] static EntryInfo GridInfo(s32 cell) {
@@ -140,19 +159,28 @@ static size_t sCursor = GRID_CELLS;
         case 2:
             return AbilityInfo(SamusAbility::GrappleBeam, INV_CONTENT(ITEM_HOOKSHOT), SamusIcon::Grapple,
                                "Grapple Beam", SLOT_HOOKSHOT);
-        default: {
-            const u8 slot = STORY_SLOTS[cell - 3];
-            if (slot == SLOT_NONE) {
-                return {};
-            }
-            const s32 item = gSaveContext.inventory.items[slot];
-            if ((item == ITEM_NONE) || (item == ITEM_SOLD_OUT) || SamusItems_IsUnequippable(item) ||
-                !CHECK_AGE_REQ_SLOT(slot)) {
-                return {};
-            }
-            return { true, item, static_cast<const char*>(gItemIcons[item]), {}, slot };
+        // Only one trade sequence is usable in an era, so the two share a cell.
+        case TRADE_CELL: {
+            const EntryInfo adult = StoryInfo(SLOT_TRADE_ADULT);
+            return adult.shown ? adult : StoryInfo(SLOT_TRADE_CHILD);
         }
+        default:
+            return StoryInfo(STORY_SLOTS[cell - 3]);
     }
+}
+
+[[nodiscard]] static EntryInfo WarpInfo(s32 index) {
+    if (INV_CONTENT(ITEM_FARORES_WIND) != ITEM_FARORES_WIND) {
+        return {};
+    }
+    const char* icon = static_cast<const char*>(gItemIcons[ITEM_FARORES_WIND]);
+    if (index == 0) {
+        return { true, ITEM_NONE, icon, "Warp Point: A to set here" };
+    }
+    if (!SamusFaroresWind_IsSet()) {
+        return { true, ITEM_NONE, icon, "Warp Point: none set", SLOT_NONE, true };
+    }
+    return { true, ITEM_NONE, icon, "Warp Point: A to return" };
 }
 
 [[nodiscard]] static Color_RGBA8 BeamColor(SamusBeamKind beam) {
@@ -200,6 +228,8 @@ static size_t sCursor = GRID_CELLS;
     switch (entry.kind) {
         case EntryKind::Item:
             return GridInfo(entry.index);
+        case EntryKind::Warp:
+            return WarpInfo(entry.index);
         case EntryKind::Beam:
             return BeamInfo(static_cast<SamusBeamKind>(entry.index));
         default:
@@ -257,12 +287,17 @@ static void TryEquip(PlayState* play, const Entry& entry, const EntryInfo& info)
     }
 }
 
-static void SelectBeam(const Entry& entry) {
-    if (entry.kind != EntryKind::Beam) {
+[[nodiscard]] static bool UseWarpPoint(PlayState* play, s32 index) {
+    return (index == 0) ? SamusFaroresWind_SetWarpPoint(play) : SamusFaroresWind_RequestReturn(play);
+}
+
+static void Select(PlayState* play, const Entry& entry) {
+    if (entry.kind == EntryKind::Beam) {
+        SamusAbilities_SetBeam(static_cast<SamusBeamKind>(entry.index));
+    } else if ((entry.kind != EntryKind::Warp) || !UseWarpPoint(play, entry.index)) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    SamusAbilities_SetBeam(static_cast<SamusBeamKind>(entry.index));
     SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
 }
 
@@ -277,7 +312,7 @@ static void UpdateInput(PlayState* play) {
     } else if (CHECK_BTN_ANY(pressed, EQUIP_BUTTONS)) {
         TryEquip(play, ENTRIES[sCursor], InfoOf(ENTRIES[sCursor]));
     } else if (CHECK_BTN_ALL(pressed, BTN_A)) {
-        SelectBeam(ENTRIES[sCursor]);
+        Select(play, ENTRIES[sCursor]);
     }
 }
 
@@ -300,6 +335,20 @@ static void AddBox(SamusPauseCanvas& canvas, f32 left, f32 right) {
         { left, BOX_BOTTOM + BOX_CHAMFER },  { left, BOX_TOP - BOX_CHAMFER },
     };
     canvas.Outline(corners, ARRAY_COUNT(corners), 1.0f, BOX_COLOR);
+}
+
+// An amber pin in the corner: pointing down to set the warp point, up to return to it.
+static void AddWarpMark(SamusPauseCanvas& canvas, const Entry& entry) {
+    const f32 right = entry.left + CELL_SIZE - 3.0f;
+    const f32 bottom = entry.top - CELL_SIZE + 3.0f;
+    const f32 left = right - WARP_MARK_SIZE * 2.0f;
+    const f32 top = bottom + WARP_MARK_SIZE * 2.0f;
+    const f32 middle = right - WARP_MARK_SIZE;
+    if (entry.index == 0) {
+        canvas.Triangle({ left, top }, { right, top }, { middle, bottom }, AMBER_COLOR);
+    } else {
+        canvas.Triangle({ middle, top }, { right, bottom }, { left, bottom }, AMBER_COLOR);
+    }
 }
 
 // The D-pad's left and right arms are lit for the Lens and the Ocarina.
@@ -333,6 +382,8 @@ static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.si
                 SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f,
                                        { color.r, color.g, color.b, static_cast<u8>(140 + 115 * pulse) });
             }
+        } else if (entry.kind == EntryKind::Warp) {
+            AddWarpMark(canvas, entry);
         } else if ((entry.kind == EntryKind::Item) && IsOnCButton(info)) {
             SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f, EQUIPPED_COLOR);
         }
@@ -352,7 +403,7 @@ static void DrawIcons(PlayState* play, const std::array<EntryInfo, ENTRIES.size(
             SamusPauseUi_DrawIcon(play,
                                   SamusPauseUi_IconQuad(play, entry.left + ICON_INSET, entry.top - ICON_INSET,
                                                         CELL_SIZE - ICON_INSET * 2.0f),
-                                  infos[i].icon, false);
+                                  infos[i].icon, infos[i].greyed);
         }
     }
 }
@@ -385,7 +436,7 @@ static void DrawAmmoCount(PlayState* play, const Entry& entry, s32 count, bool f
 }
 
 static void DrawAmmo(PlayState* play, const std::array<EntryInfo, ENTRIES.size()>& infos) {
-    for (size_t i = 0; i < GRID_CELLS; i++) {
+    for (size_t i = 0; i < ITEM_CELLS; i++) {
         const EntryInfo& info = infos[i];
         if (!info.shown) {
             continue;

@@ -103,10 +103,10 @@ static const std::array<AbilitySwitch, 8> ABILITIES = { {
     { SamusAbility::MorphBall, gItemIconDekuNutTex, "Morph Ball" },
     { SamusAbility::Bombs, nullptr, "Bombs" },
     { SamusAbility::PowerBomb, gItemIconGoldenGauntletsTex, "Power Bomb" },
-    { SamusAbility::SpringBall, gItemIconNayrusLoveTex, "Spring Ball" },
+    { SamusAbility::SpringBall, gItemIconMaskBunnyHoodTex, "Spring Ball" },
     { SamusAbility::SpaceJump, gItemIconBootsHoverTex, "Space Jump" },
     { SamusAbility::ScrewAttack, gItemIconFaroresWindTex, "Screw Attack" },
-    { SamusAbility::SpeedBooster, gItemIconMaskBunnyHoodTex, "Speed Booster" },
+    { SamusAbility::SpeedBooster, gItemIconNayrusLoveTex, "Speed Booster" },
 } };
 
 [[nodiscard]] static constexpr Slot EntrySlot(SlotKind kind, f32 top) {
@@ -173,7 +173,10 @@ static size_t sCursor = 0;
             return { true, nullptr, "Beam Power: 200%", false,
                      gSaveContext.bgsFlag ? "Absorbed the Biggoron's Sword" : "Absorbed the Giant's Knife" };
         default:
-            return { true, nullptr, "Beam Power: 50%", false, "No sword absorbed yet" };
+            if (!SamusAbilities_HasArmCannon()) {
+                return { true, nullptr, "Arm Cannon: offline", false, "Find a sword to power it" };
+            }
+            return { true, nullptr, "Beam Power: 50%", false, "Absorbed the Kokiri Sword" };
     }
 }
 
@@ -246,7 +249,7 @@ static size_t sCursor = 0;
             return { CUR_UPG_VALUE(UPG_STRENGTH) >= 3, gItemIconGoldenGauntletsTex, "Golden Gauntlets: Power Bomb" };
         case 6:
             return { INV_CONTENT(ITEM_NAYRUS_LOVE) == ITEM_NAYRUS_LOVE, ItemIcon(ITEM_NAYRUS_LOVE),
-                     "Nayru's Love: Spring Ball" };
+                     "Nayru's Love: Speed Booster" };
         case 7:
             return { gSaveContext.isDoubleDefenseAcquired != 0, ItemIcon(ITEM_HEART_CONTAINER),
                      "Double Defense: Screw Attack" };
@@ -263,10 +266,11 @@ static size_t sCursor = 0;
             return { bag > 0, ItemIcon(ITEM_BOMB_BAG_20 + std::max(bag, 1) - 1), "Bomb Bag: Bombs" };
         }
         case 12:
-            return { INV_CONTENT(ITEM_DINS_FIRE) == ITEM_DINS_FIRE, ItemIcon(ITEM_DINS_FIRE), "Din's Fire" };
+            return { INV_CONTENT(ITEM_DINS_FIRE) == ITEM_DINS_FIRE, ItemIcon(ITEM_DINS_FIRE),
+                     "Din's Fire: Fire Burst" };
         default:
             return { INV_CONTENT(ITEM_FARORES_WIND) == ITEM_FARORES_WIND, ItemIcon(ITEM_FARORES_WIND),
-                     "Farore's Wind" };
+                     "Farore's Wind: Warp Point" };
     }
 }
 

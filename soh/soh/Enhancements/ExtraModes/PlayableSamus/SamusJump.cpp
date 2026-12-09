@@ -22,6 +22,7 @@ extern "C" {
 #include "objects/gameplay_keep/gameplay_keep.h"
 extern PlayState* gPlayState;
 void Player_Action_8084411C(Player* thisx, PlayState* play);
+void Player_Action_Idle(Player* thisx, PlayState* play);
 }
 
 // About 50 units high with the player's gravity of -1.
@@ -70,6 +71,8 @@ static s16 sSpinAngle = 0;
 static s16 sSpinDirection = 1;
 // Space jumps never take Samus higher than MAX_SPACE_JUMP_HEIGHT above where she left the ground.
 static f32 sSpaceJumpCeilingY = 0.0f;
+static bool sWasAirborne = false;
+static f32 sAirSpeed = 0.0f;
 
 [[nodiscard]] static LinkAnimationHeader* RollAnimation() {
     return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_normal_landing_roll));
@@ -331,10 +334,39 @@ static void UpdateSpin() {
     }
 }
 
+// Landing drops the player into the idle action, which slows her before she runs again. With the stick held she keeps
+// her air speed instead, topped up by the idle action's next slowdown so the run starts at full speed.
+static void KeepSpeedOnLanding() {
+    Player& player = *GET_PLAYER(gPlayState);
+    if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime) || MorphBall_IsActive()) {
+        sWasAirborne = false;
+        return;
+    }
+
+    if (!(player.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
+        sWasAirborne = player.actionFunc == Player_Action_8084411C;
+        sAirSpeed = player.linearVelocity;
+        return;
+    }
+    if (!sWasAirborne) {
+        return;
+    }
+    sWasAirborne = false;
+
+    f32 stickMagnitude;
+    s16 stickAngle;
+    func_80077D10(&stickMagnitude, &stickAngle, &gPlayState->state.input[0]);
+    if ((player.actionFunc != Player_Action_Idle) || (stickMagnitude < AIR_STEER_DEADZONE) || IsHeldByMetroid(player)) {
+        return;
+    }
+    player.linearVelocity = std::max(player.linearVelocity, sAirSpeed + REG(43) / 100.0f);
+}
+
 static void ResetJump(void* actor) {
     sJumping = false;
     sSpinning = false;
     sShotInAir = false;
+    sWasAirborne = false;
     SamusAudio_StopLoop(SamusLoop::Spin);
 }
 
@@ -356,6 +388,7 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FallWhileHeld);
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, KeepSpeedOnLanding);
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetJump);
     COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, MirrorSpinPose);
 }

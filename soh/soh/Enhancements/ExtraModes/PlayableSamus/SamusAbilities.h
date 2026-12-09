@@ -26,7 +26,7 @@ enum class SamusBeamKind : uint8_t {
 };
 
 // Missiles are owned once the Bow is found, the grapple beam once the Hookshot is found, super missiles once the Hammer
-// is, the long beam once the Slingshot is, power bombs once the Golden Gauntlets are and the spring ball once Nayru's
+// is, the long beam once the Slingshot is, power bombs once the Golden Gauntlets are and the speed booster once Nayru's
 // Love is.
 [[nodiscard]] bool SamusAbilities_Owns(SamusAbility ability);
 // Owned and switched on in the pause menu; the C button abilities can't be switched off.
@@ -47,6 +47,8 @@ enum class SamusSwordPower : uint8_t {
 
 // The highest tier the owned swords give.
 [[nodiscard]] SamusSwordPower SamusAbilities_GetOwnedSwordPower();
+// The arm cannon only fires once a sword is owned.
+[[nodiscard]] bool SamusAbilities_HasArmCannon();
 // The tier Samus has absorbed so far, which her beam uses. A file starts with what its swords give.
 [[nodiscard]] SamusSwordPower SamusAbilities_GetSwordPower();
 void SamusAbilities_SetSwordPower(SamusSwordPower power);

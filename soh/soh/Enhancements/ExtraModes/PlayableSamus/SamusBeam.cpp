@@ -50,18 +50,23 @@ struct SamusShotInfo {
     s16 impactLightRadius;
 };
 
-// Beams also carry the slingshot flag so slingshot targets react; damage tables use the highest flag, so damage is
-// unchanged. Super missiles also count as hammer hits; enemies take 4x explosive damage instead (SamusMissileHits).
+// Beams are also Master Sword slashes, so whatever only a sword can hit accepts them, and slingshot shots, so slingshot
+// targets react. Damage tables use the highest flag: the Power Beam does slash damage, the others keep their element.
+// Fire shots leave out the slingshot, like the Fire Arrows: shells that deflect slingshot shots, such as a Freezard's,
+// would otherwise block them. Super missiles also count as hammer hits; enemies take a multiple of the explosive damage
+// instead (SamusMissileHits).
+static constexpr u32 BEAM_FLAGS = DMG_SLASH_MASTER | DMG_SLINGSHOT;
+static constexpr u32 FIRE_BEAM_FLAGS = DMG_ARROW_FIRE | DMG_SLASH_MASTER;
 static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
-    { DMG_ARROW_NORMAL | DMG_SLINGSHOT, 10.0f, 80.0f, { 255, 255, 200 }, { 255, 140, 0 }, 220, 90, 160 },
-    { DMG_SPIN_MASTER | DMG_SLINGSHOT, 25.0f, 200.0f, { 255, 255, 255 }, { 255, 210, 40 }, 320, 160, 420 },
+    { DMG_ARROW_NORMAL | BEAM_FLAGS, 10.0f, 80.0f, { 255, 255, 200 }, { 255, 140, 0 }, 220, 90, 160 },
+    { DMG_SPIN_MASTER | BEAM_FLAGS, 25.0f, 200.0f, { 255, 255, 255 }, { 255, 210, 40 }, 320, 160, 420 },
     { DMG_EXPLOSIVE, 10.0f, 70.0f, { 255, 230, 200 }, { 255, 30, 0 }, 200, 100, 360 },
     { DMG_EXPLOSIVE | DMG_HAMMER_SWING, 14.0f, 100.0f, { 230, 255, 200 }, { 80, 255, 40 }, 260, 130, 480 },
-    { DMG_ARROW_ICE | DMG_SLINGSHOT, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
-    { DMG_ARROW_ICE | DMG_SLINGSHOT, 25.0f, 200.0f, { 255, 255, 255 }, { 110, 200, 255 }, 320, 160, 420 },
-    { DMG_ARROW_FIRE | DMG_SLINGSHOT, 10.0f, 50.0f, { 255, 220, 90 }, { 255, 40, 0 }, 220, 110, 200 },
-    { DMG_ARROW_FIRE | DMG_SLINGSHOT, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
-    { DMG_ARROW_LIGHT | DMG_SLINGSHOT, 8.0f, 60.0f, { 255, 255, 240 }, { 255, 230, 120 }, 260, 140, 220 },
+    { DMG_ARROW_ICE | BEAM_FLAGS, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
+    { DMG_ARROW_ICE | BEAM_FLAGS, 25.0f, 200.0f, { 255, 255, 255 }, { 110, 200, 255 }, 320, 160, 420 },
+    { FIRE_BEAM_FLAGS, 10.0f, 50.0f, { 255, 220, 90 }, { 255, 40, 0 }, 220, 110, 200 },
+    { FIRE_BEAM_FLAGS, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
+    { DMG_ARROW_LIGHT | BEAM_FLAGS, 8.0f, 60.0f, { 255, 255, 240 }, { 255, 230, 120 }, 260, 140, 220 },
 };
 
 [[nodiscard]] static constexpr SamusShotInfo WithColors(SamusShotInfo info, Color_RGB8 primColor, Color_RGB8 envColor) {
@@ -101,6 +106,8 @@ static constexpr f32 SUPER_MISSILE_MODEL_SCALE = 0.3f;
 static constexpr f32 MISSILE_MODEL_TIP_Y = 98.0f;
 static constexpr f32 MISSILE_MODEL_LENGTH = 126.0f;
 static constexpr s32 MISSILE_SMOKE_PUFFS = 3;
+static constexpr s32 MISSILE_LAUNCH_SMOKE_PUFFS = 8;
+static constexpr s32 MISSILE_LAUNCH_SPARKS = 10;
 static constexpr s32 ICE_TRAIL_SPARKLES = 2;
 static constexpr s32 CHARGED_ICE_TRAIL_SPARKLES = 5;
 static constexpr s32 ICE_IMPACT_SHARDS = 7;
@@ -362,6 +369,16 @@ static void SamusBeam_SpawnMissileExplosion(SamusBeam& beam, PlayState* play) {
     SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 40, NA_SE_IT_BOMB_EXPLOSION);
 }
 
+[[nodiscard]] static Color_RGBA8 MissileSparkPrimColor(const SamusBeam& beam) {
+    return (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) ? Color_RGBA8{ 230, 255, 210, 255 }
+                                                           : Color_RGBA8{ 255, 245, 200, 255 };
+}
+
+[[nodiscard]] static Color_RGBA8 MissileSparkEnvColor(const SamusBeam& beam) {
+    return (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) ? Color_RGBA8{ 80, 255, 40, 255 }
+                                                           : Color_RGBA8{ 255, 110, 0, 255 };
+}
+
 static void SamusBeam_SpawnMissileTrail(SamusBeam& beam, PlayState* play) {
     static Vec3f smokeVelocity = { 0.0f, 0.6f, 0.0f };
     static Vec3f smokeAccel = { 0.0f, 0.1f, 0.0f };
@@ -387,6 +404,51 @@ static void SamusBeam_SpawnMissileTrail(SamusBeam& beam, PlayState* play) {
     tail.y = beam.actor.world.pos.y - beam.actor.velocity.y * tailOffset;
     tail.z = beam.actor.world.pos.z - beam.actor.velocity.z * tailOffset;
     func_8002836C(play, &tail, &flameVelocity, &flameVelocity, &flamePrimColor, &flameEnvColor, 80, 0, 6);
+
+    Color_RGBA8 sparkPrimColor = MissileSparkPrimColor(beam);
+    Color_RGBA8 sparkEnvColor = MissileSparkEnvColor(beam);
+    Vec3f sparkVelocity = { Rand_CenteredFloat(2.0f), Rand_CenteredFloat(2.0f), Rand_CenteredFloat(2.0f) };
+    Vec3f sparkAccel = { 0.0f, -0.2f, 0.0f };
+    EffectSsKiraKira_SpawnDispersed(play, &tail, &sparkVelocity, &sparkAccel, &sparkPrimColor, &sparkEnvColor,
+                                    (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) ? 1600 : 1100, 8);
+}
+
+// A super missile's launch burst is bigger, green and shakes the view.
+static void SamusBeam_SpawnMissileLaunch(SamusBeam& beam, PlayState* play) {
+    static Vec3f smokeAccel = { 0.0f, 0.08f, 0.0f };
+    static Color_RGBA8 smokePrimColor = { 220, 220, 220, 255 };
+    static Color_RGBA8 smokeEnvColor = { 100, 100, 100, 255 };
+    const bool super = beam.actor.params == SAMUS_SHOT_SUPER_MISSILE;
+    Vec3f& pos = beam.actor.world.pos;
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Color_RGBA8 primColor = MissileSparkPrimColor(beam);
+    Color_RGBA8 envColor = MissileSparkEnvColor(beam);
+    const f32 speed = std::max(Math3D_Vec3fMagnitude(&beam.actor.velocity), 1.0f);
+    const Vec3f back = { -beam.actor.velocity.x / speed, -beam.actor.velocity.y / speed,
+                         -beam.actor.velocity.z / speed };
+
+    EffectSsHitMark_SpawnCustomScale(play, 0, super ? 250 : 150, &pos);
+    EffectSsBlast_Spawn(play, &pos, &zero, &zero, &primColor, &envColor, super ? 80 : 50, super ? 350 : 220, 30,
+                        super ? 8 : 6);
+    for (s32 i = 0; i < MISSILE_LAUNCH_SMOKE_PUFFS; i++) {
+        const f32 push = 1.0f + Rand_ZeroFloat(2.5f);
+        Vec3f velocity = { back.x * push + Rand_CenteredFloat(2.0f), back.y * push + Rand_CenteredFloat(2.0f) + 0.4f,
+                           back.z * push + Rand_CenteredFloat(2.0f) };
+        func_8002836C(play, &pos, &velocity, &smokeAccel, &smokePrimColor, &smokeEnvColor, super ? 220 : 150, 15, 16);
+    }
+    for (s32 i = 0; i < MISSILE_LAUNCH_SPARKS; i++) {
+        const f32 push = 2.0f + Rand_ZeroFloat(4.0f);
+        Vec3f velocity = { back.x * push + Rand_CenteredFloat(4.0f), back.y * push + Rand_CenteredFloat(4.0f),
+                           back.z * push + Rand_CenteredFloat(4.0f) };
+        Vec3f accel = { 0.0f, -0.3f, 0.0f };
+        EffectSsKiraKira_SpawnDispersed(play, &pos, &velocity, &accel, &primColor, &envColor, super ? 2500 : 1800, 10);
+    }
+    if (super) {
+        const s16 quake = Quake_Add(GET_ACTIVE_CAM(play), 3);
+        Quake_SetSpeed(quake, -0x3CB0);
+        Quake_SetQuakeValues(quake, 2, 0, 0, 0);
+        Quake_SetCountdown(quake, 5);
+    }
 }
 
 // A beam without the Long Beam fades out at the end of its short range.
@@ -600,6 +662,9 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
 
     // The first frame holds at the muzzle so the flash is drawn at the gun.
     if (beam.age++ == 0) {
+        if (IsMissile(beam)) {
+            SamusBeam_SpawnMissileLaunch(beam, play);
+        }
         SamusBeam_UpdateFlightLight(beam);
         return;
     }
@@ -782,7 +847,12 @@ static void SamusBeam_Draw(Actor* thisx, PlayState* play) {
     }
 
     if (IsMissile(beam)) {
-        Gfx* missileDL = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);
+        Gfx* missileDL = (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE)
+                             ? ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_SUPER_MISSILE_DL_PATH)
+                             : nullptr;
+        if (missileDL == nullptr) {
+            missileDL = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MISSILE_DL_PATH);
+        }
         if (missileDL != nullptr) {
             SamusBeam_DrawMissileModel(beam, play, missileDL);
             return;
@@ -837,8 +907,7 @@ static std::vector<Actor*> sWoundedOctoroks;
     return true;
 }
 
-// Enemies that shrug off arrows but not swords, like Redeads, take a beam shot as a Master Sword slash: the beam's
-// power comes from the swords.
+// Enemies that shrug off an elemental beam's arrow but not swords, like Redeads, take the shot as a Master Sword slash.
 static void TakeShotAsSlash(Actor& target) {
     static constexpr size_t MASTER_SLASH_ENTRY = 9;
     const DamageTable* table = target.colChkInfo.damageTable;

@@ -38,7 +38,8 @@ static bool sWaterWalking = false;
     return EQUIP_VALUE_TUNIC_KOKIRI;
 }
 
-// The Hover Boots become the Space Jump, so Samus never wears them either.
+// The Hover Boots become the Space Jump, so Samus never wears them either. The Iron Boots aren't in her game: outside
+// the randomizer a save that has them loses them, and randomizer seeds made with the mod on leave them out.
 static void WearSuitAndBoots() {
     if (gPlayState == nullptr) {
         return;
@@ -54,7 +55,12 @@ static void WearSuitAndBoots() {
         Inventory_ChangeEquipment(EQUIP_TYPE_TUNIC, static_cast<u16>(suit));
         changed = true;
     }
-    if (CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS) == EQUIP_VALUE_BOOTS_HOVER) {
+    if (!IS_RANDO && CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON)) {
+        gSaveContext.inventory.equipment &= ~OWNED_EQUIP_FLAG(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON);
+    }
+    const s32 boots = CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS);
+    if ((boots == EQUIP_VALUE_BOOTS_HOVER) ||
+        ((boots == EQUIP_VALUE_BOOTS_IRON) && !CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON))) {
         Inventory_ChangeEquipment(EQUIP_TYPE_BOOTS, EQUIP_VALUE_BOOTS_KOKIRI);
         changed = true;
     }
@@ -65,6 +71,10 @@ static void WearSuitAndBoots() {
 
 bool SamusSuits_IsWaterWalking() {
     return sWaterWalking;
+}
+
+bool SamusSuits_GravitySuitReplacesIronBoots() {
+    return CVAR_PLAYABLE_SAMUS_VALUE != 0;
 }
 
 static void ToggleWaterWalking() {

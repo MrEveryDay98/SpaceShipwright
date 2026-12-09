@@ -15,6 +15,8 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+void Player_Action_Roll(Player* thisx, PlayState* play);
+void Player_Action_Idle(Player* thisx, PlayState* play);
 }
 
 // Running flat out in a straight line for about 2 seconds starts the boost, which ramps up to twice the run speed.
@@ -26,6 +28,8 @@ static constexpr f32 MIN_STICK = 48.0f;
 static constexpr s16 MAX_TURN_PER_FRAME = 0x600;
 // Landing from a boosted jump may slow her for a moment; the boost doesn't need the run speed during this.
 static constexpr s32 LANDING_GRACE_FRAMES = 10;
+// The roll eases its speed down by this much a frame toward its own, slower target.
+static constexpr f32 ROLL_SLOWDOWN = 1.5f;
 static constexpr u32 BLOCKING_STATE1 = PLAYER_STATE1_IN_WATER | PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_CARRYING_ACTOR |
                                        PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS |
                                        PLAYER_STATE1_PARALLEL | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_IN_CUTSCENE;
@@ -34,6 +38,7 @@ static s32 sRunFrames = 0;
 static s16 sLastYaw = 0;
 static bool sBoostedInAir = false;
 static s32 sLandingGraceFrames = 0;
+static bool sWasRolling = false;
 
 bool SamusSpeedBooster_IsBoosting() {
     return sRunFrames >= CHARGE_FRAMES;
@@ -64,17 +69,38 @@ f32 SamusSpeedBooster_SpeedFactor() {
            (player.linearVelocity >= MIN_RUN_FRACTION * (R_RUN_SPEED_LIMIT / 100.0f));
 }
 
-// A boost carries through a jump or a fall and on into the run after landing, unless something interrupts it.
+[[nodiscard]] static bool IsRolling(const Player& player) {
+    return (player.actionFunc == Player_Action_Roll) && !player.av2.bonked;
+}
+
+// A boost carries through a jump or a fall, a landing roll and on into the run after landing, unless something
+// interrupts it.
 [[nodiscard]] static bool KeepsBoost(const Player& player) {
-    if (!SamusSpeedBooster_IsBoosting() || !IsHoldingCourse(player)) {
+    const bool bonked = (player.actionFunc == Player_Action_Roll) && player.av2.bonked;
+    if (!SamusSpeedBooster_IsBoosting() || !IsHoldingCourse(player) || bonked) {
         return false;
     }
-    return !(player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) || (sLandingGraceFrames > 0);
+    return !(player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) || IsRolling(player) || (sLandingGraceFrames > 0);
+}
+
+// The landing roll keeps the boosted speed, topped up by the next frame's slowdown: the roll's own, or the idle
+// action's that it ends in before she runs again.
+static void BoostRoll(Player& player) {
+    const bool rolling = IsRolling(player);
+    if (SamusSpeedBooster_IsBoosting()) {
+        const f32 boostedSpeed = (R_RUN_SPEED_LIMIT / 100.0f) * SamusSpeedBooster_SpeedFactor();
+        if (rolling) {
+            player.linearVelocity = std::max(player.linearVelocity, boostedSpeed + ROLL_SLOWDOWN);
+        } else if (sWasRolling && (player.actionFunc == Player_Action_Idle)) {
+            player.linearVelocity = std::max(player.linearVelocity, boostedSpeed + REG(43) / 100.0f);
+        }
+    }
+    sWasRolling = rolling;
 }
 
 static void UpdateSpeedBooster() {
-    const Player& player = *GET_PLAYER(gPlayState);
-    const bool grounded = player.actor.bgCheckFlags & BGCHECKFLAG_GROUND;
+    Player& player = *GET_PLAYER(gPlayState);
+    const bool grounded = (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !IsRolling(player);
 
     if (grounded && sBoostedInAir) {
         sLandingGraceFrames = LANDING_GRACE_FRAMES;
@@ -98,6 +124,7 @@ static void UpdateSpeedBooster() {
         sLandingGraceFrames--;
     }
     sLastYaw = player.yaw;
+    BoostRoll(player);
 }
 
 static void BoostRunSpeed(va_list args) {
@@ -117,6 +144,7 @@ static void RegisterSamusSpeedBooster() {
         sRunFrames = 0;
         sBoostedInAir = false;
         sLandingGraceFrames = 0;
+        sWasRolling = false;
     });
 }
 

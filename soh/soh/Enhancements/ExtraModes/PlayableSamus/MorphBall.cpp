@@ -8,6 +8,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDinsFire.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -38,7 +39,6 @@ static constexpr f32 BALL_BOUNCE_MIN_SPEED = 6.0f;
 static constexpr f32 BALL_BOUNCE_RESTITUTION = 0.35f;
 static constexpr f32 BALL_GRAVITY = -1.0f;
 static constexpr f32 BALL_MIN_VELOCITY_Y = -20.0f;
-static constexpr f32 BALL_UNMORPH_BRAKE = 0.6f;
 static constexpr f32 BALL_AIR_SPIN_DECAY = 0.99f;
 static constexpr f32 BALL_MAX_ROLL_STEP = 50.0f;
 static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
@@ -138,7 +138,7 @@ static void Quaternion_ToMtxF(const Quaternion& q, MtxF& mf) {
            !(player.stateFlags1 & MORPH_BLOCKING_STATE1) && !(player.stateFlags2 & MORPH_BLOCKING_STATE2) &&
            (player.csAction == 0) && (player.unk_6AD == 0) && (player.meleeWeaponState == 0) &&
            (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play) &&
-           !SamusParry_IsActive();
+           !SamusParry_IsActive() && !SamusDinsFire_IsActive();
 }
 
 [[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play) {
@@ -318,9 +318,6 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
     f32 stickMagnitude;
     s16 stickAngle;
     func_80077D10(&stickMagnitude, &stickAngle, const_cast<Input*>(&input));
-    if (sView.phase == MorphBallPhase::Unmorphing) {
-        stickMagnitude = 0.0f;
-    }
 
     if (stickMagnitude > 0.0f) {
         const s16 inputYaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle;
@@ -351,11 +348,6 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
             sVelocity.x += slopeX * BALL_SLOPE_ACCEL;
             sVelocity.z += slopeZ * BALL_SLOPE_ACCEL;
         }
-    }
-
-    if (sView.phase == MorphBallPhase::Unmorphing) {
-        sVelocity.x *= BALL_UNMORPH_BRAKE;
-        sVelocity.z *= BALL_UNMORPH_BRAKE;
     }
 
     const f32 speed = HorizontalSpeed(sVelocity);
@@ -421,10 +413,14 @@ static void EndMorphBall(Player& player, PlayState* play, bool standUp) {
         sSavedShadowDraw = nullptr;
     }
 
+    // She stands up still moving the way the ball rolled, and the idle action slows her down, or she runs on.
     if (standUp) {
-        player.linearVelocity = 0.0f;
-        player.actor.speedXZ = 0.0f;
+        const f32 speed = player.linearVelocity;
+        if (speed > BALL_FACING_MIN_SPEED) {
+            player.actor.shape.rot.y = player.yaw;
+        }
         func_80853080(&player, play);
+        player.linearVelocity = speed;
         Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_REFLECT_MG);
     }
 }
