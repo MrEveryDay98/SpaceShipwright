@@ -2948,6 +2948,15 @@ typedef enum {
     // - `Player*`
     VB_PLAYER_SPAWN_SWIMMING,
 
+    // Player_Action_8084411C: midair, the stick turns the player and eases the speed (clamped to running speed).
+    // #### `result`
+    // ```c
+    // !(this->stateFlags2 & PLAYER_STATE2_HOPPING)
+    // ```
+    // #### `args`
+    // - `*Player`
+    VB_PLAYER_STEER_IN_MIDAIR,
+
     // #### `result`
     // ```c
     // this->stateFlags2 & PLAYER_STATE2_CRAWLING

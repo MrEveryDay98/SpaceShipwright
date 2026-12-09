@@ -43,7 +43,6 @@ static constexpr f32 ROLL_CURL_FRAME = 8.0f;
 static constexpr s16 SPIN_SPEED = 0x4000;
 static constexpr f32 STICK_MAX = 60.0f;
 static constexpr f32 AIR_STEER_DEADZONE = 8.0f;
-static constexpr s16 AIR_TURN_STEP = 0x1800;
 // While spinning, the left limbs copy the right ones so Samus curls up evenly.
 static constexpr std::array<std::pair<s32, s32>, 6> MIRRORED_SPIN_LIMBS = { {
     { PLAYER_LIMB_L_THIGH, PLAYER_LIMB_R_THIGH },
@@ -125,9 +124,9 @@ bool SamusJump_IsScrewAttacking() {
     return sJumping && sSpinning && SamusAbilities_IsOn(SamusAbility::ScrewAttack);
 }
 
-// The stick turns the jump toward where it points, relative to the camera, at up to running speed, or the boosted
-// speed when the jump started in a speed boost.
-static void SteerInAir(Player& player) {
+// Each press of A sets the jump's direction once: where the stick points, relative to the camera, at up to running
+// speed, or the boosted speed in a speed boost. A neutral stick keeps the current motion.
+static void AimJump(Player& player) {
     f32 stickMagnitude;
     s16 stickAngle;
     func_80077D10(&stickMagnitude, &stickAngle, &gPlayState->state.input[0]);
@@ -135,8 +134,7 @@ static void SteerInAir(Player& player) {
         return;
     }
 
-    const s16 inputYaw = static_cast<s16>(Camera_GetInputDirYaw(GET_ACTIVE_CAM(gPlayState)) + stickAngle);
-    Math_ScaledStepToS(&player.yaw, inputYaw, AIR_TURN_STEP);
+    player.yaw = static_cast<s16>(Camera_GetInputDirYaw(GET_ACTIVE_CAM(gPlayState)) + stickAngle);
     player.linearVelocity =
         (R_RUN_SPEED_LIMIT / 100.0f) * SamusSpeedBooster_SpeedFactor() * std::min(stickMagnitude / STICK_MAX, 1.0f);
     if (!(player.stateFlags1 & FACING_LOCKED_STATE1)) {
@@ -145,22 +143,23 @@ static void SteerInAir(Player& player) {
 }
 
 // Space jump: A while falling from the top of a jump jumps again, up to the ceiling.
-static void UpdateSpaceJump(Player& player) {
+[[nodiscard]] static bool UpdateSpaceJump(Player& player) {
     const f32 fallSpeed = player.actor.velocity.y;
     if ((fallSpeed > SPACE_JUMP_WINDOW_TOP) || (fallSpeed < SPACE_JUMP_WINDOW_BOTTOM) || sShotInAir ||
         !SamusAbilities_IsOn(SamusAbility::SpaceJump) ||
         !CHECK_BTN_ALL(gPlayState->state.input[0].press.button, BTN_A) ||
         (gPlayState->msgCtx.msgMode != MSGMODE_NONE)) {
-        return;
+        return false;
     }
 
     const f32 room = sSpaceJumpCeilingY - player.actor.world.pos.y;
     if (room < MIN_SPACE_JUMP_HEIGHT) {
-        return;
+        return false;
     }
     player.actor.velocity.y = std::min(JUMP_VELOCITY, SpeedForHeight(room, Gravity(player)));
     player.fallStartHeight = static_cast<s16>(player.actor.world.pos.y);
     Player_PlaySfx(&player.actor, NA_SE_PL_JUMP);
+    return true;
 }
 
 static void StopSpin(Player& player) {
@@ -310,10 +309,10 @@ static void UpdateSpin() {
         return;
     }
 
+    // Targeted jumps already start aimed relative to the target.
     if (!IsHeldByMetroid(player)) {
-        SteerInAir(player);
-        if (!sJumpJustStarted) {
-            UpdateSpaceJump(player);
+        if (sJumpJustStarted ? !(player.stateFlags1 & FACING_LOCKED_STATE1) : UpdateSpaceJump(player)) {
+            AimJump(player);
         }
     }
     sJumpJustStarted = false;
@@ -386,6 +385,11 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_HOP_ONTO_LOW_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE,
                    { BlockLowLedgeHopWhenJumpable(args, should); });
     COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_STEER_IN_MIDAIR, CVAR_PLAYABLE_SAMUS_VALUE, {
+        if (sJumping) {
+            *should = false;
+        }
+    });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FallWhileHeld);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, KeepSpeedOnLanding);

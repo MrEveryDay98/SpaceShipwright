@@ -25,7 +25,7 @@ void ItemBHeart_Draw(Actor* thisx, PlayState* play);
 static constexpr u16 TEXT_HEART_PIECE_WIN = 0x00FA;
 static constexpr s32 PARTS_PER_TANK = 4;
 // Sized like the get-item models; a part is the tank at half size with pink materials.
-static constexpr f32 TANK_MODEL_SCALE = 0.8f;
+static constexpr f32 TANK_MODEL_SCALE = 0.5f;
 static constexpr f32 PART_MODEL_SCALE = TANK_MODEL_SCALE * 0.5f;
 // The scale En_Item00 draws get-item models at for 3D drops.
 static constexpr f32 ITEM00_GET_ITEM_SCALE = 21.0f;

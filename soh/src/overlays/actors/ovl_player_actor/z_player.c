@@ -9685,7 +9685,7 @@ void Player_Action_8084411C(Player* this, PlayState* play) {
 
         LinkAnimation_Update(play, &this->skelAnime);
 
-        if (!(this->stateFlags2 & PLAYER_STATE2_HOPPING)) {
+        if (GameInteractor_Should(VB_PLAYER_STEER_IN_MIDAIR, !(this->stateFlags2 & PLAYER_STATE2_HOPPING), this)) {
             func_8083DFE0(this, &sp4C, &sp4A);
         }
 
