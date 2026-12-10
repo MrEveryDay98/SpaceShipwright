@@ -77,6 +77,9 @@ static u32 sLastHealFrame = UINT32_MAX;
                 return false;
             }
             return !SamusAudio_Play(SamusSfx::PickupAmmo);
+        case NA_SE_SY_WIN_OPEN:
+        case NA_SE_SY_WIN_CLOSE:
+            return !SamusAudio_Play(SamusSfx::MenuSelect);
         default:
             return true;
     }

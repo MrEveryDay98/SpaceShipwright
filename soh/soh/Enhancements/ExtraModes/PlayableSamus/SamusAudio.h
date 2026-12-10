@@ -30,6 +30,7 @@ enum class SamusSfx : u8 {
     PowerBombExplosion,
     SpeedBoosterStart,
     SpeedBoosterLoop,
+    MenuSelect,
     Count,
 };
 
