@@ -24,3 +24,5 @@ enum class ArmCannonMissileMode : u8 {
 [[nodiscard]] bool ArmCannon_IsActiveModeItem(u8 item);
 // Spends magic until the meter has drained, as the vanilla spells do; false (with the error sound) if it can't.
 [[nodiscard]] bool ArmCannon_SpendMagic(s16 cost);
+// Raises the cannon arm straight ahead, as when firing; the upper body's rotation aims it.
+void ArmCannon_ApplyAimPose(Player* player);

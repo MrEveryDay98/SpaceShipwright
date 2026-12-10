@@ -3,7 +3,9 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPrismLens.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -16,8 +18,8 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-// Ganondorf's and Phantom Ganon's energy balls return only to Samus's parry. A parry reads to the ball as a sword
-// hit, since its toucher lacks the shield flag that would only block it.
+// Ganondorf's and Phantom Ganon's energy balls return only to Samus's parry or a beam shot (not a missile). Either
+// reads to the ball as a sword hit, since its toucher lacks the shield flag that would only block it.
 static constexpr f32 PARRY_BALL_RANGE = 100.0f;
 static constexpr s16 PARRY_BALL_HALF_ANGLE = 0x3000;
 static constexpr f32 CHEST_HEIGHT = 40.0f;
@@ -51,7 +53,7 @@ static ColliderInfo sParryHitInfo;
 }
 
 [[nodiscard]] static bool IsParryingBall(const Player& player, const Actor& ball) {
-    if (!SamusParry_IsWindowOpen()) {
+    if (!SamusParry_IsWindowOpen() && !SamusPrismLens_IsRaised()) {
         return false;
     }
     Vec3f chest = { player.actor.world.pos.x, player.actor.world.pos.y + CHEST_HEIGHT, player.actor.world.pos.z };
@@ -63,6 +65,11 @@ static ColliderInfo sParryHitInfo;
     return std::abs(static_cast<s16>(yawToBall - player.actor.shape.rot.y)) < PARRY_BALL_HALF_ANGLE;
 }
 
+[[nodiscard]] static bool IsBeamShot(const Actor* attacker) {
+    return (attacker != nullptr) && (attacker->id == SamusBeam_GetActorId()) &&
+           (attacker->params != SAMUS_SHOT_MISSILE) && (attacker->params != SAMUS_SHOT_SUPER_MISSILE);
+}
+
 // Runs just before the ball's update, after this frame's collision check.
 static void ReturnBallsOnlyToParry(void* actorPtr, bool* result) {
     Actor& ball = *static_cast<Actor*>(actorPtr);
@@ -72,8 +79,9 @@ static void ReturnBallsOnlyToParry(void* actorPtr, bool* result) {
         return;
     }
 
+    const bool beamHit = (collider->base.acFlags & AC_HIT) && IsBeamShot(collider->base.ac);
     collider->base.acFlags &= ~AC_HIT;
-    if (IsParryingBall(*player, ball)) {
+    if (beamHit || IsParryingBall(*player, ball)) {
         collider->base.acFlags |= AC_HIT;
         collider->base.ac = &player->actor;
         collider->info.acHitInfo = &sParryHitInfo;

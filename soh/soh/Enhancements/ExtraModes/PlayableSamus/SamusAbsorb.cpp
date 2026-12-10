@@ -18,6 +18,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+GetItemEntry ItemTable_Retrieve(int16_t getItemID);
 }
 
 // After the vanilla hold-up, Samus absorbs the item into her suit in a short scene with its own text box.
@@ -33,6 +34,7 @@ static constexpr s32 ABSORB_SPARKLES_PER_FRAME = 3;
 static constexpr s32 BURST_SPARKLES = 20;
 static constexpr s16 WHITE_FILTER = static_cast<s16>(0x8000);
 static constexpr s16 ABSORB_TEXT_DELAY = 60;
+static constexpr char SKIPPED_TEXT_HOLD_FRAMES = 40;
 // Double Defense's text, shown when it's held up and in the Great Fairy's cutscene.
 static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
 // The three spells' texts, likewise.
@@ -120,6 +122,9 @@ typedef struct SamusAbsorbFlash {
                    "Items page.";
         case ITEM_SWORD_KOKIRI:
             return "Samus absorbed the %gKokiri Sword%w!&Her %gArm Cannon%w is online! Press %rB%w to fire.";
+        case ITEM_SHIELD_MIRROR:
+            return "Samus absorbed the %rMirror Shield%w!&Her cannon gained the %cPrism Lens%w. Pick it beside the "
+                   "parry on the Suit page to hold it up with %gR%w.";
         case ITEM_ARROW_ICE:
             return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
@@ -339,6 +344,30 @@ bool SamusAbsorb_IsHoldingBack(int32_t item) {
     return ITEM_NONE;
 }
 
+// The item held up right now, picked the way the player's hold-up does. Its text opens before the item is given.
+[[nodiscard]] static GetItemEntry HeldUpEntry(const Player& player) {
+    if ((player.getItemEntry.objectId == OBJECT_INVALID) || (player.getItemId != player.getItemEntry.getItemId)) {
+        return ItemTable_Retrieve(player.getItemId);
+    }
+    return player.getItemEntry;
+}
+
+// Swaps the hold-up's text for an invisible one that closes itself after a moment, so the absorb follows the fanfare.
+static void SkipHeldUpItemText(uint16_t textId) {
+    const Player& player = *GET_PLAYER(gPlayState);
+    if (!(player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM) || (gSaveContext.language == LANGUAGE_JPN) || !IsSamus()) {
+        return;
+    }
+    const GetItemEntry entry = HeldUpEntry(player);
+    const s32 item = AbsorbedItem(entry);
+    if ((entry.textId != textId) || (AbsorbText(item) == nullptr) || (gPlayState->csCtx.state != CS_STATE_IDLE)) {
+        return;
+    }
+    CustomMessage msg(std::string("\x0E") + SKIPPED_TEXT_HOLD_FRAMES + CustomMessage::MESSAGE_END(),
+                      TEXTBOX_TYPE_NONE_NO_SHADOW);
+    msg.LoadIntoFont();
+}
+
 static void QueueAbsorb(GetItemEntry itemEntry) {
     const s32 item = AbsorbedItem(itemEntry);
     if ((AbsorbText(item) == nullptr) || !IsSamus()) {
@@ -421,8 +450,14 @@ static void PlaceItemCamera(const Player& player) {
     Play_GetCamera(gPlayState, sItemCamId)->fov = sItemCamFromFov + ((ITEM_CAMERA_FOV - sItemCamFromFov) * eased);
 }
 
+// A room drawn as a pre-rendered picture only lines up with its own fixed camera.
+[[nodiscard]] static bool IsPrerenderedRoom() {
+    const MeshHeader* mesh = gPlayState->roomCtx.curRoom.meshHeader;
+    return (mesh != nullptr) && (mesh->base.type == 1);
+}
+
 static void UpdateItemCamera(Player& player) {
-    const bool wanted = IsSamus() && WantsItemCamera(player);
+    const bool wanted = IsSamus() && WantsItemCamera(player) && !IsPrerenderedRoom();
     if (wanted && (sItemCamId == SUBCAM_NONE) && (gPlayState->activeCamera == CAM_ID_MAIN)) {
         StartItemCamera(player);
     } else if (!wanted && (sItemCamId != SUBCAM_NONE)) {
@@ -490,10 +525,12 @@ static void RegisterSamusAbsorb() {
     COND_HOOK(OnOpenText, CVAR_PLAYABLE_SAMUS_VALUE, ReplaceAbsorbText);
     COND_HOOK(OnItemReceive, CVAR_PLAYABLE_SAMUS_VALUE, QueueAbsorb);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateAbsorb);
+    COND_HOOK(OnTextLoaded, CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_VALUE, SkipHeldUpItemText);
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) {
         sStep = AbsorbStep::None;
         sItemCamId = SUBCAM_NONE;
     });
 }
 
-static RegisterShipInitFunc initFunc(RegisterSamusAbsorb, { CVAR_PLAYABLE_SAMUS_NAME });
+static RegisterShipInitFunc initFunc(RegisterSamusAbsorb,
+                                     { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_NAME });

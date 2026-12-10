@@ -9,10 +9,15 @@
 #define CVAR_PLAYABLE_SAMUS_CHILD_ERA_DEFAULT 1
 #define CVAR_PLAYABLE_SAMUS_CHILD_ERA_VALUE \
     CVarGetInteger(CVAR_PLAYABLE_SAMUS_CHILD_ERA_NAME, CVAR_PLAYABLE_SAMUS_CHILD_ERA_DEFAULT)
+#define CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_NAME CVAR_ENHANCEMENT("PlayableSamus.SkipAbsorbedItemText")
+#define CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_DEFAULT 1
+#define CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_VALUE \
+    CVarGetInteger(CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_NAME, CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_DEFAULT)
 
 #define PLAYABLE_SAMUS_ADULT_SKEL_PATH "objects/object_samus/gSamusAdultSkel"
 #define PLAYABLE_SAMUS_ADULT_GORON_SKEL_PATH "objects/object_samus/gSamusAdultGoronTunicSkel"
 #define PLAYABLE_SAMUS_ADULT_ZORA_SKEL_PATH "objects/object_samus/gSamusAdultZoraTunicSkel"
+#define PLAYABLE_SAMUS_LEFT_FIST_DL_PATH "objects/object_samus/gSamusLeftHandClosedDL"
 #define PLAYABLE_SAMUS_MISSILE_DL_PATH "objects/object_missile/gMissileDL"
 #define PLAYABLE_SAMUS_SUPER_MISSILE_DL_PATH "objects/object_supermissile/gSuperMissileDL"
 #define PLAYABLE_SAMUS_ENERGY_TANK_DL_PATH "objects/object_energytank/gEnergyTank"

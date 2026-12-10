@@ -2,6 +2,7 @@
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -86,6 +87,16 @@ static void EnterPauseSetup() {
     return CVarGetInteger(CVAR_CHEAT("TimelessEquipment"), 0);
 }
 
+// Samus has no stand-in for Deku Sticks, so she can equip them at any age; the rest follow her adult body in the
+// child era.
+[[nodiscard]] static bool SamusMeetsItemAgeReq(u8 item, u8 ageReq, bool vanilla) {
+    if ((item == ITEM_STICK) && (gPlayState != nullptr) &&
+        PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+        return true;
+    }
+    return (IsActive() && !TimelessEquipment()) ? MeetsAdultAgeReq(ageReq) : vanilla;
+}
+
 static void RegisterSamusChildEra() {
     RestoreEra();
     const bool active = IsActive();
@@ -103,7 +114,15 @@ static void RegisterSamusChildEra() {
     COND_HOOK(OnKaleidoDrawEnd, active, []() { RestoreAge(&sPauseDrawOwner); });
     COND_HOOK(OnGameFrameUpdate, active, RestoreEra);
 
-    COND_VB_SHOULD(VB_USE_ADULT_PLAYER_HEIGHT, active, { *should = true; });
+    // The camera follows the morph ball at child Link's height, and Samus at her own height otherwise.
+    COND_VB_SHOULD(VB_USE_ADULT_PLAYER_HEIGHT, CVAR_PLAYABLE_SAMUS_VALUE, {
+        const Player& player = *va_arg(args, Player*);
+        if (MorphBall_IsActive() && PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+            *should = false;
+        } else if (IsActive()) {
+            *should = true;
+        }
+    });
     // In child time the pedestal is for pulling the sword, as child Link does.
     COND_VB_SHOULD(VB_SHOW_MASTER_SWORD_TO_PLACE_IN_PEDESTAL, active, {
         if (Era() != LINK_AGE_ADULT) {
@@ -115,15 +134,13 @@ static void RegisterSamusChildEra() {
             *should = MeetsAdultAgeReq(static_cast<u8>(va_arg(args, int)));
         }
     });
-    COND_VB_SHOULD(VB_ITEM_MEETS_AGE_REQ, active, {
-        if (!TimelessEquipment()) {
-            *should = MeetsAdultAgeReq(gItemAgeReqs[static_cast<u8>(va_arg(args, int))]);
-        }
+    COND_VB_SHOULD(VB_ITEM_MEETS_AGE_REQ, CVAR_PLAYABLE_SAMUS_VALUE, {
+        const u8 item = static_cast<u8>(va_arg(args, int));
+        *should = SamusMeetsItemAgeReq(item, gItemAgeReqs[item], *should);
     });
-    COND_VB_SHOULD(VB_SLOT_MEETS_AGE_REQ, active, {
-        if (!TimelessEquipment()) {
-            *should = MeetsAdultAgeReq(gSlotAgeReqs[static_cast<u8>(va_arg(args, int))]);
-        }
+    COND_VB_SHOULD(VB_SLOT_MEETS_AGE_REQ, CVAR_PLAYABLE_SAMUS_VALUE, {
+        const u8 slot = static_cast<u8>(va_arg(args, int));
+        *should = SamusMeetsItemAgeReq((slot == SLOT_STICK) ? ITEM_STICK : ITEM_NONE, gSlotAgeReqs[slot], *should);
     });
 }
 

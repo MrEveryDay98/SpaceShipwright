@@ -37,9 +37,6 @@ static constexpr f32 ITEM00_GET_ITEM_SCALE = 21.0f;
 static constexpr const char* PART_NAME_TEX = "__OTR__textures/samus/gSamusEnergyTankPartNameTex";
 static constexpr s16 QUEST_ICON_SIZE = 48;
 static constexpr Color_RGB8 PART_FILL_COLOR = { 255, 80, 160 };
-// Message_LoadItemIcon's placement of 24x24 icons, by language.
-static constexpr std::array<s16, 4> TEXTBOX_ICON24_X_OFFSETS = { 72, 72, 72, 50 };
-static constexpr s16 TEXTBOX_ICON24_Y_OFFSET = 20;
 static constexpr u16 FIRST_CREDITS_TEXT = 0x0500;
 static constexpr u16 LAST_CREDITS_TEXT = 0x05FF;
 static constexpr char LINE_BREAK = '\x01';
@@ -281,26 +278,6 @@ static void DrawQuestTankParts(va_list args, bool* should) {
     *should = false;
 }
 
-// Messages showing a heart icon (the tank and part texts included) show the Energy Tank instead.
-static void LoadTankTextboxIcon(va_list args, bool* should) {
-    const bool displayAsEnglish = va_arg(args, int);
-    MessageContext& msgCtx = gPlayState->msgCtx;
-    if ((gSaveContext.language == LANGUAGE_JPN) || !IsSamus() || !SamusItems_IsIconInstalled(SamusIcon::EnergyTank24)) {
-        return;
-    }
-    const u8 itemId = static_cast<u8>(msgCtx.font.msgBuf[msgCtx.msgBufPos + 1]);
-    if ((itemId != ITEM_HEART_CONTAINER) && (itemId != ITEM_HEART_PIECE) && (itemId != ITEM_HEART_PIECE_2)) {
-        return;
-    }
-    const u8 language = displayAsEnglish ? LANGUAGE_ENG : gSaveContext.language;
-    R_TEXTBOX_ICON_XPOS = R_TEXT_INIT_XPOS - TEXTBOX_ICON24_X_OFFSETS[language];
-    R_TEXTBOX_ICON_YPOS = R_TEXTBOX_Y + TEXTBOX_ICON24_Y_OFFSET;
-    R_TEXTBOX_ICON_SIZE = 24;
-    const char* icon = SamusItems_Icon(SamusIcon::EnergyTank24);
-    memcpy(reinterpret_cast<char*>(msgCtx.textboxSegment) + MESSAGE_STATIC_TEX_SIZE, icon, strlen(icon) + 1);
-    *should = false;
-}
-
 static void RegisterSamusEnergyTanks() {
     const bool samus = CVAR_PLAYABLE_SAMUS_VALUE;
     const bool vanillaSave = samus && !IS_RANDO;
@@ -318,7 +295,6 @@ static void RegisterSamusEnergyTanks() {
     COND_HOOK(OnTextLoaded, samus, RenameHeartTerms);
     COND_VB_SHOULD(VB_DRAW_CUSTOM_ITEM_NAME, samus, { NameQuestTankParts(args, should); });
     COND_VB_SHOULD(VB_KALEIDO_DRAW_HEART_PIECES, samus, { DrawQuestTankParts(args, should); });
-    COND_VB_SHOULD(VB_LOAD_ITEM_ICON, samus, { LoadTankTextboxIcon(args, should); });
     // Randomized pieces and containers draw their own item, so only vanilla saves swap the placed models.
     COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_ITEM00, vanillaSave, DrawPlacedTankPart);
     COND_ID_HOOK(ShouldActorDraw, ACTOR_ITEM_B_HEART, vanillaSave, DrawBossTank);

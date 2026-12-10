@@ -287,7 +287,8 @@ void MirRay_SetIntensity(MirRay* this, PlayState* play) {
         }
 
         // If light beam is adirectional, always reflect, else only reflect if shield is pointing in correct direction
-        if (sMirRayData[this->actor.params].params & 1) {
+        if ((sMirRayData[this->actor.params].params & 1) ||
+            !GameInteractor_Should(VB_MIRRAY_DIM_REFLECTION_BY_SHIELD_ANGLE, true, this)) {
             this->reflectIntensity = 1.0f;
         } else {
             sp4C[0] = this->poolPt.x - this->sourcePt.x;

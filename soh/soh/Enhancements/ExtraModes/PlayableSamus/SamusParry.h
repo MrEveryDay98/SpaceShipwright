@@ -6,5 +6,6 @@
 // True during the opening frames of the swing, when a parry lands.
 [[nodiscard]] bool SamusParry_IsWindowOpen();
 
-// True while R is held after a parry with the Mirror Shield owned, leaving Samus in the vanilla shield stance.
+// True while R is held with the Prism Lens chosen, leaving Samus in the vanilla shield stance with the lens
+// (SamusPrismLens).
 [[nodiscard]] bool SamusParry_IsMirrorRaised();

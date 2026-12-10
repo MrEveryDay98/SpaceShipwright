@@ -28,7 +28,6 @@ static constexpr f32 TRAIL_HALF_WIDTH = 0.45f * MORPH_BALL_RADIUS;
 static constexpr f32 TRAIL_START_BEHIND = MORPH_BALL_RADIUS;
 static constexpr s16 FLASH_FRAMES = 8;
 static constexpr s16 FLASH_LIGHT_RADIUS = 300;
-static constexpr s16 GLOW_LIGHT_RADIUS = 70;
 static constexpr s16 LINGER_FRAMES = 16;
 static constexpr s32 BURST_SPARKLES = 10;
 
@@ -112,6 +111,7 @@ static void MorphBallActor_UpdateTrail(MorphBallActor& ball, PlayState* play, co
     EffectBlure_AddVertex(trail, &p1, &p2);
 }
 
+// Only the morph flash lights the scene: a steady glow from inside the ball flickered across its shading.
 static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView& view) {
     LightPoint& point = ball.lightInfo.params.point;
     point.x = static_cast<s16>(view.center.x);
@@ -123,8 +123,6 @@ static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView
         Lights_PointSetColorAndRadius(&ball.lightInfo, 255, static_cast<u8>(200 + 55 * strength),
                                       static_cast<u8>(120 + 135 * strength),
                                       static_cast<s16>(FLASH_LIGHT_RADIUS * strength));
-    } else if (view.phase != MorphBallPhase::Off) {
-        Lights_PointSetColorAndRadius(&ball.lightInfo, 255, 120, 30, GLOW_LIGHT_RADIUS);
     } else {
         Lights_PointSetColorAndRadius(&ball.lightInfo, 0, 0, 0, 0);
     }

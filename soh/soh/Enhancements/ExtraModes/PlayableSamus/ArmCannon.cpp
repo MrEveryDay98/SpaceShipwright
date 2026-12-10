@@ -16,8 +16,10 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPrismLens.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "src/overlays/actors/ovl_Boss_Ganon2/z_boss_ganon2.h"
 
 extern "C" {
 #include "z64.h"
@@ -43,6 +45,7 @@ static constexpr u8 MISSILE_SHOT_FLASH_FRAMES = 8;
 static constexpr Color_RGB8 MODE_FLASH_TINT = { 90, 255, 90 };
 static constexpr Color_RGB8 MODE_ACTIVE_TINT = { 140, 210, 255 };
 static constexpr Color_RGB8 NO_TINT = { 255, 255, 255 };
+static constexpr s16 GANON_FINAL_BLOW_CS_STATE = 6;
 static constexpr u32 BEAM_BLOCKING_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
                                             PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_HANGING_OFF_LEDGE |
                                             PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_CLIMBING_LADDER |
@@ -129,19 +132,32 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
     }
 }
 
+// Ganon's final blow takes a Master Sword swing, so B swings the sword while he waits for it.
+[[nodiscard]] static bool IsGanonAwaitingFinalBlow() {
+    const Actor* ganon = Actor_Find(&gPlayState->actorCtx, ACTOR_BOSS_GANON2, ACTORCAT_BOSS);
+    return (ganon != nullptr) && (reinterpret_cast<const BossGanon2*>(ganon)->csState == GANON_FINAL_BLOW_CS_STATE);
+}
+
+// B swings a held Deku Stick instead (SwingStickWithB).
 [[nodiscard]] static bool UsesArmCannonOnB(const Player& player) {
-    return IsSwordOnB() && PlayableSamus_UsesSamusSkeleton(player.skelAnime);
+    return IsSwordOnB() && PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !IsGanonAwaitingFinalBlow() &&
+           (player.heldItemAction != PLAYER_IA_DEKU_STICK);
 }
 
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
            (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive() &&
-           !SamusParry_IsActive() && !SamusDinsFire_IsActive();
+           !SamusParry_IsActive() && !SamusPrismLens_IsRaised() && !SamusDinsFire_IsActive();
+}
+
+// A randomizer seed may hand out the sword late, so missiles fire without one there; the beam still waits for it.
+[[nodiscard]] static bool IsCannonOnline() {
+    return SamusAbilities_HasArmCannon() || (IS_RANDO && (sMode != CannonMode::Beam));
 }
 
 [[nodiscard]] static bool CanUseArmCannon(Player* player) {
-    return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) &&
-           SamusAbilities_HasArmCannon() && CanFireBeam(player);
+    return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) && IsCannonOnline() &&
+           CanFireBeam(player);
 }
 
 // The point under the first-person crosshair: the first wall along the camera's view, or far ahead.
@@ -414,6 +430,10 @@ static void ApplyBeamPose(Player* player) {
                                  sBeamPoseCopyMap);
 }
 
+void ArmCannon_ApplyAimPose(Player* player) {
+    ApplyBeamPose(player);
+}
+
 // In first person the whole upper body follows the view, so the raised cannon points where the camera looks.
 static void AimUpperBodyAtFocus(Player* player, s16 bodyYaw) {
     player->upperLimbRot.x = player->actor.focus.rot.x;
@@ -448,9 +468,25 @@ static void ReleaseSpentMagic() {
     }
 }
 
+// Vanilla leaves the Kokiri Sword for the player to equip, but Samus absorbs it into the cannon, so it goes on B as
+// equipping it from the pause menu would. The B icon and the game re-enabling B after climbing both expect a sword
+// there.
+static void PutKokiriSwordOnB(const Player& player) {
+    if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime) || (gSaveContext.equips.buttonItems[0] != ITEM_NONE) ||
+        !Flags_GetInfTable(INFTABLE_SWORDLESS) || !CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI)) {
+        return;
+    }
+    Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_KOKIRI);
+    gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KOKIRI;
+    Flags_UnsetInfTable(INFTABLE_SWORDLESS);
+    Interface_LoadItemIcon1(gPlayState, 0);
+}
+
 static void UpdateArmCannon() {
     Player* player = GET_PLAYER(gPlayState);
     const Input& input = gPlayState->state.input[0];
+
+    PutKokiriSwordOnB(*player);
 
     DECR(sBeamCooldown);
     DECR(sModeFlashFrames);
@@ -513,6 +549,19 @@ static void SuppressArmCannonButtons(va_list args) {
     }
 }
 
+// Link swings a held stick with its own C button and B draws his sword; Samus's sword never shows, so B swings the
+// stick too.
+static void SwingStickWithB(va_list args) {
+    const s32 button = *va_arg(args, s32*);
+    const Player& player = *va_arg(args, Player*);
+    s32* item = va_arg(args, s32*);
+
+    if ((button == 0) && (player.heldItemAction == PLAYER_IA_DEKU_STICK) &&
+        PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+        *item = ITEM_STICK;
+    }
+}
+
 static void RegisterArmCannon() {
     sBeamCooldown = 0;
     sBeamPoseTimer = 0;
@@ -526,6 +575,7 @@ static void RegisterArmCannon() {
     SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
+    COND_VB_SHOULD(VB_OVERRIDE_BUTTON_ITEM_USED, CVAR_PLAYABLE_SAMUS_VALUE, { SwingStickWithB(args); });
     COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseMissileItem(args, should); });
 }
 

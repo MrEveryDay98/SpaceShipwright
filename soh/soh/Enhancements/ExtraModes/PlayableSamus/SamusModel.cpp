@@ -12,6 +12,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "objects/object_link_boy/object_link_boy.h"
 extern PlayState* gPlayState;
 }
 
@@ -67,22 +68,29 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     return SamusFirstPerson_IsEngaged() && (Play_GetCamera(play, CAM_ID_MAIN)->mode == CAM_MODE_FIRST_PERSON);
 }
 
-// Mirrors the condition Player_Draw uses to switch to the first-person limb override.
+// Player_Draw switches to the first-person limb override once the camera is inside her head. Moving while aiming lets
+// the camera trail back out of it, so once in, it stays until she stops aiming.
+static bool sAimDrawLatched = false;
+
 [[nodiscard]] static bool UsesFirstPersonDraw(PlayState* play, const Player& player) {
     if (InSamusFirstPersonView(play)) {
         return true;
     }
     if (player.unk_6AD == 0) {
+        sAimDrawLatched = false;
         return false;
     }
-    Vec3f projectedHeadPos;
-    SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, const_cast<Vec3f*>(&player.actor.focus.pos),
-                                &projectedHeadPos);
-    return projectedHeadPos.z < -4.0f;
+    if (!sAimDrawLatched) {
+        Vec3f projectedHeadPos;
+        SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, const_cast<Vec3f*>(&player.actor.focus.pos),
+                                    &projectedHeadPos);
+        sAimDrawLatched = projectedHeadPos.z < -4.0f;
+    }
+    return sAimDrawLatched;
 }
 
 // Sword, shield, hookshot, ocarina and empty hands use Samus's own limbs; other held items keep their vanilla models.
-// The Mirror Shield shows only while it's held up.
+// The Mirror Shield is the Prism Lens in her cannon, so no shield model shows.
 [[nodiscard]] static bool UsesSamusHand(const Player& player, s32 limbIndex) {
     if (limbIndex == PLAYER_LIMB_L_HAND) {
         switch (player.leftHandType) {
@@ -100,7 +108,6 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     if (limbIndex == PLAYER_LIMB_R_HAND) {
         switch (player.rightHandType) {
             case PLAYER_MODELTYPE_RH_SHIELD:
-                return !SamusParry_IsMirrorRaised();
             case PLAYER_MODELTYPE_RH_OPEN:
             case PLAYER_MODELTYPE_RH_CLOSED:
             case PLAYER_MODELTYPE_RH_HOOKSHOT:
@@ -113,6 +120,35 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     }
 
     return true;
+}
+
+// Her closed left hand is a separate model shared by every suit. Vanilla closes the hand for some hand types and while
+// running, so whatever it picked other than the open hand becomes her fist.
+[[nodiscard]] static bool ClosesLeftHand(const Player& player, const Gfx* vanillaHand) {
+    return !HoldsOcarina(player) && (vanillaHand != nullptr) &&
+           (vanillaHand != ResourceMgr_LoadGfxByName(gLinkAdultLeftHandNearDL)) &&
+           (vanillaHand != ResourceMgr_LoadGfxByName(gLinkAdultLeftHandFarDL));
+}
+
+// While she holds the ocarina at her helmet, only her left hand's model is turned about its length so the palm faces
+// her; the joints are left alone.
+static constexpr s16 OCARINA_PALM_TURN = 0x4000;
+
+[[nodiscard]] static Gfx* TurnPalmToHelmet(PlayState* play, Gfx* hand) {
+    if (hand == nullptr) {
+        return nullptr;
+    }
+    MtxF palmTurn;
+    SkinMatrix_SetRotateAxis(&palmTurn, OCARINA_PALM_TURN, 0.0f, 1.0f, 0.0f);
+    Mtx* turn = static_cast<Mtx*>(Graph_Alloc(play->state.gfxCtx, sizeof(Mtx)));
+    Matrix_MtxFToMtx(&palmTurn, turn);
+    Gfx* dl = static_cast<Gfx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Gfx)));
+    Gfx* cmd = dl;
+    gSPMatrix(cmd++, turn, G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH);
+    gSPDisplayList(cmd++, hand);
+    gSPPopMatrix(cmd++, G_MTX_MODELVIEW);
+    gSPEndDisplayList(cmd++);
+    return dl;
 }
 
 // In first person only the cannon arm shows, without the shoulder.
@@ -140,7 +176,12 @@ static void OverrideGameplayLimb(va_list args) {
         OverrideFirstPersonLimb(*player, limbIndex, dList);
     } else if (UsesSamusHand(*player, limbIndex) ||
                (HoldsOcarina(*player) && ((limbIndex == PLAYER_LIMB_L_HAND) || (limbIndex == PLAYER_LIMB_R_HAND)))) {
-        *dList = GetSamusLimbDL(player->skelAnime, limbIndex);
+        const bool closesLeftHand = (limbIndex == PLAYER_LIMB_L_HAND) && ClosesLeftHand(*player, *dList);
+        *dList = closesLeftHand ? ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_LEFT_FIST_DL_PATH)
+                                : GetSamusLimbDL(player->skelAnime, limbIndex);
+        if ((limbIndex == PLAYER_LIMB_L_HAND) && HoldsOcarina(*player)) {
+            *dList = TurnPalmToHelmet(play, *dList);
+        }
     }
 }
 
@@ -156,19 +197,21 @@ static void OverridePauseLimb(va_list args) {
     }
 }
 
-// Samus plays the ocarina with her left hand on her helmet, keeping the cannon arm at her side.
+// Samus plays the ocarina with her left hand on her helmet, keeping the cannon arm at her side in the empty-handed
+// idle pose.
 static void LowerCannonArmForOcarina() {
     Player* player = GET_PLAYER(gPlayState);
     if (!HoldsOcarina(*player) || !PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
         return;
     }
-    AnimationContext_SetLoadFrame(gPlayState, (LinkAnimationHeader*)gPlayerAnim_link_normal_wait, 0,
+    AnimationContext_SetLoadFrame(gPlayState, (LinkAnimationHeader*)gPlayerAnim_link_normal_wait_free, 0,
                                   player->skelAnime.limbCount, sRestPoseJoints);
     AnimationContext_SetCopyTrue(gPlayState, player->skelAnime.limbCount, player->skelAnime.jointTable, sRestPoseJoints,
                                  sCannonArmCopyMap);
 }
 
 static void RegisterSamusModel() {
+    sAimDrawLatched = false;
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, LowerCannonArmForOcarina);
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideGameplayLimb(args); });
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW_PAUSE, CVAR_PLAYABLE_SAMUS_VALUE, { OverridePauseLimb(args); });

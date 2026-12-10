@@ -2006,6 +2006,22 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) != EQUIP_VALUE_SHIELD_MIRROR
+    // ```
+    // #### `args`
+    // - `*EnRr`
+    VB_LIKE_LIKE_EAT_SHIELD,
+
+    // #### `result`
+    // ```c
+    // CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) != EQUIP_VALUE_TUNIC_KOKIRI && !IS_RANDO
+    // ```
+    // #### `args`
+    // - `*EnRr`
+    VB_LIKE_LIKE_EAT_TUNIC,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`
@@ -2086,6 +2102,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // (CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) == EQUIP_VALUE_SHIELD_DEKU) &&
+    // (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_KOKIRI)
+    // ```
+    // #### `args`
+    // - `*EnMd`
+    VB_MIDO_CONSIDER_SWORD_AND_SHIELD_EQUIPPED,
+
+    // #### `result`
+    // ```c
     // EnMd_ShouldSpawn(this, play)
     // ```
     // #### `args`
@@ -2099,6 +2124,14 @@ typedef enum {
     // #### `args`
     // - `*MirRayShieldReflection`
     VB_MIRRAY_DRAW_REFLECTION,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*MirRay`
+    VB_MIRRAY_DIM_REFLECTION_BY_SHIELD_ANGLE,
 
     // #### `result`
     // ```c

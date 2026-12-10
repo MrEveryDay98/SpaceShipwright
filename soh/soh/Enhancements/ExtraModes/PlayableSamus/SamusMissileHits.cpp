@@ -13,6 +13,7 @@ extern "C" {
 #include "z64.h"
 #include "macros.h"
 #include "functions.h"
+#include "overlays/actors/ovl_Obj_Switch/z_obj_switch.h"
 extern PlayState* gPlayState;
 }
 
@@ -155,11 +156,25 @@ static void ForgetActor(void* actor) {
     std::erase_if(sRecords, [actor](const HurtboxRecord& record) { return record.actor == actor; });
 }
 
+static constexpr s16 OBJ_SWITCH_TYPE_MASK = 7;
+
+// Missiles stand in for the Bow, so eye switches take them too. The switch still needs the shot to come from in front.
+static void LetMissilesHitEyeSwitch(void* actorPtr) {
+    ObjSwitch& eyeSwitch = *static_cast<ObjSwitch*>(actorPtr);
+    if ((eyeSwitch.dyna.actor.params & OBJ_SWITCH_TYPE_MASK) != OBJSWITCH_TYPE_EYE) {
+        return;
+    }
+    for (ColliderTrisElement& element : eyeSwitch.tris.items) {
+        element.info.bumper.dmgFlags |= DMG_EXPLOSIVE;
+    }
+}
+
 static void RegisterSamusMissileHits() {
     sRecords.clear();
     COND_HOOK(OnPlayDrawBegin, CVAR_PLAYABLE_SAMUS_VALUE, RecordHurtboxes);
     COND_HOOK(ShouldActorUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FilterMissileHits);
     COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE, ForgetActor);
+    COND_ID_HOOK(OnActorInit, ACTOR_OBJ_SWITCH, CVAR_PLAYABLE_SAMUS_VALUE, LetMissilesHitEyeSwitch);
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sRecords.clear(); });
 }
 

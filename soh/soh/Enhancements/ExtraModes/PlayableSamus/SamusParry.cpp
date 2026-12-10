@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <array>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDinsFire.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -15,6 +17,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "overlays/actors/ovl_En_M_Fire1/z_en_m_fire1.h"
 extern PlayState* gPlayState;
 void func_80853080(Player* thisx, PlayState* play);
 void Player_StartAnimMovement(PlayState* play, Player* thisx, s32 flags);
@@ -36,6 +39,8 @@ static constexpr f32 PARRY_HALF_WIDTH = 28.0f;
 static constexpr f32 PARRY_BOTTOM = 0.0f;
 static constexpr f32 PARRY_TOP = 80.0f;
 static constexpr u8 OKUTA_ROCK_PARAMS = 0x10;
+static constexpr s16 STUN_MIN_RADIUS = 20;
+static constexpr s16 STUN_MIN_HEIGHT = 40;
 
 static constexpr u32 PARRY_BLOCKING_STATE1 =
     PLAYER_STATE1_HOOKSHOT_FALLING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD |
@@ -58,6 +63,7 @@ static u8 sSavedShield = PLAYER_SHIELD_NONE;
 static bool sWindowOpen = false;
 static bool sMirrorRaised = false;
 static u8 sMirrorSavedShield = PLAYER_SHIELD_NONE;
+static std::array<Vec3s, PLAYER_LIMB_BUF_COUNT> sNextKeyframe;
 
 bool SamusParry_IsActive() {
     return sPhase != ParryPhase::None;
@@ -119,8 +125,7 @@ static void LowerParryShield(Player& player) {
 }
 
 [[nodiscard]] static bool CanRaiseMirror(const Player& player) {
-    return (CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD) == EQUIP_VALUE_SHIELD_MIRROR) && !MorphBall_IsActive() &&
-           (player.heldActor == nullptr);
+    return SamusAbilities_UsesPrismLens() && !MorphBall_IsActive() && (player.heldActor == nullptr);
 }
 
 static void RaiseMirror(Player& player) {
@@ -161,11 +166,18 @@ static void RegisterParryCollider(Player& player, PlayState* play) {
     CollisionCheck_SetAC(play, &play->colChkCtx, &quad.base);
 }
 
-// The same flash a Deku Nut makes on impact; the enemy's own damage table decides whether it's stunned.
+// A Deku Nut's flash, shrunk to the attacker's body so enemies around it aren't caught; the enemy's own damage table
+// decides whether it's stunned.
 static void StunAttacker(Actor& attacker, PlayState* play) {
     Vec3f pos = attacker.world.pos;
     iREG(50) = -1;
-    Actor_Spawn(&play->actorCtx, play, ACTOR_EN_M_FIRE1, pos.x, pos.y, pos.z, 0, 0, 0, 0);
+    Actor* flash = Actor_Spawn(&play->actorCtx, play, ACTOR_EN_M_FIRE1, pos.x, pos.y, pos.z, 0, 0, 0, 0);
+    if (flash != nullptr) {
+        Cylinder16& dim = reinterpret_cast<EnMFire1*>(flash)->collider.dim;
+        dim.radius = std::max(attacker.colChkInfo.cylRadius, STUN_MIN_RADIUS);
+        dim.height = std::max(attacker.colChkInfo.cylHeight, STUN_MIN_HEIGHT);
+        dim.yShift = 0;
+    }
     EffectSsStone1_Spawn(play, &pos, 0);
     SoundSource_PlaySfxAtFixedWorldPos(play, &pos, 20, NA_SE_IT_DEKU);
 }
@@ -205,18 +217,29 @@ static void StopParry() {
     sShieldFrames = std::min<s16>(sShieldFrames, 1);
 }
 
-// Returns false once the swing has finished and Samus is back to idle, or holding up the Mirror Shield.
-[[nodiscard]] static bool StepParry(Player& player, PlayState* play, bool shieldHeld) {
+// The swing is slowed to fit its cadence, and Link animations only show whole keyframes, so the pose is blended
+// toward the next keyframe to keep the motion smooth.
+static void BlendTowardNextKeyframe(PlayState* play, SkelAnime& skelAnime) {
+    const s32 frame = static_cast<s32>(skelAnime.curFrame);
+    const f32 weight = skelAnime.curFrame - frame;
+    if ((weight <= 0.0f) || (frame + 1 > static_cast<s32>(skelAnime.endFrame))) {
+        return;
+    }
+    AnimationContext_SetLoadFrame(play, static_cast<LinkAnimationHeader*>(skelAnime.animation), frame + 1,
+                                  skelAnime.limbCount, sNextKeyframe.data());
+    AnimationContext_SetInterp(play, skelAnime.limbCount, skelAnime.jointTable, sNextKeyframe.data(), weight);
+}
+
+// Returns false once the swing has finished and Samus is back to idle.
+[[nodiscard]] static bool StepParry(Player& player, PlayState* play) {
     player.linearVelocity = 0.0f;
     if (!LinkAnimation_Update(play, &player.skelAnime)) {
+        BlendTowardNextKeyframe(play, player.skelAnime);
         return true;
     }
     Player_FinishAnimMovement(&player);
     StopParry();
     func_80853080(&player, play);
-    if (shieldHeld && CanRaiseMirror(player)) {
-        RaiseMirror(player);
-    }
     return false;
 }
 
@@ -267,8 +290,12 @@ static void UpdateParry(va_list args, bool* should) {
 
     if (SamusParry_IsActive()) {
         sParryAge++;
-        if (StepParry(player, play, shieldHeld)) {
+        if (StepParry(player, play)) {
             *should = false;
+        }
+    } else if (CanRaiseMirror(player)) {
+        if (shieldHeld && !sMirrorRaised) {
+            RaiseMirror(player);
         }
     } else if (parryPressed && CanParry(player, play)) {
         StartParry(player, play);
@@ -297,11 +324,6 @@ static void RegisterSamusParry() {
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { UpdateParry(args, should); });
     COND_VB_SHOULD(VB_PLAYER_RECOIL_FROM_BLOCKED_HIT, CVAR_PLAYABLE_SAMUS_VALUE, {
         if (SamusParry_IsActive() && sShieldOverridden) {
-            *should = false;
-        }
-    });
-    COND_VB_SHOULD(VB_BURN_SHIELD, CVAR_PLAYABLE_SAMUS_VALUE, {
-        if (sShieldOverridden) {
             *should = false;
         }
     });

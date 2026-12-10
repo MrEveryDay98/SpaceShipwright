@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -201,15 +202,114 @@ static void FallWhileHeld() {
     player.actor.velocity.y = std::min(player.actor.velocity.y, 0.0f);
 }
 
+using Mat3 = std::array<std::array<f32, 3>, 3>;
+
+// A joint's rotation as the skeleton draw applies it: Rz * Ry * Rx.
+[[nodiscard]] static Mat3 JointRotation(const Vec3s& rot) {
+    const f32 sx = Math_SinS(rot.x);
+    const f32 cx = Math_CosS(rot.x);
+    const f32 sy = Math_SinS(rot.y);
+    const f32 cy = Math_CosS(rot.y);
+    const f32 sz = Math_SinS(rot.z);
+    const f32 cz = Math_CosS(rot.z);
+    return { { { cy * cz, sx * sy * cz - cx * sz, cx * sy * cz + sx * sz },
+               { cy * sz, sx * sy * sz + cx * cz, cx * sy * sz - sx * cz },
+               { -sy, sx * cy, cx * cy } } };
+}
+
+[[nodiscard]] static Mat3 Multiply(const Mat3& a, const Mat3& b) {
+    Mat3 out{};
+    for (size_t row = 0; row < 3; row++) {
+        for (size_t col = 0; col < 3; col++) {
+            out[row][col] = a[row][0] * b[0][col] + a[row][1] * b[1][col] + a[row][2] * b[2][col];
+        }
+    }
+    return out;
+}
+
+[[nodiscard]] static std::optional<Vec3f> RotatedDirection(const Mat3& m, const Vec3f& v) {
+    const Vec3f out = { m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z, m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
+                        m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z };
+    const f32 length = sqrtf(SQ(out.x) + SQ(out.y) + SQ(out.z));
+    if (length < 1.0f) {
+        return std::nullopt;
+    }
+    return Vec3f{ out.x / length, out.y / length, out.z / length };
+}
+
+// The offset from one limb's joint to another's that shares its parent.
+[[nodiscard]] static Vec3f JointOffset(const SkelAnime& skelAnime, s32 from, s32 to) {
+    const auto* a = static_cast<const StandardLimb*>(SEGMENTED_TO_VIRTUAL(skelAnime.skeleton[from - 1]));
+    const auto* b = static_cast<const StandardLimb*>(SEGMENTED_TO_VIRTUAL(skelAnime.skeleton[to - 1]));
+    return { static_cast<f32>(b->jointPos.x - a->jointPos.x), static_cast<f32>(b->jointPos.y - a->jointPos.y),
+             static_cast<f32>(b->jointPos.z - a->jointPos.z) };
+}
+
+// The shortest rotation taking unit vector from onto unit vector to.
+[[nodiscard]] static std::optional<Mat3> ShortestRotation(const Vec3f& from, const Vec3f& to) {
+    const Vec3f v = { from.y * to.z - from.z * to.y, from.z * to.x - from.x * to.z, from.x * to.y - from.y * to.x };
+    const f32 cosine = from.x * to.x + from.y * to.y + from.z * to.z;
+    if (cosine < -0.9f) {
+        return std::nullopt;
+    }
+    const f32 k = 1.0f / (1.0f + cosine);
+    return Mat3{ { { 1.0f - k * (SQ(v.y) + SQ(v.z)), -v.z + k * v.x * v.y, v.y + k * v.x * v.z },
+                   { v.z + k * v.x * v.y, 1.0f - k * (SQ(v.x) + SQ(v.z)), -v.x + k * v.y * v.z },
+                   { -v.y + k * v.x * v.z, v.x + k * v.y * v.z, 1.0f - k * (SQ(v.x) + SQ(v.y)) } } };
+}
+
+// The torso (a child of the root) turns until its shoulder line matches the hips' line, which removes the roll
+// frame's twist and lean and keeps its forward bend.
+static void AlignTorsoWithHips(const SkelAnime& skelAnime, Vec3s* joints) {
+    const Mat3 hips = Multiply(JointRotation(joints[PLAYER_LIMB_WAIST]), JointRotation(joints[PLAYER_LIMB_LOWER]));
+    const Mat3 torso = JointRotation(joints[PLAYER_LIMB_UPPER]);
+    const std::optional<Vec3f> hipLine =
+        RotatedDirection(hips, JointOffset(skelAnime, PLAYER_LIMB_R_THIGH, PLAYER_LIMB_L_THIGH));
+    const std::optional<Vec3f> shoulderLine =
+        RotatedDirection(torso, JointOffset(skelAnime, PLAYER_LIMB_R_SHOULDER, PLAYER_LIMB_L_SHOULDER));
+    if (!hipLine.has_value() || !shoulderLine.has_value()) {
+        return;
+    }
+    const std::optional<Mat3> correction = ShortestRotation(*shoulderLine, *hipLine);
+    if (!correction.has_value()) {
+        return;
+    }
+
+    const Mat3 aligned = Multiply(*correction, torso);
+    MtxF mf = {};
+    mf.xx = aligned[0][0];
+    mf.xy = aligned[0][1];
+    mf.xz = aligned[0][2];
+    mf.yx = aligned[1][0];
+    mf.yy = aligned[1][1];
+    mf.yz = aligned[1][2];
+    mf.zx = aligned[2][0];
+    mf.zy = aligned[2][1];
+    mf.zz = aligned[2][2];
+    mf.ww = 1.0f;
+    Matrix_MtxFToZYXRotS(&mf, &joints[PLAYER_LIMB_UPPER], 0);
+}
+
 static void MirrorSpinPose(void* actor, bool* result) {
     if (!sSpinning) {
         return;
     }
 
-    Vec3s* joints = static_cast<Player*>(actor)->skelAnime.jointTable;
+    SkelAnime& skelAnime = static_cast<Player*>(actor)->skelAnime;
+    Vec3s* joints = skelAnime.jointTable;
     for (const auto& [left, right] : MIRRORED_SPIN_LIMBS) {
         joints[left] = joints[right];
     }
+    AlignTorsoWithHips(skelAnime, joints);
+}
+
+// The vanilla midair nudge, as when falling, but only while the stick is held so a neutral stick keeps the jump's
+// motion, and not in a speed boost, whose speed it would cap.
+[[nodiscard]] static bool SteersJump() {
+    f32 stickMagnitude;
+    s16 stickAngle;
+    func_80077D10(&stickMagnitude, &stickAngle, &gPlayState->state.input[0]);
+    return (stickMagnitude >= AIR_STEER_DEADZONE) && !SamusSpeedBooster_IsBoosting();
 }
 
 static void EndJump(Player& player) {
@@ -270,18 +370,6 @@ static void BlockLedgeGrabUnlessHookshotted(va_list args, bool* should) {
     const Player& player = *va_arg(args, Player*);
 
     if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !(player.stateFlags1 & PLAYER_STATE1_HOOKSHOT_FALLING)) {
-        *should = false;
-    }
-}
-
-// She can't jump while carrying something or walking underwater in the Iron Boots, so she still hops up low ledges.
-static void BlockLowLedgeHopWhenJumpable(va_list args, bool* should) {
-    const Player& player = *va_arg(args, Player*);
-    const bool ironBootsUnderwater =
-        (player.currentBoots == PLAYER_BOOTS_IRON) && (player.stateFlags1 & PLAYER_STATE1_IN_WATER);
-
-    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !(player.stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) &&
-        !ironBootsUnderwater) {
         *should = false;
     }
 }
@@ -382,12 +470,10 @@ static void RegisterSamusJump() {
                    { BlockLedgeMove(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING, CVAR_PLAYABLE_SAMUS_VALUE,
                    { BlockLedgeGrabUnlessHookshotted(args, should); });
-    COND_VB_SHOULD(VB_PLAYER_HOP_ONTO_LOW_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE,
-                   { BlockLowLedgeHopWhenJumpable(args, should); });
     COND_VB_SHOULD(VB_PLAYER_CLIMB_ONTO_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeClimbOnLand(args, should); });
     COND_VB_SHOULD(VB_PLAYER_STEER_IN_MIDAIR, CVAR_PLAYABLE_SAMUS_VALUE, {
         if (sJumping) {
-            *should = false;
+            *should = SteersJump();
         }
     });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateSpin);

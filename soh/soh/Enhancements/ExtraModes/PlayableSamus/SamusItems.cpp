@@ -1,4 +1,5 @@
 #include <array>
+#include <cstring>
 #include <optional>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
@@ -20,7 +21,7 @@ struct IconTexture {
     const char* fallback;
 };
 
-static const std::array<IconTexture, 14> sIcons = { {
+static const std::array<IconTexture, 22> sIcons = { {
     { "__OTR__textures/samus/gSamusMissileIconTex", gItemIconArrowFireTex },
     { "__OTR__textures/samus/gSamusGrappleIconTex", gItemIconHookshotTex },
     { "__OTR__textures/samus/gSamusSuperMissileIconTex", gItemIconHammerTex },
@@ -28,8 +29,16 @@ static const std::array<IconTexture, 14> sIcons = { {
     { "__OTR__textures/samus/gSamusBeamRingIconTex", nullptr },
     { "__OTR__textures/samus/gSamusBeamCoreIconTex", nullptr },
     { "__OTR__textures/samus/gSamusMorphBallIconTex", gItemIconDekuNutTex },
-    { "__OTR__textures/samus/gSamusSwimIconTex", gItemIconTunicZoraTex },
-    { "__OTR__textures/samus/gSamusSinkIconTex", gItemIconTunicZoraTex },
+    { "__OTR__textures/samus/gSamusGravityIconTex", gItemIconTunicZoraTex },
+    { "__OTR__textures/samus/gSamusChargeBeamIconTex", gItemIconArrowLightTex },
+    { "__OTR__textures/samus/gSamusScrewAttackIconTex", gItemIconFaroresWindTex },
+    { "__OTR__textures/samus/gSamusSpaceJumpIconTex", gItemIconBootsHoverTex },
+    { "__OTR__textures/samus/gSamusParryIconTex", gItemIconShieldHylianTex },
+    { "__OTR__textures/samus/gSamusPrismLensIconTex", gItemIconShieldMirrorTex },
+    { "__OTR__textures/samus/gSamusSpeedBoosterIconTex", gItemIconNayrusLoveTex },
+    { "__OTR__textures/samus/gSamusPowerBombIconTex", gItemIconGoldenGauntletsTex },
+    { "__OTR__textures/samus/gSamusPowerSuitIconTex", gItemIconTunicKokiriTex },
+    { "__OTR__textures/samus/gSamusVariaSuitIconTex", gItemIconTunicGoronTex },
     { "__OTR__textures/samus/gSamusEnergyTankIcon24Tex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestTex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill1Tex", nullptr },
@@ -112,7 +121,52 @@ static void RemoveSamusItemsFromLinkButtons() {
 }
 
 // Always registered: a save can carry these items on its buttons while the mode is off.
+// Text box icons Samus shows in place of vanilla ones: the Energy Tank for hearts, her suits for the tunics.
+[[nodiscard]] static std::optional<SamusIcon> TextboxIcon(u8 item) {
+    switch (item) {
+        case ITEM_HEART_CONTAINER:
+        case ITEM_HEART_PIECE:
+        case ITEM_HEART_PIECE_2:
+            return SamusIcon::EnergyTank24;
+        case ITEM_TUNIC_KOKIRI:
+            return SamusIcon::PowerSuit;
+        case ITEM_TUNIC_GORON:
+            return SamusIcon::VariaSuit;
+        case ITEM_TUNIC_ZORA:
+            return SamusIcon::Gravity;
+        default:
+            return std::nullopt;
+    }
+}
+
+// Placed as Message_LoadItemIcon places 32x32 and 24x24 icons, by language, and steps past the item the same way.
+static void LoadSamusTextboxIcon(va_list args, bool* should) {
+    static constexpr std::array<s16, 4> ICON32_X_OFFSETS = { 74, 74, 74, 54 };
+    static constexpr std::array<s16, 4> ICON24_X_OFFSETS = { 72, 72, 72, 50 };
+    const bool displayAsEnglish = va_arg(args, int);
+    if ((gPlayState == nullptr) || (gSaveContext.language == LANGUAGE_JPN) ||
+        !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+        return;
+    }
+    MessageContext& msgCtx = gPlayState->msgCtx;
+    const std::optional<SamusIcon> icon = TextboxIcon(static_cast<u8>(msgCtx.font.msgBuf[msgCtx.msgBufPos + 1]));
+    if (!icon.has_value() || !SamusItems_IsIconInstalled(*icon)) {
+        return;
+    }
+    const u8 language = displayAsEnglish ? LANGUAGE_ENG : gSaveContext.language;
+    const bool small = *icon == SamusIcon::EnergyTank24;
+    R_TEXTBOX_ICON_XPOS = R_TEXT_INIT_XPOS - (small ? ICON24_X_OFFSETS : ICON32_X_OFFSETS)[language];
+    R_TEXTBOX_ICON_YPOS = R_TEXTBOX_Y + (small ? 20 : 16);
+    R_TEXTBOX_ICON_SIZE = small ? 24 : 32;
+    const char* texture = SamusItems_Icon(*icon);
+    memcpy(reinterpret_cast<char*>(msgCtx.textboxSegment) + MESSAGE_STATIC_TEX_SIZE, texture, strlen(texture) + 1);
+    msgCtx.msgBufPos++;
+    msgCtx.choiceNum = 1;
+    *should = false;
+}
+
 static void RegisterSamusItems() {
+    COND_VB_SHOULD(VB_LOAD_ITEM_ICON, true, { LoadSamusTextboxIcon(args, should); });
     COND_VB_SHOULD(VB_ITEM_ACTION_BE_NONE, true, {
         if (SamusItems_IsCustom(va_arg(args, int32_t))) {
             *should = true;

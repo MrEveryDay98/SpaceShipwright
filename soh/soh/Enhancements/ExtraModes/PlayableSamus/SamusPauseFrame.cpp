@@ -72,6 +72,11 @@ static constexpr Color_RGBA8 NOISE_COLOR = { 200, 255, 230, 30 };
     } };
 }
 
+// Kaleido states 8 to 0x11 are the game over screens, which share the save page.
+[[nodiscard]] static bool IsGameOverPage(const PauseContext& pauseCtx) {
+    return (pauseCtx.state >= 8) && (pauseCtx.state <= 0x11);
+}
+
 [[nodiscard]] static std::optional<std::string_view> PageTitle(const PauseContext& pauseCtx, const Vtx* vertices) {
     if (vertices == pauseCtx.itemPageVtx) {
         return "Equipment";
@@ -84,6 +89,9 @@ static constexpr Color_RGBA8 NOISE_COLOR = { 200, 255, 230, 30 };
     }
     if ((vertices == pauseCtx.questPageVtx) && !pauseCtx.randoQuestMode) {
         return "Quest status";
+    }
+    if (vertices == pauseCtx.saveVtx) {
+        return IsGameOverPage(pauseCtx) ? "Game over" : "Save";
     }
     return std::nullopt;
 }

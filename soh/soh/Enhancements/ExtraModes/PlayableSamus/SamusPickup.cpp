@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include <fast/resource/type/DisplayList.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -25,6 +27,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
+#include "overlays/actors/ovl_Boss_Fd/z_boss_fd.h"
 extern PlayState* gPlayState;
 }
 
@@ -37,6 +40,15 @@ static constexpr f32 PICKUP_SPAWN_HEIGHT = 25.0f;
 static constexpr f32 PLACED_PICKUP_HEIGHT = 15.0f;
 static constexpr f32 PICKUP_BOB_HEIGHT = 3.0f;
 static constexpr s16 PICKUP_SPIN_SPEED = 0x3C0;
+// A collected pickup flashes white, then fades out as it swells a little.
+static constexpr s16 COLLECT_FADE_FRAMES = 12;
+static constexpr s16 COLLECT_FLASH_FRAMES = 3;
+static constexpr f32 COLLECT_FADE_GROWTH = 0.3f;
+// Samus glows faintly yellow as she takes one in.
+static constexpr s16 SAMUS_GLOW_FRAMES = 12;
+static constexpr Color_RGB8 SAMUS_GLOW_COLOR = { 255, 230, 80 };
+static constexpr s16 SAMUS_GLOW_FOG_FAR_START = 3200;
+static constexpr s16 SAMUS_GLOW_FOG_FAR_RANGE = 3300;
 static constexpr u8 MISSILE_PICKUP_AMOUNT = 5;
 static constexpr f32 DROP_CHANCE = 0.55f;
 static constexpr f32 LARGE_ENERGY_CHANCE = 0.2f;
@@ -47,6 +59,9 @@ static constexpr f32 MAGNET_ACCEL = 1.0f;
 static constexpr f32 MAGNET_MAX_SPEED = 25.0f;
 static constexpr f32 MAGNET_COLLECT_DIST = 20.0f;
 static constexpr s16 BOSS_PICKUP_LIFETIME = 1200;
+static constexpr s32 VOLVAGIA_STUN_MISSILE_DROPS = 2;
+static constexpr s16 VOLVAGIA_BIG_ROCK_PARAMS = 100;
+static constexpr f32 VOLVAGIA_ROCK_DROP_CHANCE = 0.35f;
 static constexpr s16 BOSS_DROP_MIN_DELAY = 30;
 static constexpr s16 BOSS_DROP_FREE_FRAMES = 10;
 static constexpr f32 BOSS_DROP_ORIGIN_HEIGHT = 60.0f;
@@ -107,7 +122,10 @@ typedef struct SamusPickup {
     Vec3f settlePos;
     bool permanent;
     s32 collectibleFlag;
+    s16 fadeTimer;
 } SamusPickup;
+
+static s16 sSamusGlowTimer = 0;
 
 typedef struct SamusPickupBurst {
     Actor actor;
@@ -125,6 +143,7 @@ static void SamusPickup_Init(Actor* thisx, PlayState* play) {
 
     pickup.timer = PICKUP_LIFETIME;
     pickup.collectDelay = PICKUP_COLLECT_DELAY;
+    pickup.fadeTimer = 0;
     pickup.actor.shape.rot.y = static_cast<s16>(Rand_CenteredFloat(65536.0f));
 }
 
@@ -141,7 +160,8 @@ static void SamusPickup_Collect(SamusPickup& pickup, PlayState* play) {
     if (pickup.collectibleFlag != 0) {
         Flags_SetCollectible(play, pickup.collectibleFlag);
     }
-    Actor_Kill(&pickup.actor);
+    pickup.fadeTimer = COLLECT_FADE_FRAMES;
+    sSamusGlowTimer = SAMUS_GLOW_FRAMES;
 }
 
 // While the beam charges, pickups in range fly to the cannon tip. Returns true once one reaches it.
@@ -173,6 +193,13 @@ static void SamusPickup_Collect(SamusPickup& pickup, PlayState* play) {
 
 static void SamusPickup_Update(Actor* thisx, PlayState* play) {
     SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(thisx);
+
+    if (pickup.fadeTimer > 0) {
+        if (DECR(pickup.fadeTimer) == 0) {
+            Actor_Kill(&pickup.actor);
+        }
+        return;
+    }
 
     if (!pickup.permanent && (DECR(pickup.timer) == 0)) {
         Actor_Kill(&pickup.actor);
@@ -231,10 +258,80 @@ static void SetEnergyShellColor(PlayState* play, s16 type) {
     PatchEnergyShellColor();
 }
 
+// The pickup's triangles without its material calls, built once per model, so it can be drawn in one flat color.
+[[nodiscard]] static Gfx* SilhouetteDL(bool isMissile) {
+    struct Silhouette {
+        std::shared_ptr<Fast::DisplayList> source;
+        std::vector<Gfx> instructions;
+    };
+    static std::array<Silhouette, 2> sSilhouettes;
+    Silhouette& silhouette = sSilhouettes[isMissile ? 1 : 0];
+    if (silhouette.instructions.empty()) {
+        silhouette.source = std::static_pointer_cast<Fast::DisplayList>(
+            Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(
+                isMissile ? PLAYABLE_SAMUS_MISSILE_DL_PATH : PLAYABLE_SAMUS_ENERGY_DL_PATH));
+        if (silhouette.source == nullptr) {
+            return nullptr;
+        }
+        silhouette.instructions = silhouette.source->Instructions;
+        for (size_t i = 0; i < silhouette.instructions.size(); i++) {
+            const u8 opcode = static_cast<u8>(silhouette.instructions[i].words.w0 >> 24);
+            if (opcode == G_DL_OTR_FILEPATH) {
+                silhouette.instructions[i] = gsDPNoOp();
+            } else if (opcode == G_VTX_OTR_FILEPATH) {
+                // Its second entry holds the vertex counts, not a command.
+                i++;
+            }
+        }
+    }
+    return silhouette.instructions.data();
+}
+
+static void SetPickupMatrix(const SamusPickup& pickup, PlayState* play, f32 growth) {
+    const bool isMissile = pickup.actor.params == SAMUS_PICKUP_MISSILE;
+    const f32 bob = PICKUP_BOB_HEIGHT * sinf(play->gameplayFrames * 0.25f);
+    const f32 scale = (isMissile ? MISSILE_PICKUP_SCALE : ENERGY_PICKUP_SCALE) * growth;
+
+    Matrix_Translate(pickup.actor.world.pos.x, pickup.actor.world.pos.y + bob, pickup.actor.world.pos.z, MTXMODE_NEW);
+    Matrix_RotateY(static_cast<f32>(BINANG_TO_RAD(pickup.actor.shape.rot.y)), MTXMODE_APPLY);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    if (isMissile) {
+        Matrix_Translate(0.0f, -MISSILE_MODEL_CENTER_Y, 0.0f, MTXMODE_APPLY);
+    }
+}
+
+// A collected pickup: solid white for a few frames, then fading out.
+static void DrawCollectedPickup(const SamusPickup& pickup, PlayState* play) {
+    Gfx* silhouette = SilhouetteDL(pickup.actor.params == SAMUS_PICKUP_MISSILE);
+    if (silhouette == nullptr) {
+        return;
+    }
+    const s16 fadeFrames = COLLECT_FADE_FRAMES - COLLECT_FLASH_FRAMES;
+    const f32 visible = std::min(static_cast<f32>(pickup.fadeTimer) / fadeFrames, 1.0f);
+    const f32 progress = 1.0f - static_cast<f32>(pickup.fadeTimer) / COLLECT_FADE_FRAMES;
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gDPSetCombineMode(POLY_XLU_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, static_cast<u8>(255.0f * visible));
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_LIGHTING | G_FOG);
+    gSPSetGeometryMode(POLY_XLU_DISP++, G_CULL_BACK);
+    SetPickupMatrix(pickup, play, 1.0f + COLLECT_FADE_GROWTH * progress);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, silhouette);
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
     const SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(thisx);
     const bool isMissile = pickup.actor.params == SAMUS_PICKUP_MISSILE;
 
+    if (pickup.fadeTimer > 0) {
+        DrawCollectedPickup(pickup, play);
+        return;
+    }
     if ((pickup.timer < PICKUP_BLINK_FRAMES) && (pickup.timer & 2)) {
         return;
     }
@@ -244,9 +341,6 @@ static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
         return;
     }
 
-    const f32 bob = PICKUP_BOB_HEIGHT * sinf(play->gameplayFrames * 0.25f);
-    const f32 scale = isMissile ? MISSILE_PICKUP_SCALE : ENERGY_PICKUP_SCALE;
-
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
@@ -254,16 +348,35 @@ static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
         SetEnergyShellColor(play, pickup.actor.params);
     }
 
-    Matrix_Translate(pickup.actor.world.pos.x, pickup.actor.world.pos.y + bob, pickup.actor.world.pos.z, MTXMODE_NEW);
-    Matrix_RotateY(static_cast<f32>(BINANG_TO_RAD(pickup.actor.shape.rot.y)), MTXMODE_APPLY);
-    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
-    if (isMissile) {
-        Matrix_Translate(0.0f, -MISSILE_MODEL_CENTER_Y, 0.0f, MTXMODE_APPLY);
-    }
+    SetPickupMatrix(pickup, play, 1.0f);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPDisplayList(POLY_OPA_DISP++, dList);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// Fogs Samus toward yellow, the way the game tints a hurt actor, fading over the glow.
+static void TintSamusGlow(void* actor, bool* should) {
+    if (sSamusGlowTimer == 0) {
+        return;
+    }
+    const f32 strength = static_cast<f32>(sSamusGlowTimer) / SAMUS_GLOW_FRAMES;
+    OPEN_DISPS(gPlayState->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetFogColor(POLY_OPA_DISP++, SAMUS_GLOW_COLOR.r, SAMUS_GLOW_COLOR.g, SAMUS_GLOW_COLOR.b, 255);
+    gSPFogPosition(POLY_OPA_DISP++, 0,
+                   static_cast<s16>(SAMUS_GLOW_FOG_FAR_START + SAMUS_GLOW_FOG_FAR_RANGE * (1.0f - strength)));
+    CLOSE_DISPS(gPlayState->state.gfxCtx);
+}
+
+static void UntintSamusGlow(void* actor) {
+    if (sSamusGlowTimer == 0) {
+        return;
+    }
+    OPEN_DISPS(gPlayState->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    POLY_OPA_DISP = Play_SetFog(gPlayState, POLY_OPA_DISP);
+    CLOSE_DISPS(gPlayState->state.gfxCtx);
 }
 
 void SamusPickup_DrawMissileModel(PlayState* play, s32 count) {
@@ -515,6 +628,52 @@ static void SpawnBossDrops(PlayState* play, const Vec3f& bossPos) {
     }
 }
 
+static void SpawnMissilesAroundSamus(PlayState* play, s32 count) {
+    const Player* player = GET_PLAYER(play);
+    const Vec3f& center = player->actor.world.pos;
+    const f32 floorY = (player->actor.floorHeight > BGCHECK_Y_MIN) ? player->actor.floorHeight : center.y;
+    const s16 firstAngle = static_cast<s16>(Rand_CenteredFloat(65536.0f));
+
+    for (s32 i = 0; i < count; i++) {
+        const s16 angle = static_cast<s16>(firstAngle + (i * 0x10000 / count));
+        Vec3f target = PlaceBossDrop(play, center, floorY, angle, BOSS_DROP_INNER_RADIUS);
+        target.y += PICKUP_SPAWN_HEIGHT;
+        Actor* actor = Actor_Spawn(&play->actorCtx, play, SamusPickup_GetActorId(), center.x,
+                                   floorY + BOSS_DROP_ORIGIN_HEIGHT, center.z, 0, 0, 0, SAMUS_PICKUP_MISSILE);
+        if (actor == nullptr) {
+            continue;
+        }
+        SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(actor);
+        pickup.timer = BOSS_PICKUP_LIFETIME;
+        pickup.settlePos = target;
+        pickup.settling = true;
+    }
+}
+
+// Volvagia takes about six Super Missile stuns, more than Samus's starting ammo, and his arena drops nothing, so each
+// stun drops more missiles around her.
+static void DropMissilesOnVolvagiaStun(void* refActor) {
+    static bool sFaceExposed = false;
+    const bool exposed = static_cast<BossFd*>(refActor)->faceExposed;
+    if (exposed && !sFaceExposed && PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+        SpawnMissilesAroundSamus(gPlayState, VOLVAGIA_STUN_MISSILE_DROPS);
+    }
+    sFaceExposed = exposed;
+}
+
+// The big rocks Volvagia brings down can leave a missile where they land.
+static void DropMissileFromVolvagiaRock(void* refActor) {
+    const Actor& rock = *static_cast<Actor*>(refActor);
+    if ((rock.params != VOLVAGIA_BIG_ROCK_PARAMS) || !(rock.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime) ||
+        !(SamusAbilities_Owns(SamusAbility::Missiles) || SamusAbilities_Owns(SamusAbility::SuperMissile)) ||
+        (Rand_ZeroOne() >= VOLVAGIA_ROCK_DROP_CHANCE)) {
+        return;
+    }
+    Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusPickup_GetActorId(), rock.world.pos.x,
+                rock.floorHeight + PICKUP_SPAWN_HEIGHT, rock.world.pos.z, 0, 0, 0, SAMUS_PICKUP_MISSILE);
+}
+
 static void SamusPickupBurst_Init(Actor* thisx, PlayState* play) {
     SamusPickupBurst& burst = *reinterpret_cast<SamusPickupBurst*>(thisx);
 
@@ -610,7 +769,13 @@ static void BlockUnusedDrop(va_list args, bool* should) {
 static void RegisterSamusPickups() {
     COND_HOOK(OnEnemyDefeat, CVAR_PLAYABLE_SAMUS_VALUE, DropPickupFromEnemy);
     COND_HOOK(OnBossDefeat, CVAR_PLAYABLE_SAMUS_VALUE, QueueBossDrops);
+    COND_ID_HOOK(OnActorUpdate, ACTOR_BOSS_FD, CVAR_PLAYABLE_SAMUS_VALUE, DropMissilesOnVolvagiaStun);
+    COND_ID_HOOK(OnActorDestroy, ACTOR_EN_VB_BALL, CVAR_PLAYABLE_SAMUS_VALUE, DropMissileFromVolvagiaRock);
     COND_VB_SHOULD(VB_DROP_COLLECTIBLE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockUnusedDrop(args, should); });
+    sSamusGlowTimer = 0;
+    COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, TintSamusGlow);
+    COND_ID_HOOK(OnActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, UntintSamusGlow);
+    COND_ID_HOOK(OnActorUpdate, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, [](void*) { DECR(sSamusGlowTimer); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusPickups, { CVAR_PLAYABLE_SAMUS_NAME });

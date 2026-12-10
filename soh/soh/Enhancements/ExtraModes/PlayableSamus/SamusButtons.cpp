@@ -12,6 +12,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPauseUi.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSuits.h"
+#include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
@@ -23,6 +24,8 @@ extern "C" {
 #include "variables.h"
 #include "textures/icon_item_static/icon_item_static.h"
 #include "textures/parameter_static/parameter_static.h"
+float OTRGetDimensionFromRightEdge(float v);
+int16_t OTRGetRectDimensionFromRightEdge(float v);
 extern PlayState* gPlayState;
 void Interface_DrawItemIconTexture(PlayState* play, void* texture, s16 button);
 void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha);
@@ -60,6 +63,11 @@ static constexpr s32 DPAD_DOWN_BUTTON = 5;
 static constexpr s32 DPAD_LEFT_BUTTON = 6;
 static constexpr s32 DPAD_RIGHT_BUTTON = 7;
 static constexpr u8 DPAD_ABILITY_OFF_SHADE = 110;
+// Vanilla centers D-pad item icons on the pad's outer edge; the smaller ability icons move this far in, onto the arm.
+static constexpr s32 DPAD_ARM_ICON_SHIFT = 4;
+static constexpr f32 DPAD_ABILITY_ICON_SCALE = 0.75f;
+static constexpr s32 DPAD_SIZE = 32;
+static constexpr s32 DPAD_ITEM_SIZE = 16;
 
 // D-Up and D-Down hold the Gravity Suit's water walking and the Morph Ball, so items can't sit there.
 [[nodiscard]] static bool IsAbilityDpadButton(s32 button) {
@@ -168,6 +176,28 @@ static void ScaleIconRect(Gfx* rect, f32 scale) {
     rect[2].words.w1 = _SHIFTL(dsdx, 16, 16) | _SHIFTL(dtdy, 0, 16);
 }
 
+static void MoveIconRect(Gfx* rect, s32 dx, s32 dy) {
+    if (rect == nullptr) {
+        return;
+    }
+    const IconRect r = ReadIconRect(rect);
+    rect[0].words.w0 = _SHIFTL(G_TEXRECT_WIDE, 24, 8) | ((r.right + (dx << 2)) & 0xFFFFFF);
+    rect[0].words.w1 = (r.bottom + (dy << 2)) & 0xFFFFFF;
+    rect[1].words.w0 = (rect[1].words.w0 & 0xFF000000) | ((r.left + (dx << 2)) & 0xFFFFFF);
+    rect[1].words.w1 = (r.top + (dy << 2)) & 0xFFFFFF;
+}
+
+// The pad's position is rounded up and its items' positions down, which leaves the items up to a pixel left of its
+// middle; the custom HUD layouts place them a pixel left of it.
+[[nodiscard]] static s32 DpadItemCenterOffset() {
+    if (CVarGetInteger(CVAR_COSMETIC("HUD.Dpad.PosType"), ORIGINAL_LOCATION) != ORIGINAL_LOCATION) {
+        return 1;
+    }
+    const s32 padCenter = OTRGetRectDimensionFromRightEdge(DPAD_X) + DPAD_SIZE / 2;
+    const s32 itemCenter = static_cast<s16>(OTRGetDimensionFromRightEdge(DPAD_UP_X)) + DPAD_ITEM_SIZE / 2;
+    return padCenter - itemCenter;
+}
+
 // The active missile item's button takes its tint, and its icon gets a pulsing glow.
 static void DrawActiveModeHighlight(PlayState* play, const char* icon, s32 button, Color_RGB8 tint, s16 alpha) {
     GraphicsContext* gfxCtx = play->state.gfxCtx;
@@ -241,19 +271,21 @@ struct DpadAbilityIcon {
     bool owned;
     bool on;
     u16 alpha;
+    Color_RGB8 onColor = { 255, 255, 255 };
 };
 
-// D-Up shows how the Gravity Suit moves in water: the swim or the sink icon, both lit. The stand-in is dimmed while
-// swimming instead.
+static constexpr Color_RGB8 GRAVITY_ON_COLOR = { 190, 120, 255 };
+static constexpr Color_RGB8 MORPH_BALL_ON_COLOR = { 255, 200, 50 };
+
+// D-Up shows the Gravity Suit, lit in its purple while Samus walks underwater and dimmed while she swims; D-Down shows
+// the Morph Ball, lit gold while she's in it.
 [[nodiscard]] static DpadAbilityIcon GetDpadAbilityIcon(const InterfaceContext& interfaceCtx, s32 button) {
     if (button == DPAD_UP_BUTTON) {
-        const bool sinking = SamusSuits_IsWaterWalking();
-        return { SamusItems_Icon(sinking ? SamusIcon::Sink : SamusIcon::Swim),
-                 CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA) != 0,
-                 sinking || SamusItems_IsIconInstalled(SamusIcon::Swim), interfaceCtx.dpadUpAlpha };
+        return { SamusItems_Icon(SamusIcon::Gravity), CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA) != 0,
+                 SamusSuits_IsWaterWalking(), interfaceCtx.dpadUpAlpha, GRAVITY_ON_COLOR };
     }
     return { SamusItems_Icon(SamusIcon::MorphBall), SamusAbilities_Owns(SamusAbility::MorphBall), MorphBall_IsActive(),
-             interfaceCtx.dpadDownAlpha };
+             interfaceCtx.dpadDownAlpha, MORPH_BALL_ON_COLOR };
 }
 
 static void DrawSamusDpadAbility(va_list args, bool* should) {
@@ -269,11 +301,16 @@ static void DrawSamusDpadAbility(va_list args, bool* should) {
         return;
     }
 
-    const u8 shade = icon.on ? 255 : DPAD_ABILITY_OFF_SHADE;
+    const Color_RGB8 color =
+        icon.on ? icon.onColor : Color_RGB8{ DPAD_ABILITY_OFF_SHADE, DPAD_ABILITY_OFF_SHADE, DPAD_ABILITY_OFF_SHADE };
     OPEN_DISPS(play->state.gfxCtx);
-    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, shade, shade, shade, icon.alpha);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, color.r, color.g, color.b, icon.alpha);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
-    Interface_DrawItemIconTexture(play, const_cast<char*>(icon.texture), static_cast<s16>(button));
+    CLOSE_DISPS(play->state.gfxCtx);
+    Gfx* rect = DrawIconRect(play, icon.texture, button);
+    MoveIconRect(rect, DpadItemCenterOffset(), (button == DPAD_UP_BUTTON) ? DPAD_ARM_ICON_SHIFT : -DPAD_ARM_ICON_SHIFT);
+    ScaleIconRect(rect, DPAD_ABILITY_ICON_SCALE);
+    OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(OVERLAY_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -287,8 +324,10 @@ static bool sDrawingPowerBombCount = false;
             SamusAbilities_IsOn(SamusAbility::PowerBomb));
 }
 
+// An empty B is the arm cannon too, as in ArmCannon.cpp.
 [[nodiscard]] static bool IsSwordOnB() {
     switch (gSaveContext.equips.buttonItems[0]) {
+        case ITEM_NONE:
         case ITEM_SWORD_KOKIRI:
         case ITEM_SWORD_MASTER:
         case ITEM_SWORD_BGS:

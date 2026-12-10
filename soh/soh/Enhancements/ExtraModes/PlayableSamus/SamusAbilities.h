@@ -36,6 +36,9 @@ void SamusAbilities_ToggleOn(SamusAbility ability);
 [[nodiscard]] bool SamusAbilities_OwnsBeam(SamusBeamKind beam);
 [[nodiscard]] SamusBeamKind SamusAbilities_GetBeam();
 void SamusAbilities_SetBeam(SamusBeamKind beam);
+// R raises the Prism Lens instead of parrying, once the Mirror Shield is owned; switched on the Suit page.
+[[nodiscard]] bool SamusAbilities_UsesPrismLens();
+void SamusAbilities_TogglePrismLens();
 
 // Beam damage tiers absorbed from the swords: half damage, then the Master Sword's normal damage, then the Biggoron's
 // Sword or Giant's Knife's double damage.

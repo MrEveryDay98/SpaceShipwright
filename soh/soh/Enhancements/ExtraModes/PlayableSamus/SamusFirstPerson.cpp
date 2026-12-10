@@ -17,9 +17,9 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-// C-Up switches Samus to a first-person view that stays on through normal play (moving, jumping, getting hit, doors,
-// lock-on). Actions with their own camera (talking, climbing, chests, cutscenes, morph ball) show third person until
-// they end.
+// With Allow Moving in First-Person on, C-Up switches Samus to a first-person view that stays on through normal play
+// (moving, jumping, doors, lock-on); getting hit ends it, as in vanilla. Actions with their own camera (talking,
+// climbing, chests, cutscenes, morph ball) show third person until they end. With the setting off, C-Up is vanilla.
 static constexpr f32 EYE_HEIGHT = 56.0f;
 static constexpr f32 EYE_MAX_STEP = 40.0f;
 static constexpr s16 PITCH_LIMIT = 14000;
@@ -68,8 +68,12 @@ s16 SamusFirstPerson_GetLookYaw() {
              (focus->naviEnemyId != 0xFF)));
 }
 
+[[nodiscard]] static bool MovesInFirstPerson() {
+    return CVarGetInteger(CVAR_SETTING("MoveInFirstPerson"), 0) != 0;
+}
+
 [[nodiscard]] static bool OwnsCUp(const Player& player) {
-    return PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !NaviOwnsCUp(player);
+    return MovesInFirstPerson() && PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !NaviOwnsCUp(player);
 }
 
 [[nodiscard]] static s32 StickLookStep(s8 stick) {
@@ -111,10 +115,14 @@ static void UpdateFirstPerson() {
     Player* player = GET_PLAYER(gPlayState);
     const Input& input = gPlayState->state.input[0];
 
-    if (!PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
+    if (!PlayableSamus_UsesSamusSkeleton(player->skelAnime) || !MovesInFirstPerson()) {
         sEnabled = false;
         sWasEngaged = false;
         return;
+    }
+
+    if (player->stateFlags1 & PLAYER_STATE1_DAMAGED) {
+        sEnabled = false;
     }
 
     if (CHECK_BTN_ALL(input.press.button, BTN_CUP) && OwnsCUp(*player) && (player->csAction == 0) &&

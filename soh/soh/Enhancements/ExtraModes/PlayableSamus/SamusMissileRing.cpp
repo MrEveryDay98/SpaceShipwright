@@ -7,6 +7,7 @@
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPrismLens.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
@@ -37,17 +38,38 @@ static constexpr f32 SHOT_GROWTH = 0.3f;
 static constexpr s16 LIGHT_RADIUS = 80;
 static constexpr Color_RGB8 MISSILE_COLOR = { 255, 30, 30 };
 static constexpr Color_RGB8 SUPER_MISSILE_COLOR = { 30, 255, 30 };
+static constexpr Color_RGB8 PRISM_LENS_COLOR = { 200, 245, 255 };
+
+enum class RingKind : u8 { None, Missile, SuperMissile, PrismLens };
 
 typedef struct SamusMissileRing {
     Actor actor;
     LightNode* lightNode;
     LightInfo lightInfo;
     f32 alpha;
-    bool super;
+    RingKind kind;
 } SamusMissileRing;
 
+// The raised Prism Lens shows the ring too, over missile mode.
+[[nodiscard]] static RingKind ActiveKind() {
+    if (SamusPrismLens_IsRaised()) {
+        return RingKind::PrismLens;
+    }
+    switch (ArmCannon_GetMissileMode()) {
+        case ArmCannonMissileMode::Missile:
+            return RingKind::Missile;
+        case ArmCannonMissileMode::SuperMissile:
+            return RingKind::SuperMissile;
+        default:
+            return RingKind::None;
+    }
+}
+
 [[nodiscard]] static Color_RGB8 RingColor(const SamusMissileRing& ring) {
-    const Color_RGB8& base = ring.super ? SUPER_MISSILE_COLOR : MISSILE_COLOR;
+    if (ring.kind == RingKind::PrismLens) {
+        return PRISM_LENS_COLOR;
+    }
+    const Color_RGB8& base = (ring.kind == RingKind::SuperMissile) ? SUPER_MISSILE_COLOR : MISSILE_COLOR;
     const f32 flash = ArmCannon_GetMissileShotFlash();
     const auto toWhite = [flash](u8 channel) { return static_cast<u8>(channel + (255 - channel) * flash); };
     return { toWhite(base.r), toWhite(base.g), toWhite(base.b) };
@@ -89,7 +111,7 @@ static void DrawRingQuad(PlayState* play, const Vec3f& pos, Vec3s rot, f32 scale
 static void SamusMissileRing_Init(Actor* thisx, PlayState* play) {
     SamusMissileRing& ring = *reinterpret_cast<SamusMissileRing*>(thisx);
     ring.alpha = 0.0f;
-    ring.super = false;
+    ring.kind = RingKind::None;
     Lights_PointGlowSetInfo(&ring.lightInfo, 0, 0, 0, 0, 0, 0, 0);
     ring.lightNode = LightContext_InsertLight(play, &play->lightCtx, &ring.lightInfo);
 }
@@ -99,12 +121,12 @@ static void SamusMissileRing_Destroy(Actor* thisx, PlayState* play) {
     LightContext_RemoveLight(play, &play->lightCtx, ring.lightNode);
 }
 
-// Fades in while missile mode is on and out once it's off, keeping the last missile's color as it goes.
+// Fades in while missile mode or the lens is on and out once it's off, keeping the last color as it goes.
 static void SamusMissileRing_Update(Actor* thisx, PlayState* play) {
     SamusMissileRing& ring = *reinterpret_cast<SamusMissileRing*>(thisx);
-    const ArmCannonMissileMode mode = ArmCannon_GetMissileMode();
-    if (mode != ArmCannonMissileMode::None) {
-        ring.super = mode == ArmCannonMissileMode::SuperMissile;
+    const RingKind kind = ActiveKind();
+    if (kind != RingKind::None) {
+        ring.kind = kind;
         ring.alpha = std::min(ring.alpha + FADE_IN_STEP, 1.0f);
     } else {
         ring.alpha -= FADE_OUT_STEP;
@@ -128,7 +150,7 @@ static void SamusMissileRing_Draw(Actor* thisx, PlayState* play) {
     thisx->world.pos = { tip.x + (hand.x - tip.x) * back, tip.y + (hand.y - tip.y) * back,
                          tip.z + (hand.z - tip.z) * back };
 
-    const f32 flash = ArmCannon_GetMissileShotFlash();
+    const f32 flash = (ring.kind == RingKind::PrismLens) ? 0.0f : ArmCannon_GetMissileShotFlash();
     const f32 pulse = 1.0f + PULSE_AMOUNT * sinf(play->gameplayFrames * 0.25f);
     const Color_RGB8 color = RingColor(ring);
     const Vec3s rot = { Math_Vec3f_Pitch(&forearm, &hand), Math_Vec3f_Yaw(&forearm, &hand),
@@ -182,7 +204,7 @@ static void SamusMissileRing_Draw(Actor* thisx, PlayState* play) {
 }
 
 static void SpawnMissileRing() {
-    if ((ArmCannon_GetMissileMode() == ArmCannonMissileMode::None) ||
+    if ((ActiveKind() == RingKind::None) ||
         (Actor_Find(&gPlayState->actorCtx, SamusMissileRing_GetActorId(), ACTORCAT_ITEMACTION) != nullptr)) {
         return;
     }

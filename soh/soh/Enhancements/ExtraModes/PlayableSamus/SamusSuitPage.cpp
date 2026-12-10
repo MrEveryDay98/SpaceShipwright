@@ -65,11 +65,13 @@ static constexpr std::array<f32, 2> RING_RADII = { 31.0f, 25.0f };
 
 static constexpr Color_RGB8 HEADING_COLOR = { 239, 159, 39 };
 static constexpr Color_RGB8 ENTRY_LABEL_COLOR = { 250, 199, 117 };
+static constexpr Color_RGB8 SELECTED_MODE_COLOR = { 200, 245, 255 };
 
 enum class SlotKind : u8 {
     BeamPower,
     Suit,
     Parry,
+    PrismLens,
     Ability,
     Upgrade,
     Absorbed,
@@ -99,15 +101,14 @@ struct AbilitySwitch {
     std::optional<SamusIcon> customIcon = std::nullopt;
 };
 
-// Stand-in vanilla icons except the morph ball and bombs.
 static const std::array<AbilitySwitch, 7> ABILITIES = { {
-    { SamusAbility::ChargeBeam, gItemIconArrowLightTex, "Charge Beam" },
+    { SamusAbility::ChargeBeam, nullptr, "Charge Beam", SamusIcon::ChargeBeam },
     { SamusAbility::MorphBall, nullptr, "Morph Ball", SamusIcon::MorphBall },
     { SamusAbility::Bombs, nullptr, "Bombs", SamusIcon::Bomb },
-    { SamusAbility::PowerBomb, gItemIconGoldenGauntletsTex, "Power Bomb" },
-    { SamusAbility::SpaceJump, gItemIconBootsHoverTex, "Space Jump" },
-    { SamusAbility::ScrewAttack, gItemIconFaroresWindTex, "Screw Attack" },
-    { SamusAbility::SpeedBooster, gItemIconNayrusLoveTex, "Speed Booster" },
+    { SamusAbility::PowerBomb, nullptr, "Power Bomb", SamusIcon::PowerBomb },
+    { SamusAbility::SpaceJump, nullptr, "Space Jump", SamusIcon::SpaceJump },
+    { SamusAbility::ScrewAttack, nullptr, "Screw Attack", SamusIcon::ScrewAttack },
+    { SamusAbility::SpeedBooster, nullptr, "Speed Booster", SamusIcon::SpeedBooster },
 } };
 
 [[nodiscard]] static constexpr Slot EntrySlot(SlotKind kind, f32 top) {
@@ -128,11 +129,15 @@ static const std::array<AbilitySwitch, 7> ABILITIES = { {
              ABSORBED_TOP - (index / ABSORBED_COLUMNS) * ABSORBED_PITCH, ABSORBED_CELL_SIZE };
 }
 
+// The Prism Lens sits beside the parry, as the other half of a one-or-the-other choice for R.
+static constexpr Slot PRISM_LENS_SLOT = { SlotKind::PrismLens, 0, ENTRY_LEFT + UPGRADE_PITCH, PARRY_TOP, ENTRY_SIZE };
+
 // Beam power comes first: it is always owned, so the cursor can always rest there.
 static constexpr std::array<Slot, 27> SLOTS = { {
     EntrySlot(SlotKind::BeamPower, BEAM_POWER_TOP),
     EntrySlot(SlotKind::Suit, SUIT_TOP),
     EntrySlot(SlotKind::Parry, PARRY_TOP),
+    PRISM_LENS_SLOT,
     AbilitySlot(0),
     AbilitySlot(1),
     AbilitySlot(2),
@@ -156,7 +161,6 @@ static constexpr std::array<Slot, 27> SLOTS = { {
     AbsorbedSlot(10),
     AbsorbedSlot(11),
     AbsorbedSlot(12),
-    AbsorbedSlot(13),
 } };
 
 static size_t sCursor = 0;
@@ -183,19 +187,50 @@ static size_t sCursor = 0;
 // SamusSuits always puts on the best suit owned, so only the one she wears is shown.
 [[nodiscard]] static SlotInfo SuitInfo() {
     static constexpr const char* SUIT_NAMES[] = { "Power Suit", "Varia Suit", "Gravity Suit" };
+    static constexpr SamusIcon SUIT_ICONS[] = { SamusIcon::PowerSuit, SamusIcon::VariaSuit, SamusIcon::Gravity };
     const s32 suit = std::clamp(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC) - 1, 0, 2);
-    return { true, ItemIcon(ITEM_TUNIC_KOKIRI + suit), SUIT_NAMES[suit] };
+    return { true, SamusItems_Icon(SUIT_ICONS[suit]), SUIT_NAMES[suit] };
 }
 
-// The best shield owned stands for the parry.
+[[nodiscard]] static bool OwnsPrismLens() {
+    return CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_MIRROR);
+}
+
+// The label beside the pair names what R does; the plate says how to switch.
+[[nodiscard]] static std::string ModeDetail(bool lens) {
+    const char* name = lens ? "Prism Lens" : "Parry";
+    return ((SamusAbilities_UsesPrismLens() == lens) ? std::string("R: ") : std::string("A to switch R to ")) + name;
+}
+
+// Any shield gives the parry. Without the user's parry icon, the best shield other than the Mirror Shield stands in.
 [[nodiscard]] static SlotInfo ParryInfo() {
-    const s32 shields[] = { EQUIP_INV_SHIELD_MIRROR, EQUIP_INV_SHIELD_HYLIAN, EQUIP_INV_SHIELD_DEKU };
+    const s32 shields[] = { EQUIP_INV_SHIELD_HYLIAN, EQUIP_INV_SHIELD_DEKU, EQUIP_INV_SHIELD_MIRROR };
     for (const s32 shield : shields) {
-        if (CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, shield)) {
-            return { true, ItemIcon(ITEM_SHIELD_DEKU + shield), "Parry Ability" };
+        if (!CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, shield)) {
+            continue;
         }
+        const char* icon = SamusItems_IsIconInstalled(SamusIcon::Parry) ? SamusItems_Icon(SamusIcon::Parry)
+                                                                        : ItemIcon(ITEM_SHIELD_DEKU + shield);
+        if (!OwnsPrismLens()) {
+            return { true, icon, "Parry Ability" };
+        }
+        const bool lens = SamusAbilities_UsesPrismLens();
+        return { true, icon, lens ? "Prism Lens" : "Parry", lens, ModeDetail(false) };
     }
     return {};
+}
+
+[[nodiscard]] static SlotInfo PrismLensInfo() {
+    if (!OwnsPrismLens()) {
+        return {};
+    }
+    return { true, SamusItems_Icon(SamusIcon::PrismLens), "Prism Lens", !SamusAbilities_UsesPrismLens(),
+             ModeDetail(true) };
+}
+
+[[nodiscard]] static bool IsSelectedMode(SlotKind kind) {
+    return OwnsPrismLens() && (((kind == SlotKind::Parry) && !SamusAbilities_UsesPrismLens()) ||
+                               ((kind == SlotKind::PrismLens) && SamusAbilities_UsesPrismLens()));
 }
 
 [[nodiscard]] static SlotInfo AbilityInfo(s32 index) {
@@ -251,21 +286,18 @@ static size_t sCursor = 0;
             return { INV_CONTENT(ITEM_NAYRUS_LOVE) == ITEM_NAYRUS_LOVE, ItemIcon(ITEM_NAYRUS_LOVE),
                      "Nayru's Love: Speed Booster" };
         case 7:
-            return { gSaveContext.isDoubleDefenseAcquired != 0, ItemIcon(ITEM_HEART_CONTAINER),
-                     "Double Defense: Screw Attack" };
-        case 8:
             return { INV_CONTENT(ITEM_ARROW_ICE) == ITEM_ARROW_ICE, ItemIcon(ITEM_ARROW_ICE), "Ice Arrows: Ice Beam" };
-        case 9:
+        case 8:
             return { INV_CONTENT(ITEM_ARROW_FIRE) == ITEM_ARROW_FIRE, ItemIcon(ITEM_ARROW_FIRE),
                      "Fire Arrows: Fire Beam" };
-        case 10:
+        case 9:
             return { INV_CONTENT(ITEM_ARROW_LIGHT) == ITEM_ARROW_LIGHT, ItemIcon(ITEM_ARROW_LIGHT),
                      "Light Arrows: Light Beam" };
-        case 11: {
+        case 10: {
             const s32 bag = CUR_UPG_VALUE(UPG_BOMB_BAG);
             return { bag > 0, ItemIcon(ITEM_BOMB_BAG_20 + std::max(bag, 1) - 1), "Bomb Bag: Bombs" };
         }
-        case 12:
+        case 11:
             return { INV_CONTENT(ITEM_DINS_FIRE) == ITEM_DINS_FIRE, ItemIcon(ITEM_DINS_FIRE),
                      "Din's Fire: Fire Burst" };
         default:
@@ -282,6 +314,8 @@ static size_t sCursor = 0;
             return SuitInfo();
         case SlotKind::Parry:
             return ParryInfo();
+        case SlotKind::PrismLens:
+            return PrismLensInfo();
         case SlotKind::Ability:
             return AbilityInfo(slot.index);
         case SlotKind::Upgrade:
@@ -327,7 +361,17 @@ static void UpdateInput(PlayState* play) {
         return;
     }
     const Slot& slot = SLOTS[sCursor];
-    if (!CHECK_BTN_ALL(play->state.input[0].press.button, BTN_A) || (slot.kind != SlotKind::Ability)) {
+    if (!CHECK_BTN_ALL(play->state.input[0].press.button, BTN_A)) {
+        return;
+    }
+    if ((slot.kind == SlotKind::Parry) || (slot.kind == SlotKind::PrismLens)) {
+        if (OwnsPrismLens() && !IsSelectedMode(slot.kind)) {
+            SamusAbilities_TogglePrismLens();
+            SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
+        }
+        return;
+    }
+    if (slot.kind != SlotKind::Ability) {
         return;
     }
     const SamusAbility ability = ABILITIES[slot.index].ability;
@@ -336,10 +380,16 @@ static void UpdateInput(PlayState* play) {
 }
 
 static void DrawBackdrop(PlayState* play, const std::array<SlotInfo, SLOTS.size()>& infos) {
+    const f32 pulse = 0.5f + 0.5f * sinf(static_cast<f32>(play->state.frames) * 0.2f);
     SamusPauseCanvas canvas(play);
     for (const Slot& slot : SLOTS) {
         SamusPauseUi_AddSquare(canvas, slot.left + 1.0f, slot.top - 1.0f, slot.size - 2.0f, 1.0f,
                                SAMUS_PAUSE_SOCKET_COLOR);
+        if (IsSelectedMode(slot.kind)) {
+            SamusPauseUi_AddSquare(canvas, slot.left, slot.top, slot.size, 2.0f,
+                                   { SELECTED_MODE_COLOR.r, SELECTED_MODE_COLOR.g, SELECTED_MODE_COLOR.b,
+                                     static_cast<u8>(140 + 115 * pulse) });
+        }
     }
     canvas.Flush();
 
@@ -352,7 +402,8 @@ static void DrawBackdrop(PlayState* play, const std::array<SlotInfo, SLOTS.size(
         if (!HasLabel(slot.kind) || !infos[i].owned) {
             continue;
         }
-        const f32 left = slot.left + slot.size + ENTRY_LABEL_GAP;
+        const Slot& rightmost = ((slot.kind == SlotKind::Parry) && OwnsPrismLens()) ? PRISM_LENS_SLOT : slot;
+        const f32 left = rightmost.left + rightmost.size + ENTRY_LABEL_GAP;
         SamusPauseUi_DrawLabel(play, infos[i].name, static_cast<s16>(left + SamusPauseUi_LabelWidth(infos[i].name) / 2),
                                static_cast<s16>(slot.top) - ENTRY_LABEL_DROP, ENTRY_LABEL_COLOR.r, ENTRY_LABEL_COLOR.g,
                                ENTRY_LABEL_COLOR.b);
