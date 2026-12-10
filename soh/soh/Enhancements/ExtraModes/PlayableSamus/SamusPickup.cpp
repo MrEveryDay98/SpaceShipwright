@@ -13,6 +13,7 @@
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPickup.h"
@@ -325,6 +326,14 @@ static void DrawCollectedPickup(const SamusPickup& pickup, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+// Aims the reflection at the model drawn at the current matrix, for draws without an actor (held up, in shops).
+[[nodiscard]] static Gfx* AimReflectionHere(PlayState* play, Gfx* gfx) {
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f pos;
+    Matrix_MultVec3f(&zero, &pos);
+    return SamusReflection_Aim(play, gfx, pos);
+}
+
 static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
     const SamusPickup& pickup = *reinterpret_cast<SamusPickup*>(thisx);
     const bool isMissile = pickup.actor.params == SAMUS_PICKUP_MISSILE;
@@ -345,6 +354,7 @@ static void SamusPickup_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = SamusReflection_Aim(play, POLY_OPA_DISP, pickup.actor.world.pos);
     if (!isMissile) {
         SetEnergyShellColor(play, pickup.actor.params);
     }
@@ -392,6 +402,7 @@ void SamusPickup_DrawMissileModel(PlayState* play, s32 count) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = AimReflectionHere(play, POLY_OPA_DISP);
     for (s32 i = 0; i < count; i++) {
         Matrix_Push();
         Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
@@ -418,6 +429,7 @@ void SamusPickup_DrawLargeEnergyModel(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = AimReflectionHere(play, POLY_OPA_DISP);
     SetEnergyShellColor(play, SAMUS_PICKUP_ENERGY_LARGE);
     Matrix_Push();
     Matrix_Scale(ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, MTXMODE_APPLY);
@@ -457,6 +469,7 @@ void SamusPickup_DrawMissileExpansion(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = AimReflectionHere(play, POLY_OPA_DISP);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetFogColor(POLY_OPA_DISP++, EXPANSION_GLOW_COLOR.r, EXPANSION_GLOW_COLOR.g, EXPANSION_GLOW_COLOR.b, 255);
     gSPFogPosition(POLY_OPA_DISP++, 0, static_cast<s16>(EXPANSION_GLOW_FOG_FAR + EXPANSION_GLOW_PULSE * pulse));

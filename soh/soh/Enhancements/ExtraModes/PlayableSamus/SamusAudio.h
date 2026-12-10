@@ -28,6 +28,8 @@ enum class SamusSfx : u8 {
     MetroidHurt,
     EnemyKilled,
     PowerBombExplosion,
+    SpeedBoosterStart,
+    SpeedBoosterLoop,
     Count,
 };
 
@@ -35,6 +37,7 @@ enum class SamusLoop : u8 {
     Charge,
     Grapple,
     Spin,
+    SpeedBooster,
     Count,
 };
 

@@ -248,6 +248,17 @@ struct SkinnedLimb {
 unordered_map<const void*, SkinnedLimb> skinned_limbs;
 uint32_t record_frame;
 
+struct LookAtTarget {
+    LookAt* dest;
+    Vec3f object;
+    Vec3f lightDir;
+};
+
+vector<LookAtTarget> lookat_targets;
+uint32_t lookat_frame;
+Vec3f lookat_eye;
+Vec3f lookat_prev_eye;
+
 Data& append(Op op) {
     auto& m = current_path.back()->ops[op];
     current_path.back()->items.emplace_back(op, m.size());
@@ -518,6 +529,7 @@ void FrameInterpolation_StartRecord(void) {
     } else {
         ribbon_heads.clear();
         skinned_limbs.clear();
+        lookat_targets.clear();
     }
 }
 
@@ -727,6 +739,42 @@ void FrameInterpolation_UpdateRibbonHeads(float step) {
         }
 
         ++it;
+    }
+}
+
+void FrameInterpolation_RecordLookAt(void* dest, Vec3f* object, Vec3f* eye, Vec3f* lightDir) {
+    if (!is_recording) {
+        return;
+    }
+
+    if (lookat_frame != record_frame) {
+        // Only blend from the eye of the frame right before this one, and not across a camera cut
+        const bool continuous = (lookat_frame + 1 == record_frame) && (camera_epoch == previous_camera_epoch);
+        lookat_prev_eye = continuous ? lookat_eye : *eye;
+        lookat_eye = *eye;
+        lookat_targets.clear();
+        lookat_frame = record_frame;
+    }
+    lookat_targets.push_back({ (LookAt*)dest, *object, *lightDir });
+}
+
+void FrameInterpolation_UpdateLookAts(float step) {
+    if (lookat_frame != record_frame) {
+        lookat_targets.clear();
+        return;
+    }
+
+    const float w = 1.0f - step;
+    const Vec3f eye = { w * lookat_prev_eye.x + step * lookat_eye.x, w * lookat_prev_eye.y + step * lookat_eye.y,
+                        w * lookat_prev_eye.z + step * lookat_eye.z };
+    for (const LookAtTarget& target : lookat_targets) {
+        static Mtx view;
+        static Hilite hilite;
+        const Vec3f& object = target.object;
+        const Vec3f& light = target.lightDir;
+        const float eyeX = ((eye.x == object.x) && (eye.z == object.z)) ? eye.x + 0.001f : eye.x;
+        guLookAtHilite(&view, target.dest, &hilite, eyeX, eye.y, eye.z, object.x, object.y, object.z, 0.0f, 1.0f, 0.0f,
+                       light.x, light.y, light.z, light.x, light.y, light.z, 0x10, 0x10);
     }
 }
 

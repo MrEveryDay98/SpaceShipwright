@@ -1846,6 +1846,8 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         FrameInterpolation_UpdateRibbonHeads(interpolationStep);
         // Skinned vertices are shared by every displayed frame, so blend them before each run
         FrameInterpolation_UpdateSkinnedVertices(interpolationStep);
+        // Reflection look-ats are aimed from the camera, which moves between gameplay frames
+        FrameInterpolation_UpdateLookAts(interpolationStep);
         intp->mInterpolationT = interpolationStep;
         wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
         intp->mInterpolationIndex++;

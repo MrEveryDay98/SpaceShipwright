@@ -5,6 +5,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -110,7 +111,8 @@ static void UpdateSpeedBooster() {
         sBoostedInAir = !grounded;
     } else if (IsRunningFlatOut(player)) {
         sRunFrames = std::min(sRunFrames + 1, CHARGE_FRAMES + RAMP_FRAMES);
-        if (sRunFrames == CHARGE_FRAMES) {
+        if ((sRunFrames == CHARGE_FRAMES) &&
+            !SamusAudio_SustainLoop(SamusLoop::SpeedBooster, SamusSfx::SpeedBoosterStart, SamusSfx::SpeedBoosterLoop)) {
             Audio_PlayActorSound2(const_cast<Actor*>(&player.actor), NA_SE_IT_ROLLING_CUT_LV1);
         }
         sBoostedInAir = false;
@@ -122,6 +124,12 @@ static void UpdateSpeedBooster() {
 
     if (grounded && (sLandingGraceFrames > 0)) {
         sLandingGraceFrames--;
+    }
+    // Super Metroid's speed booster sound: its rise as the boost starts, then its hum for as long as it lasts.
+    if (SamusSpeedBooster_IsBoosting()) {
+        SamusAudio_SustainLoop(SamusLoop::SpeedBooster, SamusSfx::SpeedBoosterStart, SamusSfx::SpeedBoosterLoop);
+    } else {
+        SamusAudio_StopLoop(SamusLoop::SpeedBooster);
     }
     sLastYaw = player.yaw;
     BoostRoll(player);

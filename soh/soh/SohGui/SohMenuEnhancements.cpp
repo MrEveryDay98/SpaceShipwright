@@ -1892,6 +1892,15 @@ void SohMenu::AddMenuEnhancements() {
                      .DefaultValue(CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_DEFAULT)
                      .Tooltip("When Samus finds an item she absorbs into her suit, she holds it up without the "
                               "item's text box and goes straight into absorbing it and its message."));
+    AddWidget(path, "Ivan Replaces Navi", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_PLAYABLE_SAMUS_IVAN_NAME)
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabledTooltip = "This option requires Playable Samus.";
+        })
+        .Options(CheckboxOptions()
+                     .DefaultValue(CVAR_PLAYABLE_SAMUS_IVAN_DEFAULT)
+                     .Tooltip("While playing as Samus, Navi is drawn as Ivan."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })

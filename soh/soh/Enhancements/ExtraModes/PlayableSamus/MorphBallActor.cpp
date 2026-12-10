@@ -1,10 +1,18 @@
 #include <cmath>
+#include <deque>
+#include <memory>
 #include <optional>
+#include <vector>
+
+#include <fast/resource/type/DisplayList.h>
+#include <ship/Context.h>
+#include <ship/resource/ResourceManager.h>
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBallActor.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/frame_interpolation.h"
 
@@ -31,6 +39,9 @@ static constexpr f32 SHADOW_SCALE = 14.0f;
 static constexpr s16 FLASH_LIGHT_RADIUS = 300;
 static constexpr s16 LINGER_FRAMES = 16;
 static constexpr s32 BURST_SPARKLES = 10;
+// Normals closer than this (cosine) to pointing straight out are made to point straight out; the band's walls keep
+// theirs.
+static constexpr f32 SMOOTH_NORMAL_MIN_DOT = 0.7f;
 
 typedef struct MorphBallActor {
     Actor actor;
@@ -142,6 +153,67 @@ static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView
     }
 }
 
+struct SmoothBall {
+    std::shared_ptr<Fast::DisplayList> source;
+    std::vector<Gfx> instructions;
+    // A deque so the display list's vertex pointers stay put.
+    std::deque<std::vector<Vtx>> vertices;
+};
+
+// Copies a vertex load's vertices with sphere normals, and loads the copy instead.
+static void SmoothVertexLoad(SmoothBall& ball, Gfx* command) {
+    const char* path = reinterpret_cast<const char*>(command[0].words.w1);
+    const size_t count = command[1].words.w0;
+    const size_t bufferIndex = command[1].words.w1 >> 16;
+    const size_t dataOffset = command[1].words.w1 & 0xFFFF;
+    const auto* source =
+        static_cast<const Vtx*>(Ship::Context::GetRawInstance()->GetResourceManager()->GetResourceRawPointer(path));
+    if (source == nullptr) {
+        return;
+    }
+
+    std::vector<Vtx>& vertices = ball.vertices.emplace_back(source + dataOffset, source + dataOffset + count);
+    for (Vtx& vertex : vertices) {
+        Vtx_tn& v = vertex.n;
+        const f32 pos[3] = { static_cast<f32>(v.ob[0]), static_cast<f32>(v.ob[1]), static_cast<f32>(v.ob[2]) };
+        const f32 normal[3] = { static_cast<f32>(v.n[0]), static_cast<f32>(v.n[1]), static_cast<f32>(v.n[2]) };
+        const f32 posLength = sqrtf(SQ(pos[0]) + SQ(pos[1]) + SQ(pos[2]));
+        const f32 normalLength = sqrtf(SQ(normal[0]) + SQ(normal[1]) + SQ(normal[2]));
+        if ((posLength < 1.0f) || (normalLength < 1.0f) ||
+            ((pos[0] * normal[0] + pos[1] * normal[1] + pos[2] * normal[2]) / (posLength * normalLength) <
+             SMOOTH_NORMAL_MIN_DOT)) {
+            continue;
+        }
+        for (s32 axis = 0; axis < 3; axis++) {
+            v.n[axis] = static_cast<s8>(pos[axis] / posLength * 127.0f);
+        }
+    }
+    gSPVertex(&command[0], reinterpret_cast<uintptr_t>(vertices.data()), static_cast<s32>(count),
+              static_cast<s32>(bufferIndex));
+    command[1] = gsDPNoOp();
+}
+
+// The ball with its normals pointing straight out from its center, built once. The export's normals follow its coarse
+// facets, so its shading and reflections flickered as the facets rolled past the light.
+[[nodiscard]] static Gfx* SmoothBallDL() {
+    static SmoothBall sBall;
+    if (sBall.instructions.empty()) {
+        sBall.source = std::static_pointer_cast<Fast::DisplayList>(
+            Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(PLAYABLE_SAMUS_MORPH_BALL_DL_PATH));
+        if (sBall.source == nullptr) {
+            return nullptr;
+        }
+        sBall.instructions = sBall.source->Instructions;
+        for (size_t i = 0; (i + 1) < sBall.instructions.size(); i++) {
+            if (static_cast<u8>(sBall.instructions[i].words.w0 >> 24) == G_VTX_OTR_FILEPATH) {
+                SmoothVertexLoad(sBall, &sBall.instructions[i]);
+                i++;
+            }
+        }
+    }
+    return sBall.instructions.data();
+}
+
 static void MorphBallActor_Init(Actor* thisx, PlayState* play) {
     MorphBallActor& ball = *reinterpret_cast<MorphBallActor*>(thisx);
 
@@ -197,7 +269,10 @@ static void MorphBallActor_Draw(Actor* thisx, PlayState* play) {
         return;
     }
 
-    Gfx* dList = ResourceMgr_LoadGfxByName(PLAYABLE_SAMUS_MORPH_BALL_DL_PATH);
+    if (ResourceMgr_FileExists("__OTR__" PLAYABLE_SAMUS_MORPH_BALL_DL_PATH) == 0) {
+        return;
+    }
+    Gfx* dList = SmoothBallDL();
     if (dList == nullptr) {
         return;
     }
@@ -215,6 +290,7 @@ static void MorphBallActor_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = SamusReflection_Aim(play, POLY_OPA_DISP, view.center);
     const bool fogged = (whiteness > 0.0f) || (player->invincibilityTimer > 0);
     if (whiteness > 0.0f) {
         POLY_OPA_DISP = Gfx_SetFog2(POLY_OPA_DISP, 255, 255, 255, 0, 0,
@@ -226,7 +302,9 @@ static void MorphBallActor_Draw(Actor* thisx, PlayState* play) {
     }
 
     Matrix_Translate(view.center.x, view.center.y, view.center.z, MTXMODE_NEW);
-    Matrix_Mult(const_cast<MtxF*>(&view.rotation), MTXMODE_APPLY);
+    Matrix_RotateY(view.yaw, MTXMODE_APPLY);
+    Matrix_RotateZ(view.tilt, MTXMODE_APPLY);
+    Matrix_RotateX(view.roll, MTXMODE_APPLY);
     Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPDisplayList(POLY_OPA_DISP++, dList);

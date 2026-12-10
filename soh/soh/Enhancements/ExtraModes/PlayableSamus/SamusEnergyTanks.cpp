@@ -6,6 +6,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
@@ -131,7 +132,9 @@ static void DrawPlacedTank(Actor& actor, bool part, bool* result) {
     if (!IsSamus() || !IsTankModelInstalled()) {
         return;
     }
-    func_8002EBCC(&actor, gPlayState, 0);
+    OPEN_DISPS(gPlayState->state.gfxCtx);
+    POLY_OPA_DISP = SamusReflection_Aim(gPlayState, POLY_OPA_DISP, actor.world.pos);
+    CLOSE_DISPS(gPlayState->state.gfxCtx);
     DrawTankModel(gPlayState, part);
     *result = false;
 }

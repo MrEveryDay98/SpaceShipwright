@@ -67,6 +67,11 @@ void FrameInterpolation_RecordSkinnedLimb(const void* key, void* dest, u32 vtxCo
 
 void FrameInterpolation_UpdateSkinnedVertices(float step);
 
+// Re-aims a texture gen look-at (as made by guLookAtHilite) from the blended camera eye on every displayed frame
+void FrameInterpolation_RecordLookAt(void* dest, Vec3f* object, Vec3f* eye, Vec3f* lightDir);
+
+void FrameInterpolation_UpdateLookAts(float step);
+
 #ifdef __cplusplus
 }
 #endif

@@ -93,7 +93,7 @@ typedef struct SfxSpec {
 
 // Library and index numbers from PJBoy's "Sound effects by library" list (patrickjohnston.org).
 // clang-format off
-static constexpr std::array<SfxSpec, 35> sSfxSpecs = { {
+static constexpr std::array<SfxSpec, 37> sSfxSpecs = { {
     { "ammo_missile_shot",      1, 0x03, Capture::OneShot },
     { "ammo_powerbomb_shot",    1, 0x01, Capture::OneShot },
     { "ammo_select",            1, 0x39, Capture::OneShot },
@@ -129,6 +129,8 @@ static constexpr std::array<SfxSpec, 35> sSfxSpecs = { {
     { "samus_lowhealth",        3, 0x02, Capture::Loop },
     { "screwattack_loop",       1, 0x33, Capture::Loop },
     { "screwattack_start",      1, 0x33, Capture::Intro },
+    { "speedbooster_loop",      3, 0x03, Capture::Loop },
+    { "speedbooster_start",     3, 0x03, Capture::Intro },
 } };
 // clang-format on
 

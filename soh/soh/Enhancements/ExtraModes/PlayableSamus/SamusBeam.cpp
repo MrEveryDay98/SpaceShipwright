@@ -8,6 +8,7 @@
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSwordPower.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
@@ -705,6 +706,7 @@ static void SamusBeam_DrawMissileModel(const SamusBeam& beam, PlayState* play, G
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    POLY_OPA_DISP = SamusReflection_Aim(play, POLY_OPA_DISP, beam.actor.world.pos);
     Matrix_Translate(beam.actor.world.pos.x, beam.actor.world.pos.y, beam.actor.world.pos.z, MTXMODE_NEW);
     Matrix_RotateY(BINANG_TO_RAD(beam.actor.world.rot.y), MTXMODE_APPLY);
     Matrix_RotateX(BINANG_TO_RAD(beam.actor.world.rot.x), MTXMODE_APPLY);

@@ -29,18 +29,23 @@ static constexpr f32 STICK_MAX = 60.0f;
 static constexpr f32 BALL_MAX_SPEED = 9.0f;
 static constexpr f32 BALL_SPEED_CAP = 14.0f;
 static constexpr f32 BALL_GROUND_ACCEL = 0.8f;
-static constexpr f32 BALL_AIR_ACCEL = 0.25f;
+static constexpr f32 BALL_AIR_ACCEL = 0.8f;
+static constexpr s16 BALL_AIR_TURN_STEP = 0x0C00;
 static constexpr f32 BALL_COAST_DRAG = 0.97f;
 static constexpr f32 BALL_COAST_DECEL = 0.12f;
 static constexpr f32 BALL_SLOPE_ACCEL = 1.2f;
 static constexpr f32 BALL_MIN_SLOPE = 0.25f;
 static constexpr f32 BALL_WALL_RESTITUTION = 0.4f;
+// Slower hits slide along the wall instead of bouncing off it again every frame.
+static constexpr f32 BALL_WALL_BOUNCE_MIN_SPEED = 4.0f;
 static constexpr f32 BALL_BOUNCE_MIN_SPEED = 6.0f;
 static constexpr f32 BALL_BOUNCE_RESTITUTION = 0.35f;
 static constexpr f32 BALL_GRAVITY = -1.0f;
 static constexpr f32 BALL_MIN_VELOCITY_Y = -20.0f;
 static constexpr f32 BALL_AIR_SPIN_DECAY = 0.99f;
 static constexpr f32 BALL_MAX_ROLL_STEP = 50.0f;
+// How much of the way to upright the band turns per unit rolled.
+static constexpr f32 BALL_STABILIZE_PER_UNIT = 0.004f;
 static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
 static constexpr s16 BALL_FACING_STEP = 0x1800;
 static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
@@ -110,18 +115,27 @@ static void Quaternion_Normalize(Quaternion& q) {
     }
 }
 
-static void Quaternion_ToMtxF(const Quaternion& q, MtxF& mf) {
-    mf = {};
-    mf.xx = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
-    mf.xy = 2.0f * (q.x * q.y - q.w * q.z);
-    mf.xz = 2.0f * (q.x * q.z + q.w * q.y);
-    mf.yx = 2.0f * (q.x * q.y + q.w * q.z);
-    mf.yy = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
-    mf.yz = 2.0f * (q.y * q.z - q.w * q.x);
-    mf.zx = 2.0f * (q.x * q.z - q.w * q.y);
-    mf.zy = 2.0f * (q.y * q.z + q.w * q.x);
-    mf.zz = 1.0f - 2.0f * (q.x * q.x + q.y * q.y);
-    mf.ww = 1.0f;
+// Where the ball's X axis, the one through its band, points.
+[[nodiscard]] static Vec3f Quaternion_BandAxis(const Quaternion& q) {
+    return { 1.0f - 2.0f * (q.y * q.y + q.z * q.z), 2.0f * (q.x * q.y + q.w * q.z), 2.0f * (q.x * q.z - q.w * q.y) };
+}
+
+[[nodiscard]] static Vec3f Quaternion_UpAxis(const Quaternion& q) {
+    return { 2.0f * (q.x * q.y - q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z), 2.0f * (q.y * q.z + q.w * q.x) };
+}
+
+// The orientation as Y, Z and X angles: frame interpolation blends angles smoothly, while blending two matrices a
+// fast roll apart shrinks the ball between frames.
+static void SetViewAngles(const Quaternion& q) {
+    const Vec3f band = Quaternion_BandAxis(q);
+    const Vec3f up = Quaternion_UpAxis(q);
+    const f32 yaw = atan2f(-band.z, band.x);
+    const f32 tilt = asinf(std::clamp(band.y, -1.0f, 1.0f));
+    const f32 upX = up.x * cosf(yaw) - up.z * sinf(yaw);
+    const f32 upZ = up.x * sinf(yaw) + up.z * cosf(yaw);
+    sView.yaw = yaw;
+    sView.tilt = tilt;
+    sView.roll = atan2f(upZ, up.y * cosf(tilt) - upX * sinf(tilt));
 }
 
 [[nodiscard]] static f32 HorizontalSpeed(const Vec3f& v) {
@@ -159,7 +173,7 @@ static void UpdateView(const Player& player) {
     sView.center = player.actor.world.pos;
     sView.center.y += MORPH_BALL_RADIUS;
     sView.velocity = sVelocity;
-    Quaternion_ToMtxF(sOrientation, sView.rotation);
+    SetViewAngles(sOrientation);
     switch (sView.phase) {
         case MorphBallPhase::Morphing:
             sView.transition = static_cast<f32>(sPhaseTimer) / MORPH_FRAMES;
@@ -209,6 +223,26 @@ static void ApplyVelocity(Player& player) {
     sAppliedYaw = player.yaw;
 }
 
+// Like Metroid Prime's ball, rolling slowly turns the band upright and in line with the way the ball rolls.
+static void StabilizeBand(const Vec3f& rollAxis, f32 distance) {
+    const Vec3f band = Quaternion_BandAxis(sOrientation);
+    f32 dot = band.x * rollAxis.x + band.y * rollAxis.y + band.z * rollAxis.z;
+    const f32 sign = (dot < 0.0f) ? -1.0f : 1.0f;
+    const Vec3f target = { rollAxis.x * sign, rollAxis.y * sign, rollAxis.z * sign };
+    dot *= sign;
+
+    Vec3f turnAxis = { band.y * target.z - band.z * target.y, band.z * target.x - band.x * target.z,
+                       band.x * target.y - band.y * target.x };
+    const f32 length = sqrtf(turnAxis.x * turnAxis.x + turnAxis.y * turnAxis.y + turnAxis.z * turnAxis.z);
+    if (length < 0.0001f) {
+        return;
+    }
+    turnAxis = { turnAxis.x / length, turnAxis.y / length, turnAxis.z / length };
+    const f32 angle = atan2f(length, dot) * std::min(distance * BALL_STABILIZE_PER_UNIT, 1.0f);
+    sOrientation = Quaternion_Multiply(Quaternion_FromAxisAngle(turnAxis, angle), sOrientation);
+    Quaternion_Normalize(sOrientation);
+}
+
 static void UpdateRoll(const Player& player, bool grounded) {
     const Vec3f& pos = player.actor.world.pos;
     const f32 dx = pos.x - sPrevPos.x;
@@ -229,6 +263,9 @@ static void UpdateRoll(const Player& player, bool grounded) {
     if (sSpinAngle > 0.0f) {
         sOrientation = Quaternion_Multiply(Quaternion_FromAxisAngle(sSpinAxis, sSpinAngle), sOrientation);
         Quaternion_Normalize(sOrientation);
+        if (grounded) {
+            StabilizeBand(sSpinAxis, distance);
+        }
     }
     sPrevPos = pos;
 }
@@ -257,6 +294,18 @@ static void UpdateRoll(const Player& player, bool grounded) {
     actor.prevPos = actor.world.pos;
     sPrevPos = actor.world.pos;
     return true;
+}
+
+// In the air the ball turns toward the stick without losing speed, so a jump can change direction freely.
+static void SteerInAir(f32 targetSpeed, s16 inputYaw) {
+    f32 speed = HorizontalSpeed(sVelocity);
+    s16 yaw = (speed > 0.01f) ? Math_Atan2S(sVelocity.z, sVelocity.x) : inputYaw;
+    Math_ScaledStepToS(&yaw, inputYaw, BALL_AIR_TURN_STEP);
+    if (speed < targetSpeed) {
+        Math_StepToF(&speed, targetSpeed, BALL_AIR_ACCEL);
+    }
+    sVelocity.x = speed * Math_SinS(yaw);
+    sVelocity.z = speed * Math_CosS(yaw);
 }
 
 // The ball skips the player's action handlers, so pickups that offer an item are taken here.
@@ -309,8 +358,9 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
         const f32 normalZ = Math_CosS(actor.wallYaw);
         const f32 into = sVelocity.x * normalX + sVelocity.z * normalZ;
         if (into < 0.0f) {
-            sVelocity.x -= (1.0f + BALL_WALL_RESTITUTION) * into * normalX;
-            sVelocity.z -= (1.0f + BALL_WALL_RESTITUTION) * into * normalZ;
+            const f32 restitution = (into < -BALL_WALL_BOUNCE_MIN_SPEED) ? BALL_WALL_RESTITUTION : 0.0f;
+            sVelocity.x -= (1.0f + restitution) * into * normalX;
+            sVelocity.z -= (1.0f + restitution) * into * normalZ;
         }
     }
 
@@ -321,16 +371,19 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
     if (stickMagnitude > 0.0f) {
         const s16 inputYaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle;
         const f32 targetSpeed = BALL_MAX_SPEED * std::min(stickMagnitude / STICK_MAX, 1.0f);
-        const f32 accel = grounded ? BALL_GROUND_ACCEL : BALL_AIR_ACCEL;
-        f32 deltaX = targetSpeed * Math_SinS(inputYaw) - sVelocity.x;
-        f32 deltaZ = targetSpeed * Math_CosS(inputYaw) - sVelocity.z;
-        const f32 delta = sqrtf(deltaX * deltaX + deltaZ * deltaZ);
-        if (delta > accel) {
-            deltaX *= accel / delta;
-            deltaZ *= accel / delta;
+        if (grounded) {
+            f32 deltaX = targetSpeed * Math_SinS(inputYaw) - sVelocity.x;
+            f32 deltaZ = targetSpeed * Math_CosS(inputYaw) - sVelocity.z;
+            const f32 delta = sqrtf(deltaX * deltaX + deltaZ * deltaZ);
+            if (delta > BALL_GROUND_ACCEL) {
+                deltaX *= BALL_GROUND_ACCEL / delta;
+                deltaZ *= BALL_GROUND_ACCEL / delta;
+            }
+            sVelocity.x += deltaX;
+            sVelocity.z += deltaZ;
+        } else {
+            SteerInAir(targetSpeed, inputYaw);
         }
-        sVelocity.x += deltaX;
-        sVelocity.z += deltaZ;
     } else if (grounded) {
         const f32 speed = HorizontalSpeed(sVelocity);
         const f32 coastSpeed = std::max(speed * BALL_COAST_DRAG - BALL_COAST_DECEL, 0.0f);

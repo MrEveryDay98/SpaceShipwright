@@ -13,6 +13,9 @@
 #define CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_DEFAULT 1
 #define CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_VALUE \
     CVarGetInteger(CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_NAME, CVAR_PLAYABLE_SAMUS_SKIP_ITEM_TEXT_DEFAULT)
+#define CVAR_PLAYABLE_SAMUS_IVAN_NAME CVAR_ENHANCEMENT("PlayableSamus.Ivan")
+#define CVAR_PLAYABLE_SAMUS_IVAN_DEFAULT 0
+#define CVAR_PLAYABLE_SAMUS_IVAN_VALUE CVarGetInteger(CVAR_PLAYABLE_SAMUS_IVAN_NAME, CVAR_PLAYABLE_SAMUS_IVAN_DEFAULT)
 
 #define PLAYABLE_SAMUS_ADULT_SKEL_PATH "objects/object_samus/gSamusAdultSkel"
 #define PLAYABLE_SAMUS_ADULT_GORON_SKEL_PATH "objects/object_samus/gSamusAdultGoronTunicSkel"
@@ -22,6 +25,10 @@
 #define PLAYABLE_SAMUS_SUPER_MISSILE_DL_PATH "objects/object_supermissile/gSuperMissileDL"
 #define PLAYABLE_SAMUS_ENERGY_TANK_DL_PATH "objects/object_energytank/gEnergyTank"
 #define PLAYABLE_SAMUS_ENERGY_TANK_PART_DL_PATH "objects/object_energytank/gEnergyTankPart"
+#define PLAYABLE_SAMUS_ENERGY_TANK_GLASS_MATERIAL_PATH "objects/object_energytank/mat_gEnergyTank_tank1_layerOpaque"
+#define PLAYABLE_SAMUS_IVAN_DL_PATH "objects/object_ivan/gIvanDL"
+#define PLAYABLE_SAMUS_IVAN_MATERIAL_PATH "objects/object_ivan/mat_gIvanDL_ivan1_layerOpaque"
+#define PLAYABLE_SAMUS_IVAN_TEXTURE_PATH "objects/object_ivan/Ivan1"
 #define PLAYABLE_SAMUS_MORPH_BALL_DL_PATH "objects/object_morphball/gMorphBallDL"
 #define PLAYABLE_SAMUS_ENERGY_DL_PATH "objects/object_healthpickup/gHealthPickupDL"
 #define PLAYABLE_SAMUS_ENERGY_SHELL_MATERIAL_PATH "objects/object_healthpickup/mat_gHealthPickupDL_health_layerOpaque"

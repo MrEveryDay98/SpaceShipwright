@@ -21,7 +21,10 @@ struct MorphBallView {
     f32 transition = 0.0f;
     Vec3f center = { 0.0f, 0.0f, 0.0f };
     Vec3f velocity = { 0.0f, 0.0f, 0.0f };
-    MtxF rotation = {};
+    // The ball's orientation in radians, applied about Y, then Z, then X (the axis through its band).
+    f32 yaw = 0.0f;
+    f32 tilt = 0.0f;
+    f32 roll = 0.0f;
     // Under a ceiling too low for Samus to stand, such as in a crawlspace.
     bool lowCeiling = false;
 };
