@@ -126,7 +126,8 @@ static RegisterShipInitFunc saveInitFunc(RegisterMissileSave);
 // A capacity upgrade grows the missile supply, refills it, and says so in place of its own text.
 static void GrantMissileExpansion(GetItemEntry itemEntry) {
     const u8 capacity = SamusMissiles_GetCapacity();
-    if ((capacity <= sKnownCapacity) || !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+    if ((capacity <= sKnownCapacity) || (gPlayState == nullptr) ||
+        !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
         sKnownCapacity = capacity;
         return;
     }

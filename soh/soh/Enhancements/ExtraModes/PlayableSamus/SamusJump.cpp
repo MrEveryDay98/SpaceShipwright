@@ -44,15 +44,18 @@ static constexpr f32 ROLL_CURL_FRAME = 8.0f;
 static constexpr s16 SPIN_SPEED = 0x4000;
 static constexpr f32 STICK_MAX = 60.0f;
 static constexpr f32 AIR_STEER_DEADZONE = 8.0f;
-// While spinning, the left limbs copy the right ones so Samus curls up evenly.
+// While spinning, the left limbs mirror the right ones so Samus curls up evenly; the rest of the jump, until she
+// shoots, only her arms do. Each left limb is its right twin flipped across the limb's own z axis, as the two sides of
+// the body are across the body's, so the mirror keeps the z rotation and negates the other two.
 static constexpr std::array<std::pair<s32, s32>, 6> MIRRORED_SPIN_LIMBS = { {
-    { PLAYER_LIMB_L_THIGH, PLAYER_LIMB_R_THIGH },
-    { PLAYER_LIMB_L_SHIN, PLAYER_LIMB_R_SHIN },
-    { PLAYER_LIMB_L_FOOT, PLAYER_LIMB_R_FOOT },
     { PLAYER_LIMB_L_SHOULDER, PLAYER_LIMB_R_SHOULDER },
     { PLAYER_LIMB_L_FOREARM, PLAYER_LIMB_R_FOREARM },
     { PLAYER_LIMB_L_HAND, PLAYER_LIMB_R_HAND },
+    { PLAYER_LIMB_L_THIGH, PLAYER_LIMB_R_THIGH },
+    { PLAYER_LIMB_L_SHIN, PLAYER_LIMB_R_SHIN },
+    { PLAYER_LIMB_L_FOOT, PLAYER_LIMB_R_FOOT },
 } };
+static constexpr size_t MIRRORED_ARM_LIMBS = 3;
 static constexpr u32 FACING_LOCKED_STATE1 =
     PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_PARALLEL;
 // Negative so the midair action neither swaps in its falling animation nor plays the fall scream.
@@ -290,17 +293,21 @@ static void AlignTorsoWithHips(const SkelAnime& skelAnime, Vec3s* joints) {
     Matrix_MtxFToZYXRotS(&mf, &joints[PLAYER_LIMB_UPPER], 0);
 }
 
-static void MirrorSpinPose(void* actor, bool* result) {
-    if (!sSpinning) {
+static void MirrorJumpPose(void* actor, bool* result) {
+    if (!sJumping || sShotInAir) {
         return;
     }
 
     SkelAnime& skelAnime = static_cast<Player*>(actor)->skelAnime;
     Vec3s* joints = skelAnime.jointTable;
-    for (const auto& [left, right] : MIRRORED_SPIN_LIMBS) {
-        joints[left] = joints[right];
+    const size_t mirrored = sSpinning ? MIRRORED_SPIN_LIMBS.size() : MIRRORED_ARM_LIMBS;
+    for (size_t i = 0; i < mirrored; i++) {
+        const Vec3s& right = joints[MIRRORED_SPIN_LIMBS[i].second];
+        joints[MIRRORED_SPIN_LIMBS[i].first] = { static_cast<s16>(-right.x), static_cast<s16>(-right.y), right.z };
     }
-    AlignTorsoWithHips(skelAnime, joints);
+    if (sSpinning) {
+        AlignTorsoWithHips(skelAnime, joints);
+    }
 }
 
 // The vanilla midair nudge, as when falling, but only while the stick is held so a neutral stick keeps the jump's
@@ -480,7 +487,7 @@ static void RegisterSamusJump() {
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FallWhileHeld);
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, KeepSpeedOnLanding);
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetJump);
-    COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, MirrorSpinPose);
+    COND_ID_HOOK(ShouldActorDraw, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, MirrorJumpPose);
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusJump, { CVAR_PLAYABLE_SAMUS_NAME });

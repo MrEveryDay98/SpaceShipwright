@@ -27,6 +27,7 @@ static constexpr f32 TRAIL_HALF_WIDTH = 0.45f * MORPH_BALL_RADIUS;
 // How far behind the ball center the ribbon starts, so it trails off the back of the ball.
 static constexpr f32 TRAIL_START_BEHIND = MORPH_BALL_RADIUS;
 static constexpr s16 FLASH_FRAMES = 8;
+static constexpr f32 SHADOW_SCALE = 14.0f;
 static constexpr s16 FLASH_LIGHT_RADIUS = 300;
 static constexpr s16 LINGER_FRAMES = 16;
 static constexpr s32 BURST_SPARKLES = 10;
@@ -111,6 +112,19 @@ static void MorphBallActor_UpdateTrail(MorphBallActor& ball, PlayState* play, co
     EffectBlure_AddVertex(trail, &p1, &p2);
 }
 
+// A round shadow on the floor straight below the ball.
+static void MorphBallActor_UpdateShadow(MorphBallActor& ball, PlayState* play, const MorphBallView& view) {
+    Actor& actor = ball.actor;
+    Vec3f probe = view.center;
+    actor.floorHeight = BgCheck_EntityRaycastFloor1(&play->colCtx, &actor.floorPoly, &probe);
+    if ((view.phase == MorphBallPhase::Off) || (actor.floorHeight <= BGCHECK_Y_MIN)) {
+        actor.floorPoly = nullptr;
+    }
+    actor.shape.shadowDraw = ActorShadow_DrawCircle;
+    actor.shape.shadowScale = SHADOW_SCALE;
+    actor.shape.shadowAlpha = 255;
+}
+
 // Only the morph flash lights the scene: a steady glow from inside the ball flickered across its shading.
 static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView& view) {
     LightPoint& point = ball.lightInfo.params.point;
@@ -166,6 +180,7 @@ static void MorphBallActor_Update(Actor* thisx, PlayState* play) {
     ball.actor.world.pos = view.center;
     MorphBallActor_UpdateTrail(ball, play, view);
     MorphBallActor_UpdateLight(ball, view);
+    MorphBallActor_UpdateShadow(ball, play, view);
 
     if (view.phase != MorphBallPhase::Off) {
         ball.lingerTimer = LINGER_FRAMES;

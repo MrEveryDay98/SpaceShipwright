@@ -1,4 +1,5 @@
 #include "fill.hpp"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 
 #include "../dungeon.h"
 #include "../SeedContext.h"
@@ -1299,6 +1300,7 @@ int Fill() {
         // can validate the world using deku/hylian shields
         StartPerformanceTimer(PT_ENTRANCE_SHUFFLE);
         SohUtils::AppendVector(itemPool, GetMinVanillaShopItems(8)); // assume worst case shopsanity 7
+        MetroidGates_Assign();
         if (ctx->GetOption(RSK_SHUFFLE_ENTRANCES)) {
             SPDLOG_INFO("Shuffling Entrances...");
             if (ctx->GetEntranceShuffler()->ShuffleAllEntrances() == ENTRANCE_SHUFFLE_FAILURE) {

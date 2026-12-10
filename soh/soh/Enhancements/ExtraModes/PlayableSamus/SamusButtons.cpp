@@ -324,25 +324,12 @@ static bool sDrawingPowerBombCount = false;
             SamusAbilities_IsOn(SamusAbility::PowerBomb));
 }
 
-// An empty B is the arm cannon too, as in ArmCannon.cpp.
-[[nodiscard]] static bool IsSwordOnB() {
-    switch (gSaveContext.equips.buttonItems[0]) {
-        case ITEM_NONE:
-        case ITEM_SWORD_KOKIRI:
-        case ITEM_SWORD_MASTER:
-        case ITEM_SWORD_BGS:
-        case ITEM_SWORD_KNIFE:
-            return true;
-        default:
-            return false;
-    }
-}
-
 // The sword is the arm cannon, so B shows the selected beam: its core in the beam's color inside the ring.
 static void DrawBeamOnB(PlayState* play, bool* should) {
     const char* ring = SamusItems_Icon(SamusIcon::BeamRing);
     const char* core = SamusItems_Icon(SamusIcon::BeamCore);
-    if (!IsSamus(play) || !IsSwordOnB() || !SamusAbilities_HasArmCannon() || (ring == nullptr) || (core == nullptr)) {
+    if (!IsSamus(play) || !ArmCannon_IsCannonOnB() || !SamusAbilities_HasArmCannon() || (ring == nullptr) ||
+        (core == nullptr)) {
         return;
     }
 

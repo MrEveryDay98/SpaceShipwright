@@ -1,4 +1,5 @@
 #include "spoiler_log.hpp"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 
 #include "../dungeon.h"
 #include "../static_data.h"
@@ -215,6 +216,7 @@ static void WriteChosenOptions() {
     } else {
         jsonData["SelectedStartingAge"] = "Child";
     }
+    MetroidGates_WriteJson(jsonData);
 }
 
 // Writes the intended playthrough to the spoiler log, separated into spheres.

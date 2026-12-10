@@ -43,7 +43,6 @@ static constexpr f32 BALL_AIR_SPIN_DECAY = 0.99f;
 static constexpr f32 BALL_MAX_ROLL_STEP = 50.0f;
 static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
 static constexpr s16 BALL_FACING_STEP = 0x1800;
-static constexpr f32 BALL_SHADOW_SCALE = 14.0f;
 static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
 static constexpr f32 BALL_SPRING_JUMP_VELOCITY = 11.0f;
 // Far enough behind a wall that its one-sided collision no longer pushes the ball back.
@@ -389,8 +388,8 @@ static void StartMorph(Player& player, PlayState* play) {
 
     sSavedShadowDraw = player.actor.shape.shadowDraw;
     sSavedShadowScale = player.actor.shape.shadowScale;
-    player.actor.shape.shadowDraw = ActorShadow_DrawCircle;
-    player.actor.shape.shadowScale = BALL_SHADOW_SCALE;
+    // The ball actor draws the shadow, under the ball rather than wherever the hidden player's floor is.
+    player.actor.shape.shadowDraw = nullptr;
 
     EnsureBallActor(player, play);
     Player_PlaySfx(&player.actor, NA_SE_PL_CHANGE_ARMS);

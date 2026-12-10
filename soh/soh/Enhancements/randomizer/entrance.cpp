@@ -1,4 +1,5 @@
 #include "entrance.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 
 #include "3drando/fill.hpp"
@@ -35,7 +36,7 @@ void Entrance::SetCondition(ConditionFn newCondition) {
 
 bool Entrance::GetConditionsMet() const {
     if (ctx->GetOption(RSK_NO_LOGIC).Is(RO_GENERIC_OFF)) {
-        return condition_function();
+        return condition_function() && MetroidGates_ConditionMet(*this);
     }
     return true;
 }

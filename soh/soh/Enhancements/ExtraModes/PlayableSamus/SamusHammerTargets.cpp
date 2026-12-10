@@ -4,6 +4,7 @@
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusHammerTargets.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
@@ -83,33 +84,33 @@ static void HammerRock_Destroy(Actor* thisx, PlayState* play) {
     Collider_DestroyCylinder(play, &reinterpret_cast<SamusHammerRock*>(thisx)->collider);
 }
 
-static void HammerRock_Break(SamusHammerRock& rock, PlayState* play) {
+void SamusHammerRock_Shatter(PlayState* play, const Vec3f& rockPos) {
+    Vec3f center = rockPos;
     s16 angle = 1000;
     for (size_t i = 0; i < ARRAY_COUNT(ROCK_FRAGMENT_SCALES); i++) {
         angle += 20000;
         const f32 spread = Rand_ZeroOne() * 10.0f;
-        Vec3f pos = { rock.actor.world.pos.x + Math_SinS(angle) * spread,
-                      rock.actor.world.pos.y + Rand_ZeroOne() * 40.0f + 5.0f,
-                      rock.actor.world.pos.z + Math_CosS(angle) * spread };
+        Vec3f pos = { center.x + Math_SinS(angle) * spread, center.y + Rand_ZeroOne() * 40.0f + 5.0f,
+                      center.z + Math_CosS(angle) * spread };
         const f32 speed = Rand_ZeroOne() * 10.0f + 2.0f;
         Vec3f velocity = { Math_SinS(angle) * speed, Rand_ZeroOne() * i * 2.5f + Rand_ZeroOne() * 15.0f,
                            Math_CosS(angle) * speed };
         const s16 gravity = (i == 0) ? -450 : (i < 4) ? -380 : -320;
         const s16 arg5 = (i == 0) ? 41 : (i < 4) ? 37 : 69;
-        EffectSsKakera_Spawn(play, &pos, &velocity, &rock.actor.world.pos, gravity, arg5, 30, 5, 0,
-                             ROCK_FRAGMENT_SCALES[i], 3, 0, 70, 1, OBJECT_GAMEPLAY_FIELD_KEEP,
+        EffectSsKakera_Spawn(play, &pos, &velocity, &center, gravity, arg5, 30, 5, 0, ROCK_FRAGMENT_SCALES[i], 3, 0, 70,
+                             1, OBJECT_GAMEPLAY_FIELD_KEEP,
                              const_cast<Gfx*>(reinterpret_cast<const Gfx*>(gSilverRockFragmentsDL)));
     }
-    func_80033480(play, &rock.actor.world.pos, 140.0f, 6, 180, 90, 1);
-    func_80033480(play, &rock.actor.world.pos, 140.0f, 12, 80, 90, 1);
-    SoundSource_PlaySfxAtFixedWorldPos(play, &rock.actor.world.pos, 40, NA_SE_EV_WALL_BROKEN);
+    func_80033480(play, &center, 140.0f, 6, 180, 90, 1);
+    func_80033480(play, &center, 140.0f, 12, 80, 90, 1);
+    SoundSource_PlaySfxAtFixedWorldPos(play, &center, 40, NA_SE_EV_WALL_BROKEN);
 }
 
 static void HammerRock_Update(Actor* thisx, PlayState* play) {
     SamusHammerRock& rock = *reinterpret_cast<SamusHammerRock*>(thisx);
 
     if (rock.collider.base.acFlags & AC_HIT) {
-        HammerRock_Break(rock, play);
+        SamusHammerRock_Shatter(play, rock.actor.world.pos);
         Actor_Kill(&rock.actor);
         return;
     }
@@ -117,7 +118,7 @@ static void HammerRock_Update(Actor* thisx, PlayState* play) {
     CollisionCheck_SetOC(play, &play->colChkCtx, &rock.collider.base);
 }
 
-static void HammerRock_Draw(Actor* thisx, PlayState* play) {
+void SamusHammerRock_DrawModel(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
@@ -126,6 +127,10 @@ static void HammerRock_Draw(Actor* thisx, PlayState* play) {
     gSPDisplayList(POLY_OPA_DISP++, const_cast<Gfx*>(reinterpret_cast<const Gfx*>(gSilverRockDL)));
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void HammerRock_Draw(Actor* thisx, PlayState* play) {
+    SamusHammerRock_DrawModel(play);
 }
 
 static s16 HammerRock_GetActorId() {

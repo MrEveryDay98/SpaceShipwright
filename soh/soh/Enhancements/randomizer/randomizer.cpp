@@ -16,6 +16,7 @@
 #include "soh/OTRGlobals.h"
 #include "static_data.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "settings.h"
 #include "soh/util.h"
 #include "randomizerTypes.h"
@@ -339,6 +340,10 @@ ItemObtainability Randomizer::GetItemObtainabilityFromRandomizerGet(RandomizerGe
         case RG_BOMBS_5:
         case RG_BOMBS_10:
         case RG_BOMBS_20:
+            return GameInteractor_Should(VB_BE_ABLE_TO_OBTAIN_RANDOMIZER_BOMBS, CUR_UPG_VALUE(UPG_BOMB_BAG) != 0,
+                                         randoGet)
+                       ? CAN_OBTAIN
+                       : CANT_OBTAIN_NEED_UPGRADE;
         case RG_BUY_BOMBS_525:
         case RG_BUY_BOMBS_535:
         case RG_BUY_BOMBS_10:

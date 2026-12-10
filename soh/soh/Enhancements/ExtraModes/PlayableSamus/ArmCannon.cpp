@@ -33,6 +33,8 @@ extern PlayState* gPlayState;
 static constexpr u8 BEAM_COOLDOWN_FRAMES = 8;
 static constexpr u8 MISSILE_COOLDOWN_FRAMES = 10;
 static constexpr u8 BEAM_POSE_FRAMES = 12;
+// How far the upper body leans to aim the cannon up or down at a target; the shot itself always flies straight at it.
+static constexpr s16 MAX_AIM_LEAN = 0x2800;
 static constexpr u8 CHARGE_ORB_DELAY_FRAMES = 8;
 static constexpr u8 CHARGE_FULL_FRAMES = 40;
 static constexpr s16 CHARGE_MAGIC_COST = 8;
@@ -119,7 +121,14 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
     return { hand.x + dir.x * scale, hand.y + dir.y * scale, hand.z + dir.z * scale };
 }
 
-[[nodiscard]] static bool IsSwordOnB() {
+// On horseback the game swaps B to the bow for the ride; Samus fires the cannon instead, except in horseback archery,
+// which counts its arrows.
+[[nodiscard]] static bool IsRidingWithBowOnB() {
+    const Player* player = (gPlayState != nullptr) ? GET_PLAYER(gPlayState) : nullptr;
+    return (player != nullptr) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) && (gSaveContext.minigameState != 1);
+}
+
+bool ArmCannon_IsCannonOnB() {
     switch (gSaveContext.equips.buttonItems[0]) {
         case ITEM_NONE:
         case ITEM_SWORD_KOKIRI:
@@ -127,6 +136,8 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
         case ITEM_SWORD_BGS:
         case ITEM_SWORD_KNIFE:
             return true;
+        case ITEM_BOW:
+            return IsRidingWithBowOnB();
         default:
             return false;
     }
@@ -140,8 +151,8 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
 
 // B swings a held Deku Stick instead (SwingStickWithB).
 [[nodiscard]] static bool UsesArmCannonOnB(const Player& player) {
-    return IsSwordOnB() && PlayableSamus_UsesSamusSkeleton(player.skelAnime) && !IsGanonAwaitingFinalBlow() &&
-           (player.heldItemAction != PLAYER_IA_DEKU_STICK);
+    return ArmCannon_IsCannonOnB() && PlayableSamus_UsesSamusSkeleton(player.skelAnime) &&
+           !IsGanonAwaitingFinalBlow() && (player.heldItemAction != PLAYER_IA_DEKU_STICK);
 }
 
 [[nodiscard]] static bool CanFireBeam(Player* player) {
@@ -443,6 +454,20 @@ static void AimUpperBodyAtFocus(Player* player, s16 bodyYaw) {
     player->unk_6AE_rotFlags |= UNK6AE_ROT_UPPER_X | UNK6AE_ROT_UPPER_Y;
 }
 
+// Locked on, the upper body leans so the raised cannon points along the shot, up or down at the target.
+static void AimUpperBodyAtTarget(Player* player) {
+    if ((player->focusActor == nullptr) ||
+        !(player->stateFlags1 & (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS))) {
+        return;
+    }
+    Vec3f from = ArmCannon_GetCannonTip(*player);
+    from.x = player->actor.world.pos.x;
+    from.z = player->actor.world.pos.z;
+    const s16 pitch = Math_Vec3f_Pitch(&from, &player->focusActor->focus.pos);
+    player->upperLimbRot.x = std::clamp<s16>(pitch, -MAX_AIM_LEAN, MAX_AIM_LEAN);
+    player->unk_6AE_rotFlags |= UNK6AE_ROT_UPPER_X;
+}
+
 // Magic stays in its spent state until the spell ends, as the magic arrows end theirs when they're destroyed.
 // A refill during consumption (e.g. the Infinite Magic cheat) keeps the meter from ever reaching its target.
 static void ReleaseSpentMagic() {
@@ -536,6 +561,8 @@ static void UpdateArmCannon() {
     }
     if (firstPerson) {
         AimUpperBodyAtFocus(player, samusView ? SamusFirstPerson_GetLookYaw() : player->actor.shape.rot.y);
+    } else if (sBeamPoseTimer != 0) {
+        AimUpperBodyAtTarget(player);
     }
 }
 

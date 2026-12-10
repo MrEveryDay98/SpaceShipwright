@@ -732,12 +732,7 @@ static void QueueBossDrops(void* refActor) {
                 boss->world.pos.z, 0, 0, 0, 0);
 }
 
-[[nodiscard]] static bool BombDropsBecomeBombchus() {
-    return CVarGetInteger(CVAR_ENHANCEMENT("EnableBombchuDrops"), 0) ||
-           (IS_RANDO && RAND_GET_OPTION(RSK_ENABLE_BOMBCHU_DROPS));
-}
-
-// Hearts, and ammo for items Samus doesn't use (her bombs are infinite).
+// Hearts, and ammo for items Samus doesn't use. Bomb drops become blue rupees (`SamusBombPickups.cpp`).
 [[nodiscard]] static bool IsBlockedDrop(s16 dropId) {
     switch (dropId) {
         case ITEM00_HEART:
@@ -749,10 +744,6 @@ static void QueueBossDrops(void* refActor) {
         case ITEM00_NUTS:
         case ITEM00_STICK:
             return true;
-        case ITEM00_BOMBS_A:
-        case ITEM00_BOMBS_B:
-        case ITEM00_BOMBS_SPECIAL:
-            return !BombDropsBecomeBombchus();
         default:
             return false;
     }

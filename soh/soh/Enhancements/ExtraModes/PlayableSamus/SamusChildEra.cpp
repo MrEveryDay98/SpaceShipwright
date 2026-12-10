@@ -30,7 +30,7 @@ static const char sPauseSetupOwner = 0;
 static const char sPauseDrawOwner = 0;
 
 [[nodiscard]] static bool IsActive() {
-    return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_CHILD_ERA_VALUE && !IS_RANDO && !IS_BOSS_RUSH;
+    return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_CHILD_ERA_VALUE && !IS_BOSS_RUSH;
 }
 
 [[nodiscard]] static u8 Era() {
@@ -94,7 +94,12 @@ static void EnterPauseSetup() {
         PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
         return true;
     }
-    return (IsActive() && !TimelessEquipment()) ? MeetsAdultAgeReq(ageReq) : vanilla;
+    if (!IsActive() || TimelessEquipment()) {
+        return vanilla;
+    }
+    // In child time she also uses the child items its progression (and randomizer logic) needs: the Boomerang, beans,
+    // the child trade items and masks.
+    return MeetsAdultAgeReq(ageReq) || (Era() == LINK_AGE_CHILD);
 }
 
 static void RegisterSamusChildEra() {

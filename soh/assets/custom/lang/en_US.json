@@ -63,6 +63,18 @@
                 "name": "Lock Overworld Doors",
                 "description": "Add locks to all wooden overworld doors, requiring specific small keys to open them"
             },
+            "metroid_gated_doorways": {
+                "name": "Metroid-Gated Doorways",
+                "description": "Block a share of doorways with obstacles that need one of Samus's abilities: red chains need Missiles (Bow), green chains Super Missiles (Megaton Hammer), brown boulders Bombs (Bomb Bag), gray boulders the Silver Gauntlets, bronze boulders Super Missiles and black obelisks Power Bombs (Golden Gauntlets). Logic accounts for every obstacle. The obstacles only appear while playing as Samus."
+            },
+            "metroid_gate_buildings": {
+                "name": "Buildings & Grottos",
+                "description": "Doors into houses, shops and other interiors, and grotto and grave entrances, can be gated."
+            },
+            "metroid_gate_dungeons": {
+                "name": "Dungeon Entrances",
+                "description": "The doorways into dungeons from the overworld can be gated."
+            },
             "starting_age": {
                 "name": "Starting Age",
                 "description": [

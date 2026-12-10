@@ -21,6 +21,7 @@
 #include "soh/util.h"
 #include "Enhancements/randomizer/hint.h"
 #include "soh/Enhancements/randomizer/settings.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 #include "ResourceManagerHelpers.h"
 #include "soh/SohGui/SohGui.hpp"
 
@@ -359,6 +360,8 @@ void SaveManager::LoadRandomizer() {
         SaveManager::Instance->LoadData("", value);
         randoContext->GetTrickOption(RandomizerTrick(i)).Set(value);
     });
+
+    MetroidGates_LoadRandomizer();
 }
 
 void SaveManager::SaveRandomizer(const SaveContext& saveContext, int sectionID, bool fullSave) {
@@ -546,6 +549,8 @@ void SaveManager::SaveRandomizer(const SaveContext& saveContext, int sectionID, 
     SaveManager::Instance->SaveArray("trickOptions", RT_MAX, [&](size_t i) {
         SaveManager::Instance->SaveData("", randoContext->GetTrickOption(RandomizerTrick(i)).Get());
     });
+
+    MetroidGates_SaveRandomizer();
 }
 
 // Init() here is an extension of InitSram, and thus not truly an initializer for SaveManager itself. don't put any

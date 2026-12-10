@@ -76,6 +76,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // CUR_UPG_VALUE(UPG_BOMB_BAG) != 0
+    // ```
+    // #### `args`
+    // - `RandomizerGet` (promoted to `int`) the randomizer's bomb refill item; one that can't be obtained is given as
+    //   a blue rupee
+    VB_BE_ABLE_TO_OBTAIN_RANDOMIZER_BOMBS,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`
@@ -2998,6 +3007,16 @@ typedef enum {
     // #### `args`
     // - `*Player`
     VB_PLAYER_STEER_IN_MIDAIR,
+
+    // Player_HandleExitsAndVoids: the player standing on a scene exit polygon takes that exit.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `s32` (the polygon's 1-based exit index into `play->setupExitList`)
+    // - `*Player`
+    VB_PLAYER_TAKE_SCENE_EXIT,
 
     // #### `result`
     // ```c

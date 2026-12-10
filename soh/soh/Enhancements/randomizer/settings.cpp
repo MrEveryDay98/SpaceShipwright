@@ -194,6 +194,18 @@ void Settings::CreateOptions() {
     OPT_U8(RSK_SLEEPLESS_WATERFALL, {"Closed", "Open"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("SleeplessWaterfall"));
     OPT_U8(RSK_JABU_OPEN, {"Closed", "Open"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("JabuJabu"));
     OPT_BOOL(RSK_LOCK_OVERWORLD_DOORS, CVAR_RANDOMIZER_SETTING("LockOverworldDoors"));
+    OPT_U8(RSK_METROID_GATED_DOORWAYS, {"Off", "Few", "Some", "Many"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGatedDoorways"), WIDGET_CVAR_COMBOBOX, RO_METROID_GATES_OFF, false, nullptr, IMFLAG_NONE);
+    OPT_CALLBACK(RSK_METROID_GATED_DOORWAYS, {
+        for (const RandomizerSettingKey type : { RSK_METROID_GATE_BUILDINGS, RSK_METROID_GATE_DUNGEONS }) {
+            if (CVarGetInteger(CVAR_RANDOMIZER_SETTING("MetroidGatedDoorways"), RO_METROID_GATES_OFF) == RO_METROID_GATES_OFF) {
+                mOptions[type].Hide();
+            } else {
+                mOptions[type].Unhide();
+            }
+        }
+    });
+    OPT_BOOL(RSK_METROID_GATE_BUILDINGS, {"Off", "On"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGateBuildings"), WIDGET_CVAR_CHECKBOX, RO_GENERIC_ON, true, nullptr, IMFLAG_INDENT);
+    OPT_BOOL(RSK_METROID_GATE_DUNGEONS, {"Off", "On"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGateDungeons"), WIDGET_CVAR_CHECKBOX, RO_GENERIC_ON, true, nullptr, IMFLAG_UNINDENT | IMFLAG_SEPARATOR_BOTTOM);
     OPT_U8(RSK_GERUDO_FORTRESS, {"Normal", "Fast", "Free"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("FortressCarpenters"));
     OPT_CALLBACK(RSK_GERUDO_FORTRESS, {
         HandleKeyringUI();
@@ -1483,11 +1495,19 @@ void Settings::CreateOptions() {
         HandleStartingAgeUI();
         if (CVarGetInteger(CVAR_RANDOMIZER_SETTING("NoLogic"), RO_GENERIC_OFF) == RO_GENERIC_ON) {
             mOptions[RSK_ALL_CHECKS_REACHABLE].Disable("This option has been disabled because No Logic is enabled.");
+            for (const RandomizerSettingKey gate : { RSK_METROID_GATED_DOORWAYS, RSK_METROID_GATE_BUILDINGS,
+                                                     RSK_METROID_GATE_DUNGEONS }) {
+                mOptions[gate].Disable("Metroid-gated doorways need logic; this option has been disabled because No Logic is enabled.");
+            }
             if (CVarGetInteger(CVAR_RANDOMIZER_SETTING("ShopsanityCount"), 0) > 7) {
                 CVarSetInteger(CVAR_RANDOMIZER_SETTING("ShopsanityCount"), 7);
             }
         } else {
             mOptions[RSK_ALL_CHECKS_REACHABLE].Enable();
+            for (const RandomizerSettingKey gate : { RSK_METROID_GATED_DOORWAYS, RSK_METROID_GATE_BUILDINGS,
+                                                     RSK_METROID_GATE_DUNGEONS }) {
+                mOptions[gate].Enable();
+            }
         }
     });
     OPT_BOOL(RSK_SKULLS_SUNS_SONG, CVAR_RANDOMIZER_SETTING("GsExpectSunsSong"));
@@ -1937,6 +1957,9 @@ void Settings::CreateOptions() {
                                   &mOptions[RSK_SLEEPLESS_WATERFALL],
                                   &mOptions[RSK_JABU_OPEN],
                                   &mOptions[RSK_LOCK_OVERWORLD_DOORS],
+                                  &mOptions[RSK_METROID_GATED_DOORWAYS],
+                                  &mOptions[RSK_METROID_GATE_BUILDINGS],
+                                  &mOptions[RSK_METROID_GATE_DUNGEONS],
                                   &mOptions[RSK_GERUDO_FORTRESS],
                                   &mOptions[RSK_RAINBOW_BRIDGE],
                                   &mOptions[RSK_BRIDGE_OPTIONS],
@@ -2189,6 +2212,9 @@ void Settings::CreateOptions() {
                                                                &mOptions[RSK_SLEEPLESS_WATERFALL],
                                                                &mOptions[RSK_JABU_OPEN],
                                                                &mOptions[RSK_LOCK_OVERWORLD_DOORS],
+                                                               &mOptions[RSK_METROID_GATED_DOORWAYS],
+                                                               &mOptions[RSK_METROID_GATE_BUILDINGS],
+                                                               &mOptions[RSK_METROID_GATE_DUNGEONS],
                                                                &mOptions[RSK_GERUDO_FORTRESS],
                                                                &mOptions[RSK_RAINBOW_BRIDGE],
                                                                &mOptions[RSK_RAINBOW_BRIDGE_STONE_COUNT],

@@ -5135,6 +5135,10 @@ s32 Player_HandleExitsAndVoids(PlayState* play, Player* this, CollisionPoly* pol
                 return 0;
             }
 
+            if ((exitIndex != 0) && !GameInteractor_Should(VB_PLAYER_TAKE_SCENE_EXIT, true, exitIndex, this)) {
+                return 0;
+            }
+
             if (exitIndex == 0) {
                 if (GameInteractor_Should(VB_TRIGGER_VOIDOUT, true, this)) {
                     Play_TriggerVoidOut(play);

@@ -147,8 +147,9 @@ typedef struct SamusAbsorbFlash {
     }
 }
 
+// Items given outside play, such as a new randomizer file's starting items, have no player.
 [[nodiscard]] static bool IsSamus() {
-    return PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
+    return (gPlayState != nullptr) && PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
 }
 
 static void LoadText(CustomMessage msg, bool* loadFromMessageTable) {

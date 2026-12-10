@@ -1,4 +1,5 @@
 #include "SeedContext.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 #include "static_data.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/item-tables/ItemTableManager.h"
@@ -423,6 +424,7 @@ void Context::ParseSpoiler(const char* spoilerFileName) {
         ParseHintJson(spoilerFileJson);
         mDungeons->ParseJson(spoilerFileJson);
         mTrials->ParseJson(spoilerFileJson);
+        MetroidGates_ParseJson(spoilerFileJson);
         mSpoilerLoaded = true;
         mSeedGenerated = false;
     } catch (...) { SPDLOG_ERROR("Failed to load Spoiler File: {}", spoilerFileName); }
