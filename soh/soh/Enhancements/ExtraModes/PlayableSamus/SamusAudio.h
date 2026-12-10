@@ -31,6 +31,11 @@ enum class SamusSfx : u8 {
     SpeedBoosterStart,
     SpeedBoosterLoop,
     MenuSelect,
+    IvanTeleportOut,
+    IvanTeleportIn,
+    IvanHello,
+    IvanHey,
+    IvanWatchOut,
     Count,
 };
 

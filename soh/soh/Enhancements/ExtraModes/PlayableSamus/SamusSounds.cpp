@@ -4,6 +4,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusIvan.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -90,6 +91,11 @@ static void ReplaceVanillaSfx(va_list args, bool* should) {
     const Vec3f* pos = va_arg(args, Vec3f*);
 
     if (gPlayState == nullptr) {
+        return;
+    }
+
+    if (const std::optional<bool> ivan = SamusIvan_ReplaceSfx(sfxId, pos)) {
+        *should = *ivan;
         return;
     }
 

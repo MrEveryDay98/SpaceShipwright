@@ -834,6 +834,15 @@ typedef enum {
     // true
     // ```
     // #### `args`
+    // - `*Actor` (the actor the arrow hovers over)
+    // - `*Color_RGBA8` (the arrow's color for that actor's category)
+    VB_DRAW_TARGET_ARROW,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
     // - `s16` (promoted to `int`) drop id, before it's converted for age, health and owned items
     VB_DROP_COLLECTIBLE,
 
@@ -3554,6 +3563,14 @@ typedef enum {
     // #### `args`
     // - `*EnButte`
     VB_SPAWN_BUTTERFLY_FAIRY_EASY,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnElf`
+    VB_SPAWN_FAIRY_SPARKLES,
 
     // #### `result`
     // ```c

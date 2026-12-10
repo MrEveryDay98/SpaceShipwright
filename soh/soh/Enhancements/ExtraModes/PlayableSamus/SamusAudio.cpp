@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -22,21 +23,43 @@ static constexpr size_t MAX_VOICES = LOOP_VOICES + 8;
 static constexpr u8 LOOP_TIMEOUT_MIXES = 6;
 
 static constexpr std::array<const char*, static_cast<size_t>(SamusSfx::Count)> sSfxPaths = {
-    "sounds/samus/beam_shot.wav",           "sounds/samus/beam_charge_start.wav",
-    "sounds/samus/beam_charge_loop.wav",    "sounds/samus/beam_hyper_shot.wav",
-    "sounds/samus/ammo_missile_shot.wav",   "sounds/samus/ammo_select.wav",
-    "sounds/samus/samus_damage.wav",        "sounds/samus/samus_flip_start.wav",
-    "sounds/samus/samus_land.wav",          "sounds/samus/samus_lowhealth.wav",
-    "sounds/samus/pickup_heal.wav",         "sounds/samus/pickup_ammo.wav",
-    "sounds/samus/beam_grapple_loop.wav",   "sounds/samus/samus_flip.wav",
-    "sounds/samus/screwattack_start.wav",   "sounds/samus/screwattack_loop.wav",
-    "sounds/samus/beam_ice_shot.wav",       "sounds/samus/beam_ice_charge_shot.wav",
-    "sounds/samus/enemy_frozen.wav",        "sounds/samus/enemy_dud_shot.wav",
-    "sounds/samus/metroid_cry.wav",         "sounds/samus/metroid_drain.wav",
-    "sounds/samus/metroid_shot.wav",        "sounds/samus/enemy_killed.wav",
-    "sounds/samus/ammo_powerbomb_shot.wav", "sounds/samus/speedbooster_start.wav",
-    "sounds/samus/speedbooster_loop.wav",   "sounds/samus/menu_select.wav",
+    "sounds/samus/beam_shot.wav",
+    "sounds/samus/beam_charge_start.wav",
+    "sounds/samus/beam_charge_loop.wav",
+    "sounds/samus/beam_hyper_shot.wav",
+    "sounds/samus/ammo_missile_shot.wav",
+    "sounds/samus/ammo_select.wav",
+    "sounds/samus/samus_damage.wav",
+    "sounds/samus/samus_flip_start.wav",
+    "sounds/samus/samus_land.wav",
+    "sounds/samus/samus_lowhealth.wav",
+    "sounds/samus/pickup_heal.wav",
+    "sounds/samus/pickup_ammo.wav",
+    "sounds/samus/beam_grapple_loop.wav",
+    "sounds/samus/samus_flip.wav",
+    "sounds/samus/screwattack_start.wav",
+    "sounds/samus/screwattack_loop.wav",
+    "sounds/samus/beam_ice_shot.wav",
+    "sounds/samus/beam_ice_charge_shot.wav",
+    "sounds/samus/enemy_frozen.wav",
+    "sounds/samus/enemy_dud_shot.wav",
+    "sounds/samus/metroid_cry.wav",
+    "sounds/samus/metroid_drain.wav",
+    "sounds/samus/metroid_shot.wav",
+    "sounds/samus/enemy_killed.wav",
+    "sounds/samus/ammo_powerbomb_shot.wav",
+    "sounds/samus/speedbooster_start.wav",
+    "sounds/samus/speedbooster_loop.wav",
+    "sounds/samus/menu_select.wav",
+    "sounds/samus/station_disengaged.wav",
+    "sounds/samus/station_disengaged.wav",
+    // Made by SynthesizeSound instead of loaded.
+    nullptr,
+    nullptr,
+    nullptr,
 };
+// Below this level the end of a sound counts as silence, which would otherwise lead a reversed sound.
+static constexpr s16 REVERSE_SILENCE_LEVEL = 64;
 
 using SamusSound = std::vector<s16>;
 
@@ -91,15 +114,105 @@ static std::mutex sVoiceMutex;
     return output;
 }
 
+[[nodiscard]] static bool IsReversed(SamusSfx sfx) {
+    return sfx == SamusSfx::IvanTeleportIn;
+}
+
+static void Reverse(SamusSound& sound) {
+    size_t frames = sound.size() / OUTPUT_CHANNELS;
+    const auto isSilent = [&sound](size_t frame) {
+        for (u32 ch = 0; ch < OUTPUT_CHANNELS; ch++) {
+            if (std::abs(sound[(frame * OUTPUT_CHANNELS) + ch]) >= REVERSE_SILENCE_LEVEL) {
+                return false;
+            }
+        }
+        return true;
+    };
+    while ((frames > 1) && isSilent(frames - 1)) {
+        frames--;
+    }
+    sound.resize(frames * OUTPUT_CHANNELS);
+    for (size_t i = 0; i < (frames / 2); i++) {
+        std::swap_ranges(sound.begin() + (i * OUTPUT_CHANNELS), sound.begin() + ((i + 1) * OUTPUT_CHANNELS),
+                         sound.begin() + ((frames - 1 - i) * OUTPUT_CHANNELS));
+    }
+}
+
+static constexpr f32 SYNTH_ATTACK_SECONDS = 0.004f;
+static constexpr f32 SYNTH_RELEASE_SECONDS = 0.025f;
+static constexpr f32 BEEP_PEAK = 2000.0f;
+static constexpr f32 TWO_PI = 6.2831853f;
+
+[[nodiscard]] static size_t SecondsToFrames(f32 seconds) {
+    return static_cast<size_t>(seconds * OUTPUT_SAMPLE_RATE);
+}
+
+static void MixSample(SamusSound& sound, size_t frame, f32 value) {
+    for (u32 ch = 0; ch < OUTPUT_CHANNELS; ch++) {
+        s16& sample = sound[(frame * OUTPUT_CHANNELS) + ch];
+        sample = static_cast<s16>(std::clamp(sample + value, -32768.0f, 32767.0f));
+    }
+}
+
+// A beep gliding from one pitch to another, with a little square-wave edge (odd harmonics) for a digital tone.
+static void AddBeep(SamusSound& sound, f32 start, f32 seconds, f32 fromHz, f32 toHz, f32 edge) {
+    const size_t first = SecondsToFrames(start);
+    const size_t frames = SecondsToFrames(seconds);
+    f32 phase = 0.0f;
+    for (size_t i = 0; (i < frames) && ((first + i) < (sound.size() / OUTPUT_CHANNELS)); i++) {
+        const f32 t = static_cast<f32>(i) / OUTPUT_SAMPLE_RATE;
+        const f32 hz = fromHz + ((toHz - fromHz) * (t / seconds));
+        phase += TWO_PI * hz / OUTPUT_SAMPLE_RATE;
+        const f32 attack = std::min(t / SYNTH_ATTACK_SECONDS, 1.0f);
+        const f32 release = std::min((seconds - t) / SYNTH_RELEASE_SECONDS, 1.0f);
+        const f32 wave = sinf(phase) + (edge * ((sinf(3.0f * phase) / 3.0f) + (sinf(5.0f * phase) / 5.0f)));
+        MixSample(sound, first + i, wave * attack * release * BEEP_PEAK);
+    }
+}
+
+// Ivan's sounds are made here rather than taken from a game.
+[[nodiscard]] static std::optional<SamusSound> SynthesizeSound(SamusSfx sfx) {
+    switch (sfx) {
+        // Soft chirps: pure tones sliding in pitch, chosen by the user from three previewed sets.
+        case SamusSfx::IvanHello: {
+            SamusSound sound(SecondsToFrames(0.17f) * OUTPUT_CHANNELS);
+            AddBeep(sound, 0.0f, 0.06f, 700.0f, 950.0f, 0.0f);
+            AddBeep(sound, 0.09f, 0.07f, 1000.0f, 1350.0f, 0.0f);
+            return sound;
+        }
+        case SamusSfx::IvanHey: {
+            SamusSound sound(SecondsToFrames(0.15f) * OUTPUT_CHANNELS);
+            AddBeep(sound, 0.0f, 0.05f, 950.0f, 1250.0f, 0.0f);
+            AddBeep(sound, 0.09f, 0.05f, 950.0f, 1250.0f, 0.0f);
+            return sound;
+        }
+        case SamusSfx::IvanWatchOut: {
+            SamusSound sound(SecondsToFrames(0.18f) * OUTPUT_CHANNELS);
+            AddBeep(sound, 0.0f, 0.07f, 1300.0f, 900.0f, 0.0f);
+            AddBeep(sound, 0.1f, 0.07f, 1300.0f, 900.0f, 0.0f);
+            return sound;
+        }
+        default:
+            return std::nullopt;
+    }
+}
+
 [[nodiscard]] static const SamusSound* GetSound(SamusSfx sfx) {
     const size_t index = static_cast<size_t>(sfx);
 
+    if (!sSoundLoaded[index] && (sSfxPaths[index] == nullptr)) {
+        sSoundLoaded[index] = true;
+        sSounds[index] = SynthesizeSound(sfx);
+    }
     if (!sSoundLoaded[index]) {
         sSoundLoaded[index] = true;
         auto file =
             Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->LoadFile(sSfxPaths[index]);
         if ((file != nullptr) && (file->Buffer != nullptr)) {
             sSounds[index] = DecodeWav(*file->Buffer);
+            if (sSounds[index].has_value() && IsReversed(sfx)) {
+                Reverse(*sSounds[index]);
+            }
         }
     }
 
