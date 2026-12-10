@@ -1,4 +1,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
+#include <libultraship/bridge/consolevariablebridge.h>
+
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 
@@ -105,6 +108,10 @@ bool SamusAbilities_HasArmCannon() {
     return CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI) ||
            CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER) ||
            CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON);
+}
+
+bool SamusAbilities_BeamsReplaceMagicArrows() {
+    return CVAR_PLAYABLE_SAMUS_VALUE != 0;
 }
 
 SamusSwordPower SamusAbilities_GetSwordPower() {

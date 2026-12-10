@@ -99,6 +99,14 @@ static void SaveMissiles(const SaveContext& saveContext, int sectionID, bool ful
     SaveManager::Instance->SaveData("powerBombs", SamusPowerBombs_GetCount());
 }
 
+u8 SamusMissiles_GetSuperCount() {
+    return SamusMissiles_GetCount() / SAMUS_SUPER_MISSILE_COST;
+}
+
+bool SamusMissiles_IsSuperFull() {
+    return SamusMissiles_GetSuperCount() >= (SamusMissiles_GetCapacity() / SAMUS_SUPER_MISSILE_COST);
+}
+
 u8 SamusMissiles_GetBoughtExpansions() {
     return sBoughtExpansions;
 }
@@ -198,6 +206,23 @@ static void DrawExpansionModel(va_list args, bool* should) {
     SamusPickup_DrawMissileExpansion(gPlayState);
     *should = false;
 }
+
+// The Infinite Ammo cheat keeps missiles and Power Bombs full, as it does vanilla ammo.
+static void RefillForInfiniteAmmo() {
+    if (!GameInteractor::IsSaveLoaded(true)) {
+        return;
+    }
+    sMissileCount = SamusMissiles_GetCapacity();
+    sPowerBombCount = SAMUS_POWER_BOMB_CAPACITY;
+}
+
+static void RegisterInfiniteMissiles() {
+    COND_HOOK(OnGameFrameUpdate, CVAR_PLAYABLE_SAMUS_VALUE && CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0),
+              RefillForInfiniteAmmo);
+}
+
+static RegisterShipInitFunc infiniteInitFunc(RegisterInfiniteMissiles,
+                                             { CVAR_PLAYABLE_SAMUS_NAME, CVAR_CHEAT("InfiniteAmmo") });
 
 static void RegisterMissileExpansions() {
     sExpansionTextId = 0;

@@ -1,19 +1,28 @@
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <optional>
 #include <vector>
 
+#include <fast/resource/type/DisplayList.h>
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <ship/Context.h>
+#include <ship/resource/ResourceManager.h>
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidGates.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusHammerTargets.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMesh.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/randomizer/randomizerTypes.h"
+#include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
+
+#include <spdlog/spdlog.h>
 
 extern "C" {
 #include "z64.h"
@@ -21,9 +30,11 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "objects/gameplay_dangeon_keep/gameplay_dangeon_keep.h"
+#include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_bombiwa/object_bombiwa.h"
 #include "objects/object_heavy_object/object_heavy_object.h"
 #include "overlays/actors/ovl_En_Door/z_en_door.h"
+#include "overlays/actors/ovl_En_Ishi/z_en_ishi.h"
 #include "overlays/effects/ovl_Effect_Ss_Hahen/z_eff_ss_hahen.h"
 #include "overlays/effects/ovl_Effect_Ss_Kakera/z_eff_ss_kakera.h"
 #include "soh/Enhancements/randomizer/randomizer_grotto.h"
@@ -47,9 +58,35 @@ static constexpr s16 CHAIN_FRAMES = 10;
 static constexpr s16 CHAIN_TINT_FOG_FAR = 1200;
 static constexpr Color_RGB8 RED_CHAIN_COLOR = { 255, 40, 30 };
 static constexpr Color_RGB8 GREEN_CHAIN_COLOR = { 40, 255, 60 };
+// The scrolling energy field behind the chains: noise blended from the dark color up to the bright one, and as
+// see-through as the noise is dark.
+static constexpr Color_RGB8 RED_FIELD_BRIGHT = { 255, 80, 40 };
+static constexpr Color_RGB8 RED_FIELD_DARK = { 80, 0, 50 };
+static constexpr Color_RGB8 GREEN_FIELD_BRIGHT = { 40, 230, 110 };
+static constexpr Color_RGB8 GREEN_FIELD_DARK = { 20, 20, 150 };
+static constexpr u8 FIELD_ALPHA = 255;
+static constexpr f32 FIELD_BEHIND_CHAINS = 6.0f;
+// The user's 32x32 noise, tiling every 128 units as the scenery's textures do; the effect noise stands in without it.
+static constexpr const char* FIELD_TEX = "__OTR__textures/samus/gSamusGateFieldTex";
+static constexpr f32 FIELD_TEXELS_PER_UNIT = 0.25f;
 static constexpr f32 CHAIN_ANGLE = 0.54f;
 static constexpr f32 CHAIN_LENGTH = 6000.0f;
 static constexpr f32 CHAIN_Y_SHIFT = 5000.0f;
+// Exit openings smaller than this either way, like a floor loading zone, keep the door-sized chains.
+static constexpr f32 MIN_FITTED_OPENING = 40.0f;
+static constexpr f32 MAX_OPENING_HALF_WIDTH = 400.0f;
+static constexpr f32 MAX_OPENING_HEIGHT = 400.0f;
+static constexpr f32 CEILING_PROBE_START = 5.0f;
+static constexpr s32 CEILING_PROBES = 3;
+static constexpr f32 FORWARD_PROBE_STEP = 10.0f;
+static constexpr f32 MAX_DRAW_FORWARD = 120.0f;
+// The chains stay at least this far short of where the player arrives, so they don't draw over her.
+static constexpr f32 ARRIVAL_CLEARANCE = 50.0f;
+// A boulder or the obelisk stands this far back inside a passage's mouth, up to this far out from the exit, and with
+// this much room left before the arrival point for a grown boulder.
+static constexpr f32 PASSAGE_MOUTH_MARGIN = 40.0f;
+static constexpr f32 MAX_PASSAGE_FORWARD = 600.0f;
+static constexpr f32 PASSAGE_ARRIVAL_CLEARANCE = 150.0f;
 static constexpr f32 BOMBIWA_SCALE = 0.1f;
 static constexpr f32 BOMBIWA_Y_OFFSET = -200.0f;
 static constexpr f32 BOMBIWA_RAISE = 20.0f;
@@ -61,6 +98,23 @@ static constexpr f32 OBELISK_HEIGHT = 100.0f;
 static constexpr s32 OBELISK_RUBBLE_BURSTS = 4;
 // A large silver rock whose switch flag is the temporary 0x3F, so lifting it sets nothing that lasts.
 static constexpr s16 GRAY_BOULDER_PARAMS = static_cast<s16>(0xF0C1);
+static constexpr s16 ISHI_NO_FLOOR_SNAP = 0x20;
+// An exit this far below the arrival point, with flat exit polygons, is a hole in the floor, like a grave's.
+static constexpr f32 HOLE_MIN_DEPTH = 40.0f;
+static constexpr f32 HOLE_MAX_FLATNESS = 30.0f;
+// Where the rim's height is read, past the hole's edge toward the arrival point.
+static constexpr f32 HOLE_RIM_MARGIN = 20.0f;
+static constexpr f32 HOLE_COVER_PROBE_HEIGHT = 300.0f;
+static constexpr f32 HOLE_COVER_TOLERANCE = 10.0f;
+// A gray boulder at an exit grows to fill the passage, up to this much. Its vanilla collider stands in for its size.
+static constexpr f32 MAX_BOULDER_GROWTH = 3.0f;
+static constexpr f32 BOULDER_FILL = 0.95f;
+static constexpr f32 LARGE_ROCK_RADIUS = 55.0f;
+static constexpr f32 LARGE_ROCK_HEIGHT = 70.0f;
+// The grown boulder is offered for lifting this far past its edge, since vanilla only offers it within 80 units.
+static constexpr f32 BOULDER_LIFT_REACH = 30.0f;
+// An exit's polygons this close together, for the same gate, get one obstacle.
+static constexpr f32 SAME_GATE_JOIN_DIST = 500.0f;
 
 typedef struct SamusGateObstacle {
     Actor actor;
@@ -72,12 +126,30 @@ typedef struct SamusGateObstacle {
     // The gray boulder's real silver rock, which the player lifts.
     Actor* rock;
     bool rockSpawned;
+    f32 rockGrowth;
+    bool overHole;
+    bool holeCovered;
+    // Stretches the chains or the obelisk across an exit opening, in world units in the actor's own frame.
+    f32 fitScaleX;
+    f32 fitScaleY;
+    f32 fitOffsetX;
+    f32 fitOffsetY;
+    f32 fitOffsetZ;
 } SamusGateObstacle;
 
 struct ExitCluster {
     s32 exitIndex;
     Vec3f center;
     s32 count;
+    std::vector<Vec3f> vertices;
+};
+
+struct Bounds {
+    f32 minX = 0.0f;
+    f32 maxX = 0.0f;
+    f32 minY = 0.0f;
+    f32 maxY = 0.0f;
+    f32 minZ = 0.0f;
 };
 
 static ColliderCylinderInit sColliderInit = {
@@ -115,8 +187,16 @@ static s16 GateObstacle_GetActorId();
 }
 
 [[nodiscard]] static bool IsHidden(const SamusGateObstacle& obstacle) {
-    return (obstacle.anchor != nullptr) && (obstacle.anchor->id == ACTOR_DOOR_ANA) &&
-           (obstacle.anchor->scale.x == 0.0f);
+    return obstacle.holeCovered || ((obstacle.anchor != nullptr) && (obstacle.anchor->id == ACTOR_DOOR_ANA) &&
+                                    (obstacle.anchor->scale.x == 0.0f));
+}
+
+// Whether something solid, like a grave's headstone not yet moved, still covers the hole an obstacle sits over.
+[[nodiscard]] static bool IsHoleCovered(PlayState* play, const SamusGateObstacle& obstacle) {
+    const Vec3f& rim = obstacle.actor.home.pos;
+    Vec3f probe = { rim.x, rim.y + HOLE_COVER_PROBE_HEIGHT, rim.z };
+    CollisionPoly* poly = nullptr;
+    return BgCheck_EntityRaycastFloor1(&play->colCtx, &poly, &probe) > (rim.y - HOLE_COVER_TOLERANCE);
 }
 
 // The vanilla entrance a scene exit leads to; inside a grotto that is the grotto's own exit.
@@ -216,6 +296,14 @@ static void GateObstacle_Init(Actor* thisx, PlayState* play) {
     obstacle.anchor = nullptr;
     obstacle.rock = nullptr;
     obstacle.rockSpawned = false;
+    obstacle.rockGrowth = 1.0f;
+    obstacle.overHole = false;
+    obstacle.holeCovered = false;
+    obstacle.fitScaleX = 1.0f;
+    obstacle.fitScaleY = 1.0f;
+    obstacle.fitOffsetX = 0.0f;
+    obstacle.fitOffsetY = 0.0f;
+    obstacle.fitOffsetZ = 0.0f;
     obstacle.actor.colChkInfo.mass = MASS_IMMOVABLE;
     obstacle.actor.uncullZoneForward = 2000.0f;
     obstacle.actor.uncullZoneScale = 300.0f;
@@ -260,6 +348,15 @@ static void GateObstacle_Destroy(Actor* thisx, PlayState* play) {
     Collider_DestroyCylinder(play, &reinterpret_cast<SamusGateObstacle*>(thisx)->collider);
 }
 
+[[nodiscard]] static bool IsActorLoaded(PlayState* play, const Actor* target) {
+    for (Actor* actor = play->actorCtx.actorLists[target->category].head; actor != nullptr; actor = actor->next) {
+        if (actor == target) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The gray boulder is a real silver rock, since the Silver Gauntlets lift only works on that actor. It shares this
 // actor's room, and the gate opens as soon as it's lifted.
 static void UpdateGrayBoulder(SamusGateObstacle& obstacle, PlayState* play) {
@@ -274,11 +371,28 @@ static void UpdateGrayBoulder(SamusGateObstacle& obstacle, PlayState* play) {
         obstacle.rockSpawned = true;
         obstacle.rock =
             Actor_Spawn(&play->actorCtx, play, ACTOR_EN_ISHI, obstacle.actor.world.pos.x, obstacle.actor.world.pos.y,
-                        obstacle.actor.world.pos.z, 0, obstacle.actor.shape.rot.y, 0, GRAY_BOULDER_PARAMS);
+                        obstacle.actor.world.pos.z, 0, obstacle.actor.shape.rot.y, 0,
+                        obstacle.overHole ? (GRAY_BOULDER_PARAMS | ISHI_NO_FLOOR_SNAP) : GRAY_BOULDER_PARAMS);
         if (obstacle.rock != nullptr) {
             obstacle.rock->room = obstacle.actor.room;
+            EnIshi& rock = *reinterpret_cast<EnIshi*>(obstacle.rock);
+            Actor_SetScale(&rock.actor, rock.actor.scale.x * obstacle.rockGrowth);
+            rock.collider.dim.radius = static_cast<s16>(rock.collider.dim.radius * obstacle.rockGrowth);
+            rock.collider.dim.height = static_cast<s16>(rock.collider.dim.height * obstacle.rockGrowth);
+            rock.actor.uncullZoneScale *= obstacle.rockGrowth;
         }
         return;
+    }
+    if ((obstacle.rock != nullptr) && !IsActorLoaded(play, obstacle.rock)) {
+        // Broken outright, as a Super Missile's hammer hit does.
+        obstacle.rock = nullptr;
+        SetBroken(obstacle);
+        Actor_Kill(&obstacle.actor);
+        return;
+    }
+    if ((obstacle.rock != nullptr) && (obstacle.rock->parent == nullptr) && (obstacle.rockGrowth > 1.0f)) {
+        const EnIshi& rock = *reinterpret_cast<EnIshi*>(obstacle.rock);
+        Actor_OfferGetItem(obstacle.rock, play, GI_NONE, rock.collider.dim.radius + BOULDER_LIFT_REACH, 20.0f);
     }
     if ((obstacle.rock != nullptr) && (obstacle.rock->parent != nullptr)) {
         obstacle.rock = nullptr;
@@ -295,6 +409,9 @@ static void GateObstacle_Update(Actor* thisx, PlayState* play) {
             Actor_Kill(&obstacle.actor);
         }
         return;
+    }
+    if (obstacle.overHole) {
+        obstacle.holeCovered = IsHoleCovered(play, obstacle);
     }
     if (IsHidden(obstacle)) {
         return;
@@ -342,6 +459,255 @@ static void GateObstacle_Update(Actor* thisx, PlayState* play) {
     CollisionCheck_SetOC(play, &play->colChkCtx, &obstacle.collider.base);
 }
 
+// Places the chains as a locked door has them, before any stretching.
+static void SetChainBaseMatrix() {
+    Matrix_Scale(0.01f, 0.01f, 0.025f, MTXMODE_APPLY);
+    Matrix_Translate(0.0f, CHAIN_Y_SHIFT, 0.0f, MTXMODE_APPLY);
+}
+
+static void TurnToNextChain(f32* rotZ, s32 chain) {
+    *rotZ += (chain % 2) ? (2.0f * CHAIN_ANGLE) : (static_cast<f32>(M_PI) - (2.0f * CHAIN_ANGLE));
+}
+
+// The four chains' extent in the actor's own space, from the chain model's vertices.
+[[nodiscard]] static const std::optional<Bounds>& ChainBounds() {
+    static std::optional<Bounds> sBounds;
+    static bool sMeasured = false;
+    if (sMeasured) {
+        return sBounds;
+    }
+    sMeasured = true;
+    const auto dl = std::static_pointer_cast<Fast::DisplayList>(
+        Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(gDoorChainDL + sizeof("__OTR__") - 1));
+    if (dl == nullptr) {
+        return sBounds;
+    }
+    const SamusMesh mesh = SamusMesh_Read(dl->Instructions.data());
+    if (mesh.points.empty()) {
+        return sBounds;
+    }
+    Bounds bounds = { FLT_MAX, -FLT_MAX, FLT_MAX, -FLT_MAX };
+    f32 rotZ = 0.0f;
+    Matrix_Push();
+    for (s32 i = 0; i < 4; i++) {
+        Matrix_Translate(0.0f, 0.0f, 0.0f, MTXMODE_NEW);
+        SetChainBaseMatrix();
+        Matrix_RotateZ(rotZ, MTXMODE_APPLY);
+        for (Vec3f point : mesh.points) {
+            Vec3f local;
+            Matrix_MultVec3f(&point, &local);
+            bounds = { std::min(bounds.minX, local.x), std::max(bounds.maxX, local.x), std::min(bounds.minY, local.y),
+                       std::max(bounds.maxY, local.y), std::min(bounds.minZ, local.z) };
+        }
+        TurnToNextChain(&rotZ, i);
+    }
+    Matrix_Pop();
+    sBounds = bounds;
+    return sBounds;
+}
+
+// How far the doorway's side walls or top are along a direction, if within reach. A sloping arch counts as wall, so
+// the upward test takes walls as well as ceilings.
+[[nodiscard]] static std::optional<f32> DistanceToSurface(PlayState* play, Vec3f from, const Vec3f& dir, f32 reach,
+                                                          bool ceiling) {
+    Vec3f to = { from.x + (dir.x * reach), from.y + (dir.y * reach), from.z + (dir.z * reach) };
+    Vec3f hit;
+    CollisionPoly* poly = nullptr;
+    s32 bgId = BGCHECK_SCENE;
+    if (!BgCheck_EntityLineTest1(&play->colCtx, &from, &to, &hit, &poly, true, false, ceiling, true, &bgId)) {
+        return std::nullopt;
+    }
+    return Math_Vec3f_DistXYZ(&from, &hit);
+}
+
+// The exit polygons' span across the doorway and above the floor, in the obstacle's own space.
+[[nodiscard]] static std::optional<Bounds> ExitPolygonSpan(const SamusGateObstacle& obstacle,
+                                                           const ExitCluster& cluster) {
+    if (cluster.vertices.empty()) {
+        return std::nullopt;
+    }
+    const Vec3f& pos = obstacle.actor.world.pos;
+    const f32 rightX = Math_CosS(obstacle.actor.shape.rot.y);
+    const f32 rightZ = -Math_SinS(obstacle.actor.shape.rot.y);
+    Bounds span = { FLT_MAX, -FLT_MAX, FLT_MAX, -FLT_MAX };
+    for (const Vec3f& vertex : cluster.vertices) {
+        const f32 across = ((vertex.x - pos.x) * rightX) + ((vertex.z - pos.z) * rightZ);
+        span = { std::min(span.minX, across), std::max(span.maxX, across), std::min(span.minY, vertex.y - pos.y),
+                 std::max(span.maxY, vertex.y - pos.y) };
+    }
+    span.minY = std::max(span.minY, 0.0f);
+    return span;
+}
+
+struct Opening {
+    f32 minX;
+    f32 maxX;
+    std::optional<f32> top;
+    bool walled;
+};
+
+// The opening's span across at a spot: out to the side walls (or the exit polygons where there are none), and its top,
+// the highest of several spots across since an arch drops toward its sides. The rectangle's corners above an arch's
+// sides disappear into it.
+[[nodiscard]] static Opening MeasureOpening(PlayState* play, const Vec3f& base, const Vec3f& right,
+                                            const std::optional<Bounds>& polygons) {
+    const Vec3f left = { -right.x, 0.0f, -right.z };
+    const Vec3f up = { 0.0f, 1.0f, 0.0f };
+    const Vec3f wallProbe = { base.x, base.y + SIGHT_LINE_HEIGHT, base.z };
+    const std::optional<f32> toLeft = DistanceToSurface(play, wallProbe, left, MAX_OPENING_HALF_WIDTH, false);
+    const std::optional<f32> toRight = DistanceToSurface(play, wallProbe, right, MAX_OPENING_HALF_WIDTH, false);
+    Opening opening = { toLeft.has_value() ? -*toLeft : (polygons.has_value() ? polygons->minX : 0.0f),
+                        toRight.has_value() ? *toRight : (polygons.has_value() ? polygons->maxX : 0.0f), std::nullopt,
+                        toLeft.has_value() && toRight.has_value() };
+    const f32 width = opening.maxX - opening.minX;
+    for (s32 i = 1; i < CEILING_PROBES + 1; i++) {
+        const f32 across = opening.minX + (width * i / (CEILING_PROBES + 1));
+        const Vec3f probe = { base.x + (right.x * across), base.y + CEILING_PROBE_START, base.z + (right.z * across) };
+        const std::optional<f32> distance = DistanceToSurface(play, probe, up, MAX_OPENING_HEIGHT, true);
+        if (distance.has_value() && (!opening.top.has_value() || (*distance + CEILING_PROBE_START > *opening.top))) {
+            opening.top = *distance + CEILING_PROBE_START;
+        }
+    }
+    return opening;
+}
+
+// Stretches the chains or the obelisk over an exit's whole opening, measured from where the obstacle stands. A
+// doorway's roof often slopes down going in, so the model is drawn up to `maxForward` units out toward the player,
+// wherever between the side walls and under a roof the opening is tallest. Where nothing is in reach, as at a floor
+// loading zone out in the open, the exit polygons' span stands in, and with no height to go on the model keeps its
+// shape. `model` is the model's extent in world units at its unfitted size.
+static void FitToOpening(SamusGateObstacle& obstacle, const ExitCluster& cluster, PlayState* play, f32 maxForward,
+                         const Bounds& model) {
+    const Vec3f& pos = obstacle.actor.world.pos;
+    const s16 yaw = obstacle.actor.shape.rot.y;
+    const Vec3f right = { Math_CosS(yaw), 0.0f, -Math_SinS(yaw) };
+    const std::optional<Bounds> polygons = ExitPolygonSpan(obstacle, cluster);
+
+    Opening opening = MeasureOpening(play, pos, right, polygons);
+    f32 forward = 0.0f;
+    for (f32 step = FORWARD_PROBE_STEP; step <= maxForward; step += FORWARD_PROBE_STEP) {
+        const Vec3f base = { pos.x + (Math_SinS(yaw) * step), pos.y, pos.z + (Math_CosS(yaw) * step) };
+        const Opening further = MeasureOpening(play, base, right, polygons);
+        if (further.walled && further.top.has_value() && (!opening.top.has_value() || (*further.top > *opening.top))) {
+            opening = further;
+            forward = step;
+        }
+    }
+
+    const f32 width = opening.maxX - opening.minX;
+    const f32 modelWidth = model.maxX - model.minX;
+    const f32 modelHeight = model.maxY - model.minY;
+    f32 height =
+        opening.top.has_value() ? *opening.top : (polygons.has_value() ? (polygons->maxY - polygons->minY) : 0.0f);
+    if (height < MIN_FITTED_OPENING) {
+        height = modelHeight * (width / modelWidth);
+    }
+    SPDLOG_INFO("Metroid gate fit: opening {:.0f} wide ({}), {:.0f} high ({}), {:.0f} out of {:.0f}", width,
+                opening.walled ? "walls" : "exit", height, opening.top.has_value() ? "roof" : "exit", forward,
+                maxForward);
+    if ((width < MIN_FITTED_OPENING) || (height < MIN_FITTED_OPENING)) {
+        return;
+    }
+    obstacle.fitScaleX = width / modelWidth;
+    obstacle.fitScaleY = height / modelHeight;
+    obstacle.fitOffsetX = opening.minX - (model.minX * obstacle.fitScaleX);
+    obstacle.fitOffsetY = -model.minY * obstacle.fitScaleY;
+    obstacle.fitOffsetZ = forward;
+}
+
+// The obelisk's extent in world units at its unfitted scale, from the pillar model's vertices.
+[[nodiscard]] static const std::optional<Bounds>& ObeliskBounds() {
+    static std::optional<Bounds> sBounds;
+    static bool sMeasured = false;
+    if (sMeasured) {
+        return sBounds;
+    }
+    sMeasured = true;
+    const auto dl =
+        std::static_pointer_cast<Fast::DisplayList>(Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(
+            gHeavyBlockEntirePillarDL + sizeof("__OTR__") - 1));
+    if (dl == nullptr) {
+        return sBounds;
+    }
+    const SamusMesh mesh = SamusMesh_Read(dl->Instructions.data());
+    if (mesh.points.empty()) {
+        return sBounds;
+    }
+    Bounds bounds = { FLT_MAX, -FLT_MAX, FLT_MAX, -FLT_MAX, FLT_MAX };
+    for (const Vec3f& point : mesh.points) {
+        bounds = { std::min(bounds.minX, point.x * OBELISK_SCALE), std::max(bounds.maxX, point.x * OBELISK_SCALE),
+                   std::min(bounds.minY, point.y * OBELISK_SCALE), std::max(bounds.maxY, point.y * OBELISK_SCALE),
+                   std::min(bounds.minZ, point.z * OBELISK_SCALE) };
+    }
+    sBounds = bounds;
+    return sBounds;
+}
+
+static void FitModelToOpening(SamusGateObstacle& obstacle, const ExitCluster& cluster, PlayState* play,
+                              f32 maxForward) {
+    const std::optional<Bounds>& model = IsChain(obstacle.kind) ? ChainBounds() : ObeliskBounds();
+    if (!model.has_value()) {
+        SPDLOG_WARN("Metroid gate: couldn't measure the obstacle's model");
+        return;
+    }
+    FitToOpening(obstacle, cluster, play, maxForward, *model);
+    if (IsChain(obstacle.kind)) {
+        return;
+    }
+    // The obelisk is solid, so it moves out to where it's drawn, collider and Power Bomb check with it.
+    Actor& actor = obstacle.actor;
+    actor.world.pos.x += Math_SinS(actor.shape.rot.y) * obstacle.fitOffsetZ;
+    actor.world.pos.z += Math_CosS(actor.shape.rot.y) * obstacle.fitOffsetZ;
+    actor.home.pos = actor.world.pos;
+    obstacle.fitOffsetZ = 0.0f;
+    Collider_UpdateCylinder(&actor, &obstacle.collider);
+}
+
+// A plane of scrolling noise filling the chains' extent just behind them, fading out as they break.
+static void DrawEnergyField(const SamusGateObstacle& obstacle, PlayState* play, s16 frame) {
+    const std::optional<Bounds>& chains = ChainBounds();
+    if (!chains.has_value()) {
+        return;
+    }
+    const bool red = (obstacle.kind == MetroidObstacle::RedChain);
+    const Color_RGB8& bright = red ? RED_FIELD_BRIGHT : GREEN_FIELD_BRIGHT;
+    const Color_RGB8& dark = red ? RED_FIELD_DARK : GREEN_FIELD_DARK;
+    const u8 alpha = static_cast<u8>(FIELD_ALPHA * frame / CHAIN_FRAMES);
+    const s16 left = static_cast<s16>(obstacle.fitOffsetX + (chains->minX * obstacle.fitScaleX));
+    const s16 right = static_cast<s16>(obstacle.fitOffsetX + (chains->maxX * obstacle.fitScaleX));
+    const s16 bottom = static_cast<s16>(obstacle.fitOffsetY + (chains->minY * obstacle.fitScaleY));
+    const s16 top = static_cast<s16>(obstacle.fitOffsetY + (chains->maxY * obstacle.fitScaleY));
+    const s16 depth = static_cast<s16>(obstacle.fitOffsetZ + chains->minZ - FIELD_BEHIND_CHAINS);
+    const u32 frames = play->gameplayFrames;
+
+    Vtx* vtx = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx)));
+    const s16 corners[4][2] = { { left, bottom }, { right, bottom }, { right, top }, { left, top } };
+    for (s32 i = 0; i < 4; i++) {
+        const s16 s = static_cast<s16>(corners[i][0] * FIELD_TEXELS_PER_UNIT * 32.0f);
+        const s16 t = static_cast<s16>(-corners[i][1] * FIELD_TEXELS_PER_UNIT * 32.0f);
+        vtx[i] = { { { corners[i][0], corners[i][1], depth }, 0, { s, t }, { 255, 255, 255, 255 } } };
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_LIGHTING | G_CULL_BOTH | G_FOG);
+    gDPSetRenderMode(POLY_XLU_DISP++, G_RM_PASS, G_RM_AA_ZB_XLU_SURF2);
+    const char* texture = ResourceMgr_FileExists(FIELD_TEX) ? FIELD_TEX : gEffUnknown12Tex;
+    gDPLoadTextureBlock(POLY_XLU_DISP++, const_cast<char*>(texture), G_IM_FMT_I, G_IM_SIZ_8b, 32, 32, 0,
+                        G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 5, 5, G_TX_NOLOD, G_TX_NOLOD);
+    gSPDisplayList(POLY_XLU_DISP++, Gfx_TexScroll(play->state.gfxCtx, (frames * 2) & 127, (frames * 2) & 127, 32, 32));
+    gDPSetCombineLERP(POLY_XLU_DISP++, 0, 0, 0, TEXEL0, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE, ENVIRONMENT, COMBINED,
+                      ENVIRONMENT, 0, 0, 0, COMBINED);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, bright.r, bright.g, bright.b, alpha);
+    gDPSetEnvColor(POLY_XLU_DISP++, dark.r, dark.g, dark.b, 255);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
+    gSPVertex(POLY_XLU_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
+    gSP2Triangles(POLY_XLU_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 // The locked-door chains without the lock, sliding apart as they break, tinted through the fog the way the game tints
 // a damaged actor.
 static void DrawChains(const SamusGateObstacle& obstacle, PlayState* play) {
@@ -353,11 +719,13 @@ static void DrawChains(const SamusGateObstacle& obstacle, PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
+    DrawEnergyField(obstacle, play, frame);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gDPSetFogColor(POLY_OPA_DISP++, color.r, color.g, color.b, 255);
     gSPFogPosition(POLY_OPA_DISP++, 0, CHAIN_TINT_FOG_FAR);
-    Matrix_Scale(0.01f, 0.01f, 0.025f, MTXMODE_APPLY);
-    Matrix_Translate(0.0f, CHAIN_Y_SHIFT, 0.0f, MTXMODE_APPLY);
+    Matrix_Translate(obstacle.fitOffsetX, obstacle.fitOffsetY, obstacle.fitOffsetZ, MTXMODE_APPLY);
+    Matrix_Scale(obstacle.fitScaleX, obstacle.fitScaleY, 1.0f, MTXMODE_APPLY);
+    SetChainBaseMatrix();
     Matrix_Get(&baseMtxF);
     for (s32 i = 0; i < 4; i++) {
         FrameInterpolation_RecordOpenChild(&obstacle, i);
@@ -366,7 +734,7 @@ static void DrawChains(const SamusGateObstacle& obstacle, PlayState* play) {
         Matrix_Translate(-sinf(CHAIN_ANGLE - rotZ) * slide, cosf(CHAIN_ANGLE - rotZ) * slide, 0.0f, MTXMODE_APPLY);
         gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
         gSPDisplayList(POLY_OPA_DISP++, const_cast<Gfx*>(reinterpret_cast<const Gfx*>(gDoorChainDL)));
-        rotZ += (i % 2) ? (2.0f * CHAIN_ANGLE) : (M_PI - 2.0f * CHAIN_ANGLE);
+        TurnToNextChain(&rotZ, i);
         FrameInterpolation_RecordCloseChild();
     }
     POLY_OPA_DISP = Play_SetFog(play, POLY_OPA_DISP);
@@ -392,6 +760,10 @@ static void GateObstacle_Draw(Actor* thisx, PlayState* play) {
             SamusHammerRock_DrawModel(play);
             break;
         case MetroidObstacle::Obelisk:
+            Matrix_Scale(1.0f / OBELISK_SCALE, 1.0f / OBELISK_SCALE, 1.0f / OBELISK_SCALE, MTXMODE_APPLY);
+            Matrix_Translate(obstacle.fitOffsetX, obstacle.fitOffsetY, obstacle.fitOffsetZ, MTXMODE_APPLY);
+            Matrix_Scale(obstacle.fitScaleX * OBELISK_SCALE, obstacle.fitScaleY * OBELISK_SCALE, OBELISK_SCALE,
+                         MTXMODE_APPLY);
             Gfx_DrawDListOpa(play, const_cast<Gfx*>(reinterpret_cast<const Gfx*>(gHeavyBlockEntirePillarDL)));
             break;
         default:
@@ -419,14 +791,17 @@ static s16 GateObstacle_GetActorId() {
     return *sActorId;
 }
 
-static void SpawnObstacle(PlayState* play, size_t gate, const Vec3f& pos, s16 yaw, s8 room, Actor* anchor) {
+static SamusGateObstacle* SpawnObstacle(PlayState* play, size_t gate, const Vec3f& pos, s16 yaw, s8 room,
+                                        Actor* anchor) {
     Actor* actor = Actor_Spawn(&play->actorCtx, play, GateObstacle_GetActorId(), pos.x, pos.y, pos.z, 0, yaw, 0,
                                static_cast<s16>(gate));
     if (actor == nullptr) {
-        return;
+        return nullptr;
     }
     actor->room = room;
-    reinterpret_cast<SamusGateObstacle*>(actor)->anchor = anchor;
+    SamusGateObstacle* obstacle = reinterpret_cast<SamusGateObstacle*>(actor);
+    obstacle->anchor = anchor;
+    return obstacle;
 }
 
 // The scene's exit polygons, grouped per exit into chains of polygons near each other (one group per opening, however
@@ -451,8 +826,12 @@ static void SpawnObstacle(PlayState* play, size_t gate, const Vec3f& pos, s16 ya
         const Vec3s& a = header->vtxList[COLPOLY_VTX_INDEX(poly->flags_vIA)];
         const Vec3s& b = header->vtxList[COLPOLY_VTX_INDEX(poly->flags_vIB)];
         const Vec3s& c = header->vtxList[poly->vIC];
-        polys.push_back(
-            { exitIndex, { (a.x + b.x + c.x) / 3.0f, (a.y + b.y + c.y) / 3.0f, (a.z + b.z + c.z) / 3.0f }, 1 });
+        polys.push_back({ exitIndex,
+                          { (a.x + b.x + c.x) / 3.0f, (a.y + b.y + c.y) / 3.0f, (a.z + b.z + c.z) / 3.0f },
+                          1,
+                          { Vec3f{ static_cast<f32>(a.x), static_cast<f32>(a.y), static_cast<f32>(a.z) },
+                            Vec3f{ static_cast<f32>(b.x), static_cast<f32>(b.y), static_cast<f32>(b.z) },
+                            Vec3f{ static_cast<f32>(c.x), static_cast<f32>(c.y), static_cast<f32>(c.z) } } });
     }
 
     std::vector<size_t> group(polys.size());
@@ -478,9 +857,10 @@ static void SpawnObstacle(PlayState* play, size_t gate, const Vec3f& pos, s16 ya
         std::optional<size_t>& cluster = clusterOf[root(i)];
         if (!cluster.has_value()) {
             cluster = sClusters.size();
-            sClusters.push_back({ polys[i].exitIndex, { 0.0f, 0.0f, 0.0f }, 0 });
+            sClusters.push_back({ polys[i].exitIndex, { 0.0f, 0.0f, 0.0f }, 0, {} });
         }
         ExitCluster& joined = sClusters[*cluster];
+        joined.vertices.insert(joined.vertices.end(), polys[i].vertices.begin(), polys[i].vertices.end());
         joined.center.x += polys[i].center.x;
         joined.center.y += polys[i].center.y;
         joined.center.z += polys[i].center.z;
@@ -543,28 +923,165 @@ static void SpawnObstacle(PlayState* play, size_t gate, const Vec3f& pos, s16 ya
            (static_cast<s32>(SurfaceType_GetSceneExitIndex(&play->colCtx, poly, bgId)) == exitIndex);
 }
 
-static void SpawnExitObstacles(PlayState* play) {
+// Grows a gray boulder to fill the passage it stands in, across and up, never shrinking it.
+static void FitBoulderToOpening(SamusGateObstacle& obstacle, const ExitCluster& cluster, PlayState* play) {
+    const Vec3f right = { Math_CosS(obstacle.actor.shape.rot.y), 0.0f, -Math_SinS(obstacle.actor.shape.rot.y) };
+    const Opening opening = MeasureOpening(play, obstacle.actor.world.pos, right, ExitPolygonSpan(obstacle, cluster));
+    if (!opening.walled) {
+        return;
+    }
+    f32 growth = (opening.maxX - opening.minX) * BOULDER_FILL / (2.0f * LARGE_ROCK_RADIUS);
+    if (opening.top.has_value()) {
+        growth = std::min(growth, *opening.top * BOULDER_FILL / LARGE_ROCK_HEIGHT);
+    }
+    obstacle.rockGrowth = std::clamp(growth, 1.0f, MAX_BOULDER_GROWTH);
+    SPDLOG_INFO("Metroid gate boulder: passage {:.0f} wide, grown {:.2f}x", opening.maxX - opening.minX,
+                obstacle.rockGrowth);
+}
+
+// Where the player arrives in this scene through the gated doorway, the side its obstacle faces.
+[[nodiscard]] static std::optional<Vec3f> GateArrival(PlayState* play, size_t gate, s32 exitIndex) {
+    const s16 entrance = ExitEntrance(play, exitIndex);
+    const MetroidGate& data = MetroidGates_Get()[gate];
+    return ArrivalSpawn(play, (entrance == data.entrance) ? data.reverseEntrance : data.entrance);
+}
+
+// The scene's exit clusters with a gate, one per gate. Pieces of the same gate close together are joined; of pieces
+// far apart, the one nearest where the player arrives through the doorway is kept, since that is the doorway's mouth.
+[[nodiscard]] static std::vector<std::pair<size_t, ExitCluster>> GatedClusters(PlayState* play) {
+    std::vector<std::pair<size_t, ExitCluster>> gated;
     for (const ExitCluster& cluster : ExitClusters(play)) {
-        const s16 entrance = ExitEntrance(play, cluster.exitIndex);
-        const std::optional<size_t> gate = UnbrokenGate(entrance);
+        const std::optional<size_t> gate = UnbrokenGate(ExitEntrance(play, cluster.exitIndex));
         if (!gate.has_value() || HasSceneExitDoorNear(play, cluster.center)) {
             continue;
         }
-        const MetroidGate& data = MetroidGates_Get()[*gate];
-        const s16 otherSide = (entrance == data.entrance) ? data.reverseEntrance : data.entrance;
+        auto same = std::ranges::find_if(
+            gated, [&](const std::pair<size_t, ExitCluster>& entry) { return entry.first == *gate; });
+        if (same == gated.end()) {
+            gated.emplace_back(*gate, cluster);
+            continue;
+        }
+        ExitCluster& into = same->second;
+        Vec3f center = cluster.center;
+        if (Math_Vec3f_DistXYZ(&into.center, &center) >= SAME_GATE_JOIN_DIST) {
+            SPDLOG_INFO("Metroid gate {}: exit pieces at ({:.0f}, {:.0f}, {:.0f}) and ({:.0f}, {:.0f}, {:.0f})", *gate,
+                        into.center.x, into.center.y, into.center.z, center.x, center.y, center.z);
+            if (std::optional<Vec3f> arrival = GateArrival(play, *gate, cluster.exitIndex);
+                arrival.has_value() &&
+                (Math_Vec3f_DistXYZ(&center, &*arrival) < Math_Vec3f_DistXYZ(&into.center, &*arrival))) {
+                into = cluster;
+            }
+            continue;
+        }
+        const f32 total = static_cast<f32>(into.count + cluster.count);
+        into.center = { ((into.center.x * into.count) + (center.x * cluster.count)) / total,
+                        ((into.center.y * into.count) + (center.y * cluster.count)) / total,
+                        ((into.center.z * into.count) + (center.z * cluster.count)) / total };
+        into.count += cluster.count;
+        into.vertices.insert(into.vertices.end(), cluster.vertices.begin(), cluster.vertices.end());
+    }
+    return gated;
+}
+
+// The height of the ground around an exit that is a hole in the floor below the arrival point, if it is one.
+[[nodiscard]] static std::optional<f32> HoleRim(PlayState* play, const ExitCluster& cluster, Vec3f arrival) {
+    Vec3f center = cluster.center;
+    if ((arrival.y - center.y) < HOLE_MIN_DEPTH) {
+        return std::nullopt;
+    }
+    f32 minY = FLT_MAX;
+    f32 maxY = -FLT_MAX;
+    f32 halfExtent = 0.0f;
+    for (Vec3f vertex : cluster.vertices) {
+        minY = std::min(minY, vertex.y);
+        maxY = std::max(maxY, vertex.y);
+        halfExtent = std::max(halfExtent, Math_Vec3f_DistXZ(&vertex, &center));
+    }
+    if ((maxY - minY) > HOLE_MAX_FLATNESS) {
+        return std::nullopt;
+    }
+    const s16 toArrival = Math_Vec3f_Yaw(&center, &arrival);
+    const f32 out = std::min(halfExtent + HOLE_RIM_MARGIN, Math_Vec3f_DistXZ(&center, &arrival));
+    const Vec3f rim = { center.x + (Math_SinS(toArrival) * out), arrival.y, center.z + (Math_CosS(toArrival) * out) };
+    return FloorBelow(play, rim);
+}
+
+// Where a boulder or the obelisk stands in a walled, roofed passage: out at its mouth toward the player, short of the
+// arrival point, and centered between its walls. Out in the open it stays at the exit.
+[[nodiscard]] static Vec3f PassageSpot(PlayState* play, Vec3f pos, s16 yaw, f32 maxForward) {
+    const Vec3f right = { Math_CosS(yaw), 0.0f, -Math_SinS(yaw) };
+    const Vec3f ahead = { Math_SinS(yaw), 0.0f, Math_CosS(yaw) };
+    Opening opening = MeasureOpening(play, pos, right, std::nullopt);
+    if (!opening.walled || !opening.top.has_value()) {
+        return pos;
+    }
+    f32 mouth = 0.0f;
+    for (f32 step = FORWARD_PROBE_STEP; step <= maxForward; step += FORWARD_PROBE_STEP) {
+        Vec3f base = { pos.x + (ahead.x * step), pos.y, pos.z + (ahead.z * step) };
+        base.y = FloorBelow(play, base);
+        const Opening further = MeasureOpening(play, base, right, std::nullopt);
+        if (!further.walled || !further.top.has_value()) {
+            break;
+        }
+        mouth = step;
+    }
+    const f32 forward = std::max(0.0f, mouth - PASSAGE_MOUTH_MARGIN);
+    Vec3f spot = { pos.x + (ahead.x * forward), pos.y, pos.z + (ahead.z * forward) };
+    spot.y = FloorBelow(play, spot);
+    opening = MeasureOpening(play, spot, right, std::nullopt);
+    if (opening.walled) {
+        const f32 middle = (opening.minX + opening.maxX) / 2.0f;
+        spot.x += right.x * middle;
+        spot.z += right.z * middle;
+        spot.y = FloorBelow(play, spot);
+    }
+    return spot;
+}
+
+static void SpawnExitObstacles(PlayState* play) {
+    for (const auto& [gate, cluster] : GatedClusters(play)) {
         Vec3f center = cluster.center;
         Vec3f pos = center;
         s16 yaw = 0;
-        if (std::optional<Vec3f> spawn = ArrivalSpawn(play, otherSide); spawn.has_value()) {
-            if (!IsOpenFrom(play, *spawn, center, cluster.exitIndex)) {
+        f32 maxForward = 0.0f;
+        f32 maxPassageForward = 0.0f;
+        std::optional<f32> rim;
+        if (std::optional<Vec3f> spawn = GateArrival(play, gate, cluster.exitIndex); spawn.has_value()) {
+            rim = HoleRim(play, cluster, *spawn);
+            if (!rim.has_value() && !IsOpenFrom(play, *spawn, center, cluster.exitIndex)) {
                 continue;
             }
             yaw = Math_Vec3f_Yaw(&center, &*spawn);
+            const f32 room = Math_Vec3f_DistXZ(&center, &*spawn) - EXIT_INWARD_OFFSET;
+            maxForward = std::clamp(room - ARRIVAL_CLEARANCE, 0.0f, MAX_DRAW_FORWARD);
+            maxPassageForward = std::clamp(room - PASSAGE_ARRIVAL_CLEARANCE, 0.0f, MAX_PASSAGE_FORWARD);
             pos.x += Math_SinS(yaw) * EXIT_INWARD_OFFSET;
             pos.z += Math_CosS(yaw) * EXIT_INWARD_OFFSET;
         }
         pos.y = FloorBelow(play, pos);
-        SpawnObstacle(play, *gate, pos, yaw, -1, nullptr);
+        const MetroidObstacle kind = MetroidGates_Get()[gate].obstacle;
+        const bool fitted = IsChain(kind) || (kind == MetroidObstacle::Obelisk);
+        if (rim.has_value()) {
+            pos = { center.x, *rim, center.z };
+        } else if (!fitted) {
+            pos = PassageSpot(play, pos, yaw, maxPassageForward);
+        }
+        SPDLOG_INFO("Metroid gate {}: exit {} at ({:.0f}, {:.0f}, {:.0f}), obstacle at ({:.0f}, {:.0f}, {:.0f})", gate,
+                    cluster.exitIndex, center.x, center.y, center.z, pos.x, pos.y, pos.z);
+        SamusGateObstacle* obstacle = SpawnObstacle(play, gate, pos, yaw, -1, nullptr);
+        if (obstacle == nullptr) {
+            continue;
+        }
+        obstacle->overHole = rim.has_value();
+        if (rim.has_value()) {
+            obstacle->holeCovered = IsHoleCovered(play, *obstacle);
+            continue;
+        }
+        if (fitted) {
+            FitModelToOpening(*obstacle, cluster, play, maxForward);
+        } else if (obstacle->kind == MetroidObstacle::GrayBoulder) {
+            FitBoulderToOpening(*obstacle, cluster, play);
+        }
     }
 }
 

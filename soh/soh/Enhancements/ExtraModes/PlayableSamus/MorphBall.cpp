@@ -49,7 +49,8 @@ static constexpr f32 BALL_STABILIZE_PER_UNIT = 0.004f;
 static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
 static constexpr s16 BALL_FACING_STEP = 0x1800;
 static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
-static constexpr f32 BALL_SPRING_JUMP_VELOCITY = 11.0f;
+// About 40 units high, under her standing jump's 50.
+static constexpr f32 BALL_SPRING_JUMP_VELOCITY = 9.0f;
 // Far enough behind a wall that its one-sided collision no longer pushes the ball back.
 static constexpr f32 CRAWLSPACE_PASS_DEPTH = 8.0f;
 

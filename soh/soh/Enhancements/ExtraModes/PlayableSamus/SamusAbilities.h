@@ -52,6 +52,8 @@ enum class SamusSwordPower : uint8_t {
 [[nodiscard]] SamusSwordPower SamusAbilities_GetOwnedSwordPower();
 // The arm cannon only fires once a sword is owned.
 [[nodiscard]] bool SamusAbilities_HasArmCannon();
+// With the mod on, randomizer logic counts the fire, ice and light beams, which need the cannon but no Bow.
+[[nodiscard]] bool SamusAbilities_BeamsReplaceMagicArrows();
 // The tier Samus has absorbed so far, which her beam uses. A file starts with what its swords give.
 [[nodiscard]] SamusSwordPower SamusAbilities_GetSwordPower();
 void SamusAbilities_SetSwordPower(SamusSwordPower power);

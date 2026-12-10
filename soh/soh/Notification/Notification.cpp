@@ -1,5 +1,6 @@
 
 #include "Notification.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 
@@ -131,6 +132,8 @@ void Window::UpdateElement() {
 
 void Emit(Options notification) {
     notification.id = nextId++;
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnNotificationEmit>(&notification.message,
+                                                                               &notification.suffix);
     if (notification.remainingTime == 0.0f) {
         notification.remainingTime = CVarGetFloat(CVAR_SETTING("Notifications.Duration"), 10.0f);
     }

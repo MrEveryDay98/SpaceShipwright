@@ -13,12 +13,15 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+void func_8001E5C8(EnItem00* thisx, PlayState* play);
 }
 
 // The save's age stays the era, so the world, NPCs, cutscenes and saves all follow it. Samus is adult only while
 // her own code runs: the player actor's init, update and draw, and the pause screen's model.
 static constexpr u8 AGE_REQ_NONE = 9;
 static constexpr u16 PAUSE_STATE_SETUP = 3;
+// How much higher than over child Link an item floats over adult Link's head once it's gotten.
+static constexpr f32 ADULT_HELD_PICKUP_RISE = 20.0f;
 
 struct AgeOverride {
     const void* owner;
@@ -102,6 +105,15 @@ static void EnterPauseSetup() {
     return MeetsAdultAgeReq(ageReq) || (Era() == LINK_AGE_CHILD);
 }
 
+// A gotten item floats over the player's head at the era's height, and Samus is adult-sized in either.
+static void RaiseHeldPickup(void* actor) {
+    EnItem00& item = *static_cast<EnItem00*>(actor);
+    if ((item.actionFunc == func_8001E5C8) && (Era() == LINK_AGE_CHILD) &&
+        PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+        item.actor.world.pos.y += ADULT_HELD_PICKUP_RISE;
+    }
+}
+
 static void RegisterSamusChildEra() {
     RestoreEra();
     const bool active = IsActive();
@@ -118,6 +130,7 @@ static void RegisterSamusChildEra() {
     COND_HOOK(OnKaleidoDrawBegin, active, []() { SetAge(&sPauseDrawOwner, LINK_AGE_ADULT); });
     COND_HOOK(OnKaleidoDrawEnd, active, []() { RestoreAge(&sPauseDrawOwner); });
     COND_HOOK(OnGameFrameUpdate, active, RestoreEra);
+    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_ITEM00, active, RaiseHeldPickup);
 
     // The camera follows the morph ball at child Link's height, and Samus at her own height otherwise.
     COND_VB_SHOULD(VB_USE_ADULT_PLAYER_HEIGHT, CVAR_PLAYABLE_SAMUS_VALUE, {

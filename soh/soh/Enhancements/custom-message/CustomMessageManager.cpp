@@ -388,6 +388,19 @@ void CustomMessage::CleanString(std::string& str) const {
     }
 }
 
+// Message text for the log, with control codes escaped; a raw 0x07 makes the Windows console beep.
+static std::string Printable(const std::string& text) {
+    std::string printable;
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) < 0x20) {
+            printable += fmt::format("\\x{:02X}", static_cast<unsigned char>(c));
+        } else {
+            printable += c;
+        }
+    }
+    return printable;
+}
+
 static size_t NextLineLength(const std::string* textStr, const size_t lastNewline, bool hasIcon = false) {
     const size_t maxLinePixelWidth = hasIcon ? 200 : 216;
 
@@ -426,9 +439,9 @@ static size_t NextLineLength(const std::string* textStr, const size_t lastNewlin
                 totalPixelWidth += pixelWidthTable[textStr->substr(currentPos, 2)];
                 nextPosJump = 2;
             } else {
-                SPDLOG_DEBUG("Table does not contain " + textStr->substr(currentPos, 1) + "/" +
-                             textStr->substr(currentPos, 2));
-                SPDLOG_DEBUG("Full string: " + *textStr);
+                SPDLOG_DEBUG("Table does not contain " + Printable(textStr->substr(currentPos, 1)) + "/" +
+                             Printable(textStr->substr(currentPos, 2)));
+                SPDLOG_DEBUG("Full string: " + Printable(*textStr));
                 nextPosJump = 1;
             }
         }

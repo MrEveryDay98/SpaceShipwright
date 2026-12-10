@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/Enhancements/randomizer/3drando/fill.hpp"
@@ -93,9 +94,35 @@ const std::vector<MetroidGate>& MetroidGates_Get() {
            (!IsOpenWithNoItems(entrance) || !IsOpenWithNoItems(*entrance.GetReverse()));
 }
 
-// The four kinds are equally likely; a boulder is one of its three types.
-[[nodiscard]] static MetroidObstacle RollObstacle() {
-    switch (Random(0, 4)) {
+// Whether a location in this seed's pool is past the doorway, in the regions reached from its far side without taking
+// another doorway.
+[[nodiscard]] static bool HasCheckBehind(const Rando::Entrance& entrance,
+                                         const std::unordered_set<RandomizerCheck>& pool) {
+    std::vector<RandomizerRegion> pending = { entrance.GetOriginalConnectedRegionKey() };
+    std::unordered_set<RandomizerRegion> visited(pending.begin(), pending.end());
+    while (!pending.empty()) {
+        const Region* region = RegionTable(pending.back());
+        pending.pop_back();
+        if (std::ranges::any_of(region->locations, [&](const LocationAccess& location) {
+                return pool.contains(location.GetLocation());
+            })) {
+            return true;
+        }
+        for (const Rando::Entrance& exit : region->exits) {
+            const RandomizerRegion next = exit.GetOriginalConnectedRegionKey();
+            if ((exit.GetType() == Rando::EntranceType::None) && visited.insert(next).second) {
+                pending.push_back(next);
+            }
+        }
+    }
+    return false;
+}
+
+// The four kinds are equally likely; a boulder is one of its three types. Standing chains don't suit a grotto or grave
+// hole, so those get a boulder or the obelisk.
+[[nodiscard]] static MetroidObstacle RollObstacle(const Rando::Entrance& entrance) {
+    const bool hole = (entrance.GetType() == Rando::EntranceType::GrottoGrave);
+    switch (hole ? Random(2, 4) : Random(0, 4)) {
         case 0:
             return MetroidObstacle::RedChain;
         case 1:
@@ -126,10 +153,12 @@ void MetroidGates_Assign() {
     }
 
     Rando::SetAllEntrancesData();
+    const std::unordered_set<RandomizerCheck> pool(ctx->allLocations.begin(), ctx->allLocations.end());
     std::vector<Rando::Entrance*> candidates;
     for (const Rando::EntranceType type : GatedTypes()) {
         for (Rando::Entrance* entrance : GetShuffleableEntrances(type, true)) {
-            if ((entrance->GetReverse() != nullptr) && !TouchesSpawn(*entrance) && !IsSealedGrotto(*entrance)) {
+            if ((entrance->GetReverse() != nullptr) && !TouchesSpawn(*entrance) && !IsSealedGrotto(*entrance) &&
+                HasCheckBehind(*entrance, pool)) {
                 candidates.push_back(entrance);
             }
         }
@@ -150,7 +179,7 @@ void MetroidGates_Assign() {
         const Rando::Entrance& reverse = *entrance->GetReverse();
         sGates.push_back({ entrance->GetParentRegionKey(), entrance->GetOriginalConnectedRegionKey(),
                            reverse.GetParentRegionKey(), reverse.GetOriginalConnectedRegionKey(), entrance->GetIndex(),
-                           reverse.GetIndex(), RollObstacle() });
+                           reverse.GetIndex(), RollObstacle(*entrance) });
         RebuildLookup();
         if (ReachableLocations() < reachable) {
             sGates.pop_back();

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -11,6 +12,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamage.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/ResourceManagerHelpers.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
 extern "C" {
@@ -19,6 +21,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
+extern PlayState* gPlayState;
 }
 
 // A Metroid larva: floats about, charges and latches onto Samus on sight and drains her health. Only a morph ball bomb
@@ -35,14 +38,25 @@ static constexpr f32 MIN_FLOOR_CLEARANCE = 8.0f;
 static constexpr f32 TORSO_ABOVE_WAIST = 10.0f;
 // Roughly Samus's torso height above her feet, for floating about before it has seen her.
 static constexpr f32 IDLE_HOVER_HEIGHT = 25.0f;
-static constexpr f32 SIGHT_RANGE = 1000.0f;
-static constexpr f32 LOSE_RANGE = 1500.0f;
+static constexpr f32 SIGHT_RANGE = 1600.0f;
+static constexpr f32 LOSE_RANGE = 2400.0f;
 static constexpr f32 WANDER_RADIUS = 150.0f;
 static constexpr f32 WANDER_ARRIVE_DISTANCE = 20.0f;
 static constexpr s16 WANDER_RETARGET_FRAMES = 60;
+// Patrol spots over ground more than this below home, like a pit's floor, are passed over.
+static constexpr f32 WANDER_MAX_DROP = 100.0f;
+static constexpr s32 WANDER_ATTEMPTS = 6;
 static constexpr f32 FLOAT_SPEED = 2.0f;
 static constexpr f32 APPROACH_SPEED = 4.0f;
 static constexpr f32 STEER_RATE = 0.15f;
+// Closing in, a larva weaves side to side and up and down about the straight line, the weave narrowing as it nears.
+static constexpr f32 WEAVE_WIDTH = 60.0f;
+static constexpr f32 WEAVE_RISE = 15.0f;
+static constexpr s16 WEAVE_STEP = 0x0500;
+static constexpr f32 WEAVE_FULL_DISTANCE = 600.0f;
+// Larvae nearer each other than this drift apart, harder the closer they are.
+static constexpr f32 SEPARATION_DISTANCE = 50.0f;
+static constexpr f32 SEPARATION_PUSH = 1.5f;
 // Hovering bob, in model units (scaled by MODEL_SCALE), and side to side sway.
 static constexpr f32 BOB_AMPLITUDE = 15.0f;
 static constexpr s16 BOB_STEP = 0x0600;
@@ -112,6 +126,7 @@ typedef struct MetroidLarva {
     s16 latchCooldown;
     s16 hits;
     s16 bobPhase;
+    s16 weavePhase;
     f32 chargeLeft;
     Vec3f wanderTarget;
     Actor* lastShot;
@@ -272,12 +287,23 @@ static void SteerToward(MetroidLarva& metroid, Vec3f target, f32 speed) {
     Math_SmoothStepToS(&metroid.actor.shape.rot.y, Math_Vec3f_Yaw(&metroid.actor.world.pos, &target), 4, 0x1000, 0x100);
 }
 
+// A spot near home over ground no lower than home allows, so a patrol never drifts out over a pit; home if none.
 static void PickWanderTarget(MetroidLarva& metroid) {
-    const s16 angle = static_cast<s16>(static_cast<s32>(Rand_ZeroOne() * 0x10000));
-    const f32 radius = Rand_ZeroOne() * WANDER_RADIUS;
-    metroid.wanderTarget.x = metroid.actor.home.pos.x + Math_SinS(angle) * radius;
-    metroid.wanderTarget.y = metroid.actor.home.pos.y + IDLE_HOVER_HEIGHT;
-    metroid.wanderTarget.z = metroid.actor.home.pos.z + Math_CosS(angle) * radius;
+    // Params, when set, give a wider patrol in tens of units.
+    const f32 range = (metroid.actor.params > 0) ? (metroid.actor.params * 10.0f) : WANDER_RADIUS;
+    const Vec3f& home = metroid.actor.home.pos;
+    metroid.wanderTarget = { home.x, home.y + IDLE_HOVER_HEIGHT, home.z };
+    for (s32 attempt = 0; attempt < WANDER_ATTEMPTS; attempt++) {
+        const s16 angle = static_cast<s16>(static_cast<s32>(Rand_ZeroOne() * 0x10000));
+        const f32 radius = Rand_ZeroOne() * range;
+        Vec3f probe = { home.x + Math_SinS(angle) * radius, home.y + IDLE_HOVER_HEIGHT,
+                        home.z + Math_CosS(angle) * radius };
+        CollisionPoly* poly = nullptr;
+        if (BgCheck_EntityRaycastFloor1(&gPlayState->colCtx, &poly, &probe) >= (home.y - WANDER_MAX_DROP)) {
+            metroid.wanderTarget = probe;
+            break;
+        }
+    }
     metroid.timer = WANDER_RETARGET_FRAMES;
 }
 
@@ -443,7 +469,8 @@ static void UpdateFloat(MetroidLarva& metroid, PlayState* play, Player& player) 
         PickWanderTarget(metroid);
     }
     if (HasFloor(metroid.actor)) {
-        metroid.wanderTarget.y = metroid.actor.floorHeight + IDLE_HOVER_HEIGHT;
+        metroid.wanderTarget.y =
+            std::max(metroid.actor.floorHeight, metroid.actor.home.pos.y - WANDER_MAX_DROP) + IDLE_HOVER_HEIGHT;
     }
     SteerToward(metroid, metroid.wanderTarget, FLOAT_SPEED);
 }
@@ -462,7 +489,15 @@ static void UpdateApproach(MetroidLarva& metroid, PlayState* play, Player& playe
         StartCharge(metroid);
         return;
     }
-    SteerToward(metroid, TorsoHoverPoint(player), APPROACH_SPEED);
+    Vec3f target = TorsoHoverPoint(player);
+    const s16 toward = Math_Vec3f_Yaw(&metroid.actor.world.pos, &target);
+    const f32 narrowing = std::min(1.0f, distance / WEAVE_FULL_DISTANCE);
+    const f32 side = Math_SinS(metroid.weavePhase) * WEAVE_WIDTH * narrowing;
+    metroid.weavePhase += WEAVE_STEP;
+    target.x += Math_CosS(toward) * side;
+    target.z -= Math_SinS(toward) * side;
+    target.y += Math_SinS(static_cast<s16>(metroid.weavePhase * 2)) * WEAVE_RISE * narrowing;
+    SteerToward(metroid, target, APPROACH_SPEED);
 }
 
 // A short windup facing the player, then a straight dash at where the player was, at most CHARGE_DISTANCE long.
@@ -628,6 +663,7 @@ static void MetroidLarva_Init(Actor* thisx, PlayState* play) {
     metroid.lastShot = nullptr;
     metroid.lastShotFrame = 0;
     metroid.bobPhase = static_cast<s16>(Rand_ZeroOne() * 64.0f);
+    metroid.weavePhase = static_cast<s16>(Rand_ZeroOne() * 0x10000);
     StartFloat(metroid);
 }
 
@@ -639,6 +675,29 @@ static void MetroidLarva_Destroy(Actor* thisx, PlayState* play) {
     }
     SkelAnime_Free(&metroid.skelAnime, play);
     Collider_DestroyCylinder(play, &metroid.collider);
+}
+
+// Pushes a free-floating larva away from any other it overlaps.
+static void KeepApart(MetroidLarva& metroid, PlayState* play) {
+    for (Actor* other = play->actorCtx.actorLists[ACTORCAT_ENEMY].head; other != nullptr; other = other->next) {
+        if ((other == &metroid.actor) || (other->id != metroid.actor.id)) {
+            continue;
+        }
+        Vec3f away;
+        f32 distance = Math_Vec3f_DistXYZAndStoreDiff(&other->world.pos, &metroid.actor.world.pos, &away);
+        if (distance >= SEPARATION_DISTANCE) {
+            continue;
+        }
+        if (distance < 1.0f) {
+            const s16 angle = static_cast<s16>(Rand_ZeroOne() * 0x10000);
+            away = { Math_SinS(angle), 0.0f, Math_CosS(angle) };
+            distance = 1.0f;
+        }
+        const f32 push = SEPARATION_PUSH * (1.0f - (distance / SEPARATION_DISTANCE)) / distance;
+        metroid.actor.velocity.x += away.x * push;
+        metroid.actor.velocity.y += away.y * push;
+        metroid.actor.velocity.z += away.z * push;
+    }
 }
 
 static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
@@ -673,6 +732,10 @@ static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
         case MetroidState::Frozen:
             UpdateFrozen(metroid, play);
             break;
+    }
+    if ((metroid.state == MetroidState::Float) || (metroid.state == MetroidState::Approach) ||
+        (metroid.state == MetroidState::Recover) || (metroid.state == MetroidState::Stunned)) {
+        KeepApart(metroid, play);
     }
 
     if (metroid.state != MetroidState::Frozen) {
@@ -728,9 +791,48 @@ static s16 MetroidLarva_GetActorId() {
     return *sActorId;
 }
 
+Actor* MetroidLarva_Spawn(PlayState* play, const Vec3f& pos, f32 patrolRadius) {
+    return Actor_Spawn(&play->actorCtx, play, MetroidLarva_GetActorId(), pos.x, pos.y, pos.z, 0,
+                       static_cast<s16>(Rand_ZeroOne() * 0x10000), 0, static_cast<s16>(patrolRadius / 10.0f));
+}
+
 // Registered at boot so the Actor Viewer can spawn it.
+// The game clears a room when its last enemy goes and no enemy is left at all, which a living larva would prevent. So
+// when the other enemies run out while larvae remain, the room is cleared as it would have been without them.
+static struct {
+    s8 room = -1;
+    bool hadRoomEnemy = false;
+} sRoomClear;
+
+static void ClearRoomDespiteLarvae() {
+    PlayState* play = gPlayState;
+    if (play == nullptr) {
+        return;
+    }
+    const s8 room = play->roomCtx.curRoom.num;
+    if (room != sRoomClear.room) {
+        sRoomClear = { room, false };
+    }
+    bool larvae = false;
+    bool others = false;
+    bool roomEnemy = false;
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_ENEMY].head; actor != nullptr; actor = actor->next) {
+        if (actor->id == MetroidLarva_GetActorId()) {
+            larvae = true;
+            continue;
+        }
+        others = true;
+        roomEnemy = roomEnemy || (actor->room == room);
+    }
+    if (!others && larvae && sRoomClear.hadRoomEnemy && !Flags_GetTempClear(play, room)) {
+        Flags_SetTempClear(play, room);
+    }
+    sRoomClear.hadRoomEnemy = roomEnemy;
+}
+
 static void RegisterMetroidLarva() {
     static_cast<void>(MetroidLarva_GetActorId());
+    COND_HOOK(OnPlayerUpdate, true, ClearRoomDespiteLarvae);
 }
 
 static RegisterShipInitFunc initFunc(RegisterMetroidLarva);

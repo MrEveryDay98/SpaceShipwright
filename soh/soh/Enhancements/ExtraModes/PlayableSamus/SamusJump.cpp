@@ -372,6 +372,19 @@ static void BlockLedgeMove(va_list args, bool* should) {
     }
 }
 
+// Carrying a Cucco she can't jump with A, so she jumps off ledges as Link does and glides down with it.
+static void BlockLedgeJumpUnlessHoldingCucco(va_list args, bool* should) {
+    const Player& player = *va_arg(args, Player*);
+
+    if ((player.stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) && (player.heldActor != nullptr) &&
+        (player.heldActor->id == ACTOR_EN_NIW)) {
+        return;
+    }
+    if (PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+        *should = false;
+    }
+}
+
 // A hookshot pull can leave her just short of a ledge, so she still catches it then.
 static void BlockLedgeGrabUnlessHookshotted(va_list args, bool* should) {
     const Player& player = *va_arg(args, Player*);
@@ -472,7 +485,8 @@ static void RegisterSamusJump() {
     COND_VB_SHOULD(VB_PLAYER_ROLL_OR_TOGGLE_NAVI, CVAR_PLAYABLE_SAMUS_VALUE, { JumpInsteadOfRoll(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HOP_OR_ROLL_WHILE_TARGETING, CVAR_PLAYABLE_SAMUS_VALUE,
                    { JumpInsteadOfHop(args, should); });
-    COND_VB_SHOULD(VB_PLAYER_JUMP_OFF_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE, { BlockLedgeMove(args, should); });
+    COND_VB_SHOULD(VB_PLAYER_JUMP_OFF_LEDGE, CVAR_PLAYABLE_SAMUS_VALUE,
+                   { BlockLedgeJumpUnlessHoldingCucco(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_AFTER_WALKING_OFF, CVAR_PLAYABLE_SAMUS_VALUE,
                    { BlockLedgeMove(args, should); });
     COND_VB_SHOULD(VB_PLAYER_HANG_FROM_LEDGE_WHILE_FALLING, CVAR_PLAYABLE_SAMUS_VALUE,

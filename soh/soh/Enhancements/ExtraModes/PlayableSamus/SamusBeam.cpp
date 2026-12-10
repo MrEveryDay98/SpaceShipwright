@@ -24,6 +24,7 @@ extern "C" {
 #include "functions.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_En_Okuta/z_en_okuta.h"
+#include "overlays/actors/ovl_En_Wood02/z_en_wood02.h"
 extern PlayState* gPlayState;
 }
 
@@ -945,6 +946,13 @@ static bool ScaleDamage(Actor& target, std::vector<Actor*>& scaled) {
 
 // Run in the player's update: after the collision check worked out each hit's damage, before the enemies apply it.
 // Ice shots freeze what they hit before it can react; hits on frozen enemies are dealt last.
+// A shot shakes a tree as rolling into it does: the tree takes its home yaw as the bonk flag, dropping what it holds.
+static void ShakeTree(Actor& target) {
+    if ((target.id == ACTOR_EN_WOOD02) && (target.params <= WOOD_TREE_KAKARIKO_ADULT)) {
+        target.home.rot.y = 1;
+    }
+}
+
 static void ProcessShotHits() {
     const s16 beamId = SamusBeam_GetActorId();
     std::vector<Actor*> scaled;
@@ -959,6 +967,7 @@ static void ProcessShotHits() {
             if (!(quad->base.atFlags & AT_HIT) || (target == nullptr) || (target == actor)) {
                 continue;
             }
+            ShakeTree(*target);
             if (!IsMissile(beam)) {
                 TakeShotAsSlash(*target);
             }

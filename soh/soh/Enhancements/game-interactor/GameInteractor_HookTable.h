@@ -97,6 +97,8 @@ DEFINE_HOOK(OnKaleidoDrawPageContents, (int16_t pageIndex));
 DEFINE_HOOK(OnOpenText, (uint16_t * textId, bool* loadFromMessageTable));
 // The message's text is in msgCtx.font.msgBuf, whether it came from the message table or a custom message.
 DEFINE_HOOK(OnTextLoaded, (uint16_t textId));
+// An on-screen notification's text, such as an item's name, before it's shown.
+DEFINE_HOOK(OnNotificationEmit, (std::string * message, std::string* suffix));
 
 // Audio
 DEFINE_HOOK(OnSeqPlayerInit, (int32_t playerIdx, int32_t seqId));

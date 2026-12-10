@@ -92,6 +92,9 @@ static constexpr f32 ENERGY_PICKUP_SCALE = 0.3f;
 // Get-item models are drawn at a fifth of world scale.
 static constexpr f32 EXPANSION_MODEL_SCALE = 1.0f;
 static constexpr f32 ENERGY_MODEL_SCALE = 2.0f;
+// Wherever a get-item model is drawn larger, like the randomizer's items on the ground, Large Energy is kept to the
+// size of the pickup itself.
+static constexpr f32 MAX_ENERGY_WORLD_SCALE = ENERGY_PICKUP_SCALE;
 // Model-space: the missile is 72 wide, so bundled missiles sit just apart around a ring, leaning out.
 static constexpr f32 MISSILE_MODEL_HALF_WIDTH = 36.0f;
 static constexpr f32 BUNDLE_SCALE = 0.75f;
@@ -432,7 +435,12 @@ void SamusPickup_DrawLargeEnergyModel(PlayState* play) {
     POLY_OPA_DISP = AimReflectionHere(play, POLY_OPA_DISP);
     SetEnergyShellColor(play, SAMUS_PICKUP_ENERGY_LARGE);
     Matrix_Push();
-    Matrix_Scale(ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, ENERGY_MODEL_SCALE, MTXMODE_APPLY);
+    MtxF current;
+    Matrix_Get(&current);
+    const f32 worldScale = std::max(
+        sqrtf(SQ(current.mf[0][0]) + SQ(current.mf[0][1]) + SQ(current.mf[0][2])) * ENERGY_MODEL_SCALE, 0.0001f);
+    const f32 scale = ENERGY_MODEL_SCALE * std::min(1.0f, MAX_ENERGY_WORLD_SCALE / worldScale);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPDisplayList(POLY_OPA_DISP++, dList);
     Matrix_Pop();

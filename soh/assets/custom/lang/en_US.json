@@ -72,8 +72,8 @@
                 "description": "Doors into houses, shops and other interiors, and grotto and grave entrances, can be gated."
             },
             "metroid_gate_dungeons": {
-                "name": "Dungeon Entrances",
-                "description": "The doorways into dungeons from the overworld can be gated."
+                "name": "Dungeon Entrances (Experimental)",
+                "description": "Experimental: the doorways into dungeons from the overworld can be gated. Their obstacles are stretched to fit each entrance, which may not look right at every dungeon."
             },
             "starting_age": {
                 "name": "Starting Age",

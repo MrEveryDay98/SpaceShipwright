@@ -205,7 +205,7 @@ void Settings::CreateOptions() {
         }
     });
     OPT_BOOL(RSK_METROID_GATE_BUILDINGS, {"Off", "On"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGateBuildings"), WIDGET_CVAR_CHECKBOX, RO_GENERIC_ON, true, nullptr, IMFLAG_INDENT);
-    OPT_BOOL(RSK_METROID_GATE_DUNGEONS, {"Off", "On"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGateDungeons"), WIDGET_CVAR_CHECKBOX, RO_GENERIC_ON, true, nullptr, IMFLAG_UNINDENT | IMFLAG_SEPARATOR_BOTTOM);
+    OPT_BOOL(RSK_METROID_GATE_DUNGEONS, {"Off", "On"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MetroidGateDungeons"), WIDGET_CVAR_CHECKBOX, RO_GENERIC_OFF, true, nullptr, IMFLAG_UNINDENT | IMFLAG_SEPARATOR_BOTTOM);
     OPT_U8(RSK_GERUDO_FORTRESS, {"Normal", "Fast", "Free"}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("FortressCarpenters"));
     OPT_CALLBACK(RSK_GERUDO_FORTRESS, {
         HandleKeyringUI();

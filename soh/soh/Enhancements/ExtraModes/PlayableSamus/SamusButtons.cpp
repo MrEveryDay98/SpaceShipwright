@@ -396,6 +396,9 @@ static void OverrideMissileCount(va_list args, bool* should) {
     if (sDrawingPowerBombCount) {
         *ammo = SamusPowerBombs_GetCount();
         *should = false;
+    } else if (*item == SAMUS_ITEM_SUPER_MISSILE) {
+        *ammo = SamusMissiles_GetSuperCount();
+        *should = false;
     } else if (SamusItems_IsCustom(*item)) {
         *ammo = SamusMissiles_GetCount();
         *should = false;
@@ -405,7 +408,8 @@ static void OverrideMissileCount(va_list args, bool* should) {
 static void ColorFullMissileCount(va_list args, bool* should) {
     const s32 item = va_arg(args, s32);
 
-    if (sDrawingPowerBombCount ? SamusPowerBombs_IsFull() : (SamusItems_IsCustom(item) && SamusMissiles_IsFull())) {
+    const bool full = (item == SAMUS_ITEM_SUPER_MISSILE) ? SamusMissiles_IsSuperFull() : SamusMissiles_IsFull();
+    if (sDrawingPowerBombCount ? SamusPowerBombs_IsFull() : (SamusItems_IsCustom(item) && full)) {
         *should = true;
     }
 }

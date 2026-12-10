@@ -1,4 +1,5 @@
 #include <array>
+#include <span>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -8,6 +9,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusItems.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusVanillaPlacements.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -59,6 +61,33 @@ static constexpr std::array<TermSwap, 7> TERM_SWAPS = { {
     { "Recovery Heart", "Large Energy" },
 } };
 
+// In the randomizer, items are named for the abilities Samus gets from them. The bigger bomb bags keep their names.
+static constexpr std::array<TermSwap, 23> ITEM_SWAPS = { {
+    { "Progressive Hookshot", "Progressive Grapple Beam" },
+    { "Hookshot", "Grapple Beam" },
+    { "Longshot", "Long Grapple Beam" },
+    { "Megaton Hammer", "Super Missiles" },
+    { "Biggest Bomb Bag", "Biggest Bomb Bag" },
+    { "Big Bomb Bag", "Big Bomb Bag" },
+    { "Bomb Bag", "Morph Ball Bombs" },
+    { "Fairy Bow", "Missiles" },
+    { "Fairy Slingshot", "Long Beam" },
+    { "Goron Tunic", "Varia Suit" },
+    { "Zora Tunic", "Gravity Suit" },
+    { "Double Defense", "Screw Attack" },
+    { "Golden Gauntlets", "Power Bombs" },
+    { "Nayru's Love", "Speed Booster" },
+    { "Hover Boots", "Space Jump" },
+    { "Fire Arrows", "Fire Beam" },
+    { "Fire Arrow", "Fire Beam" },
+    { "Ice Arrows", "Ice Beam" },
+    { "Ice Arrow", "Ice Beam" },
+    { "Light Arrows", "Light Beam" },
+    { "Light Arrow", "Light Beam" },
+    { "Kokiri Sword", "Arm Cannon" },
+    { "Mirror Shield", "Prism Lens" },
+} };
+
 [[nodiscard]] static bool IsSamus() {
     return PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
 }
@@ -104,12 +133,13 @@ static void DrawTankModel(PlayState* play, bool part) {
     }
     const f32 scale = part ? PART_MODEL_SCALE : TANK_MODEL_SCALE;
 
+    // The glass is translucent, so the model draws after every opaque draw, such as a shop's shelves.
     OPEN_DISPS(play->state.gfxCtx);
-    Gfx_SetupDL_25Opa(play->state.gfxCtx);
+    Gfx_SetupDL_25Xlu(play->state.gfxCtx);
     Matrix_Push();
     Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
-    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-    gSPDisplayList(POLY_OPA_DISP++, dList);
+    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    gSPDisplayList(POLY_XLU_DISP++, dList);
     Matrix_Pop();
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -133,7 +163,7 @@ static void DrawPlacedTank(Actor& actor, bool part, bool* result) {
         return;
     }
     OPEN_DISPS(gPlayState->state.gfxCtx);
-    POLY_OPA_DISP = SamusReflection_Aim(gPlayState, POLY_OPA_DISP, actor.world.pos);
+    POLY_XLU_DISP = SamusReflection_Aim(gPlayState, POLY_XLU_DISP, actor.world.pos);
     CLOSE_DISPS(gPlayState->state.gfxCtx);
     DrawTankModel(gPlayState, part);
     *result = false;
@@ -142,7 +172,8 @@ static void DrawPlacedTank(Actor& actor, bool part, bool* result) {
 static void DrawPlacedTankPart(void* actorPtr, bool* result) {
     Actor& actor = *static_cast<Actor*>(actorPtr);
     if ((actor.draw != EnItem00_Draw) ||
-        ((actor.params != ITEM00_HEART_PIECE) && (actor.params != ITEM00_HEART_CONTAINER))) {
+        ((actor.params != ITEM00_HEART_PIECE) && (actor.params != ITEM00_HEART_CONTAINER)) ||
+        SamusVanillaPlacements_IsIceBeamPickup(actor)) {
         return;
     }
     Matrix_Scale(ITEM00_GET_ITEM_SCALE, ITEM00_GET_ITEM_SCALE, ITEM00_GET_ITEM_SCALE, MTXMODE_APPLY);
@@ -197,30 +228,41 @@ static void FixArticle(std::string& text) {
     text.insert(end - 1, 1, 'n');
 }
 
-// A term split over two lines keeps one line break, in place of the replacement's last space.
-[[nodiscard]] static std::string ReplaceTerms(std::string_view text) {
+[[nodiscard]] static bool StartsWithVowel(std::string_view term) {
+    return std::string_view("AEIOU").find(term.front()) != std::string_view::npos;
+}
+
+// Tries each swap at this spot, in order. A term split over two lines keeps one line break, in place of the
+// replacement's last space.
+[[nodiscard]] static bool SwapTermAt(std::string_view text, size_t* pos, std::span<const TermSwap> swaps,
+                                     std::string* result) {
+    for (const TermSwap& swap : swaps) {
+        bool brokeLine;
+        if (!MatchesTerm(text, *pos, swap.from, &brokeLine)) {
+            continue;
+        }
+        std::string to(swap.to);
+        const size_t lastSpace = to.rfind(' ');
+        if (brokeLine && (lastSpace != std::string::npos)) {
+            to[lastSpace] = LINE_BREAK;
+        }
+        if (StartsWithVowel(to) && !StartsWithVowel(swap.from)) {
+            FixArticle(*result);
+        }
+        *result += to;
+        *pos += swap.from.size();
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] static std::string ReplaceTerms(std::string_view text, bool renameItems) {
     std::string result;
     result.reserve(text.size());
     size_t pos = 0;
     while (pos < text.size()) {
-        bool replaced = false;
-        for (const TermSwap& swap : TERM_SWAPS) {
-            bool brokeLine;
-            if (MatchesTerm(text, pos, swap.from, &brokeLine)) {
-                std::string to(swap.to);
-                if (brokeLine) {
-                    to[to.rfind(' ')] = LINE_BREAK;
-                }
-                if (to.front() == 'E') {
-                    FixArticle(result);
-                }
-                result += to;
-                pos += swap.from.size();
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced) {
+        if (!SwapTermAt(text, &pos, TERM_SWAPS, &result) &&
+            !(renameItems && SwapTermAt(text, &pos, ITEM_SWAPS, &result))) {
             result += text[pos++];
         }
     }
@@ -234,16 +276,22 @@ static void RenameHeartTerms(uint16_t textId) {
     }
     MessageContext& msgCtx = gPlayState->msgCtx;
     const std::string_view text(msgCtx.font.msgBuf, msgCtx.font.msgLength);
-    if (text.find("Heart") == std::string_view::npos) {
-        return;
-    }
-    const std::string renamed = ReplaceTerms(text);
+    const std::string renamed = ReplaceTerms(text, IS_RANDO);
     if ((renamed == text) || (renamed.size() > sizeof(msgCtx.font.msgBuf))) {
         return;
     }
     memcpy(msgCtx.font.msgBuf, renamed.data(), renamed.size());
     msgCtx.font.msgLength = static_cast<u32>(renamed.size());
     msgCtx.msgLength = static_cast<s32>(renamed.size());
+}
+
+// Notifications, like the randomizer's quick item pickup, name the item too.
+static void RenameNotificationHeartTerms(std::string* message, std::string* suffix) {
+    if ((gPlayState == nullptr) || (gSaveContext.language != LANGUAGE_ENG) || !IsSamus()) {
+        return;
+    }
+    *message = ReplaceTerms(*message, IS_RANDO);
+    *suffix = ReplaceTerms(*suffix, IS_RANDO);
 }
 
 // The Quest page names the heart pieces with the heart container item.
@@ -296,6 +344,7 @@ static void RegisterSamusEnergyTanks() {
     COND_ID_HOOK(OnOpenText, TEXT_HEART_CONTAINER, CVAR_PLAYABLE_SAMUS_VALUE, ReplaceTankText);
     COND_VB_SHOULD(VB_DRAW_GET_ITEM_MODEL, samus, { DrawTankGetItemModel(args, should); });
     COND_HOOK(OnTextLoaded, samus, RenameHeartTerms);
+    COND_HOOK(OnNotificationEmit, samus, RenameNotificationHeartTerms);
     COND_VB_SHOULD(VB_DRAW_CUSTOM_ITEM_NAME, samus, { NameQuestTankParts(args, should); });
     COND_VB_SHOULD(VB_KALEIDO_DRAW_HEART_PIECES, samus, { DrawQuestTankParts(args, should); });
     // Randomized pieces and containers draw their own item, so only vanilla saves swap the placed models.

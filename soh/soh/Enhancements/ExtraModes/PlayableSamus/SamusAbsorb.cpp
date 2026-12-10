@@ -152,6 +152,14 @@ typedef struct SamusAbsorbFlash {
     return (gPlayState != nullptr) && PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime);
 }
 
+// AutoFormat reads the icon's item id as a text code, and an id like the Fire Arrows' (the box break) makes it loop
+// forever, so it formats with a stand-in icon that isn't one and the real id goes in after.
+static void AutoFormatWithIcon(CustomMessage& msg, ItemID item) {
+    static constexpr ItemID STAND_IN_ICON = ITEM_SWORD_MASTER;
+    msg.AutoFormat(STAND_IN_ICON);
+    msg.Replace(CustomMessage::ITEM_OBTAINED(STAND_IN_ICON), CustomMessage::ITEM_OBTAINED(item));
+}
+
 static void LoadText(CustomMessage msg, bool* loadFromMessageTable) {
     msg.LoadIntoFont();
     *loadFromMessageTable = false;
@@ -197,7 +205,7 @@ static constexpr std::array<SpellText, 4> SPELL_TEXTS = { {
 static void ReplaceSpellText(const SpellText& spell, bool* loadFromMessageTable) {
     const bool holdingUp = GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM;
     CustomMessage msg(holdingUp ? spell.got : spell.gained);
-    msg.AutoFormat(spell.item);
+    AutoFormatWithIcon(msg, spell.item);
     LoadText(msg, loadFromMessageTable);
     if (!holdingUp && spell.flashInCutscene) {
         const Vec3f& pos = GET_PLAYER(gPlayState)->actor.world.pos;
@@ -224,7 +232,7 @@ static void ReplaceAbsorbText(uint16_t* textId, bool* loadFromMessageTable) {
     if (sItem == ITEM_DOUBLE_DEFENSE) {
         msg.AutoFormat();
     } else {
-        msg.AutoFormat(static_cast<ItemID>(sItem));
+        AutoFormatWithIcon(msg, static_cast<ItemID>(sItem));
     }
     LoadText(msg, loadFromMessageTable);
 }
@@ -356,7 +364,9 @@ bool SamusAbsorb_IsHoldingBack(int32_t item) {
 // Swaps the hold-up's text for an invisible one that closes itself after a moment, so the absorb follows the fanfare.
 static void SkipHeldUpItemText(uint16_t textId) {
     const Player& player = *GET_PLAYER(gPlayState);
-    if (!(player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM) || (gSaveContext.language == LANGUAGE_JPN) || !IsSamus()) {
+    // The randomizer shows no absorb text, so its hold-up text is the one that names the item.
+    if (!(player.stateFlags1 & PLAYER_STATE1_GETTING_ITEM) || (gSaveContext.language == LANGUAGE_JPN) || !IsSamus() ||
+        IS_RANDO) {
         return;
     }
     const GetItemEntry entry = HeldUpEntry(player);
@@ -372,6 +382,10 @@ static void SkipHeldUpItemText(uint16_t textId) {
 static void QueueAbsorb(GetItemEntry itemEntry) {
     const s32 item = AbsorbedItem(itemEntry);
     if ((AbsorbText(item) == nullptr) || !IsSamus()) {
+        return;
+    }
+    // An item given without a hold-up, like the randomizer's quick item pickup, skips the absorb too.
+    if (!(GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_GETTING_ITEM)) {
         return;
     }
     // Zelda's cutscene shows the Light Arrows' absorb in its own text box.
@@ -505,10 +519,16 @@ static void UpdateAbsorb() {
             }
             break;
         case AbsorbStep::Absorbing:
-            if ((DECR(sTimer) == 0) && (Message_GetState(&gPlayState->msgCtx) == TEXT_STATE_NONE)) {
-                sStep = AbsorbStep::Telling;
-                Message_StartTextbox(gPlayState, sTextId, nullptr);
+            if ((DECR(sTimer) != 0) || (Message_GetState(&gPlayState->msgCtx) != TEXT_STATE_NONE)) {
+                break;
             }
+            // The randomizer already calls the item by Samus's name, so there's nothing to tell.
+            if (IS_RANDO && (SwordPowerText(sItem) == nullptr)) {
+                FinishAbsorbing(camera);
+                break;
+            }
+            sStep = AbsorbStep::Telling;
+            Message_StartTextbox(gPlayState, sTextId, nullptr);
             break;
         case AbsorbStep::Telling:
             if (Message_GetState(&gPlayState->msgCtx) == TEXT_STATE_NONE) {

@@ -13,6 +13,7 @@
 #include "SeedContext.h"
 #include "randomizer.h"
 #include "location_access.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSuits.h"
 
 extern "C" {
@@ -565,7 +566,10 @@ bool Logic::CanUse(RandomizerGet itemName) {
         case RG_FIRE_ARROWS:
         case RG_ICE_ARROWS:
         case RG_LIGHT_ARROWS:
-            return CanUse(RG_MAGIC_SINGLE) && CanUse(RG_FAIRY_BOW);
+            return CanUse(RG_MAGIC_SINGLE) &&
+                   (CanUse(RG_FAIRY_BOW) ||
+                    (SamusAbilities_BeamsReplaceMagicArrows() &&
+                     (HasItem(RG_KOKIRI_SWORD) || HasItem(RG_MASTER_SWORD) || HasItem(RG_BIGGORON_SWORD))));
 
         // Adult items
         // TODO: Uncomment those if we ever implement more item usability settings

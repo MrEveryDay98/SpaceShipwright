@@ -2,6 +2,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMissiles.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusVanillaPlacements.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/OTRGlobals.h"
@@ -13,6 +14,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "overlays/actors/ovl_En_GirlA/z_en_girla.h"
+void EnItem00_Draw(Actor* thisx, PlayState* play);
 extern PlayState* gPlayState;
 }
 
@@ -30,6 +32,9 @@ static constexpr s16 DOUBLE_DEFENSE_FOUNTAIN_SPAWN = 2;
 static constexpr u16 GREAT_FAIRY_GREETING_TEXT_ID = 0x00DB;
 static constexpr u16 GREAT_FAIRY_FAREWELL_TEXT_ID = 0x00DA;
 static constexpr u16 DOUBLE_DEFENSE_TEXT_ID = 0x00E9;
+// The Ice Arrows (the Ice Beam) trade places with the Ice Cavern's Piece of Heart, so Samus finds the beam mid-game
+// instead of at the end of the Gerudo Training Ground. Shown at a randomizer freestanding item's size.
+static constexpr f32 ICE_BEAM_PICKUP_SCALE = 15.0f;
 static bool sHadDoubleDefense = false;
 static bool sFairyGreetingReplaced = false;
 
@@ -45,14 +50,57 @@ static bool sFairyGreetingReplaced = false;
     return CHECK_OWNED_EQUIP(EQUIP_TYPE_TUNIC, EQUIP_INV_TUNIC_ZORA);
 }
 
+static void SetChestItem(Actor& actor, s32 getItemId) {
+    actor.params =
+        static_cast<s16>((actor.params & ~(CHEST_ITEM_MASK << CHEST_ITEM_SHIFT)) | (getItemId << CHEST_ITEM_SHIFT));
+}
+
 static void PutGravitySuitInIronBootsChest(void* actorPtr, [[maybe_unused]] bool* result) {
     Actor& actor = *static_cast<Actor*>(actorPtr);
     if ((actor.id != ACTOR_EN_BOX) || (gPlayState->sceneNum != SCENE_ICE_CAVERN) ||
         (((actor.params >> CHEST_ITEM_SHIFT) & CHEST_ITEM_MASK) != GI_BOOTS_IRON) || !IsSamus()) {
         return;
     }
-    actor.params =
-        static_cast<s16>((actor.params & ~(CHEST_ITEM_MASK << CHEST_ITEM_SHIFT)) | (GI_TUNIC_ZORA << CHEST_ITEM_SHIFT));
+    SetChestItem(actor, GI_TUNIC_ZORA);
+}
+
+static void PutHeartPieceInIceArrowsChest(void* actorPtr, [[maybe_unused]] bool* result) {
+    Actor& actor = *static_cast<Actor*>(actorPtr);
+    if ((actor.id != ACTOR_EN_BOX) || (gPlayState->sceneNum != SCENE_GERUDO_TRAINING_GROUND) ||
+        (((actor.params >> CHEST_ITEM_SHIFT) & CHEST_ITEM_MASK) != GI_ARROW_ICE) || !IsSamus()) {
+        return;
+    }
+    SetChestItem(actor, GI_HEART_PIECE);
+}
+
+bool SamusVanillaPlacements_IsIceBeamPickup(const Actor& actor) {
+    return (gPlayState != nullptr) && (gPlayState->sceneNum == SCENE_ICE_CAVERN) && (actor.id == ACTOR_EN_ITEM00) &&
+           (actor.params == ITEM00_HEART_PIECE) && CVAR_PLAYABLE_SAMUS_VALUE && !IS_RANDO && IsSamus();
+}
+
+// Picked up as the Piece of Heart is, held up as the Ice Arrows, which Samus absorbs as the Ice Beam.
+static void GiveIceBeamFromHeartPiece(va_list args, bool* should) {
+    EnItem00& item = *va_arg(args, EnItem00*);
+    if (!SamusVanillaPlacements_IsIceBeamPickup(item.actor)) {
+        return;
+    }
+    *should = false;
+    if (Actor_HasParent(&item.actor, gPlayState)) {
+        Flags_SetCollectible(gPlayState, item.collectibleFlag);
+        Actor_Kill(&item.actor);
+        return;
+    }
+    Actor_OfferGetItemNearby(&item.actor, gPlayState, GI_ARROW_ICE);
+}
+
+static void DrawIceBeamPickup(void* actorPtr, bool* result) {
+    Actor& actor = *static_cast<Actor*>(actorPtr);
+    if ((actor.draw != EnItem00_Draw) || !SamusVanillaPlacements_IsIceBeamPickup(actor)) {
+        return;
+    }
+    Matrix_Scale(ICE_BEAM_PICKUP_SCALE, ICE_BEAM_PICKUP_SCALE, ICE_BEAM_PICKUP_SCALE, MTXMODE_APPLY);
+    GetItem_Draw(gPlayState, GID_ARROW_ICE);
+    *result = false;
 }
 
 [[nodiscard]] static bool IsShopExpansion(const Actor& actor) {
@@ -152,6 +200,9 @@ static void RegisterSamusVanillaPlacements() {
     const bool active = CVAR_PLAYABLE_SAMUS_VALUE && !IS_RANDO;
 
     COND_HOOK(ShouldActorInit, active, PutGravitySuitInIronBootsChest);
+    COND_HOOK(ShouldActorInit, active, PutHeartPieceInIceArrowsChest);
+    COND_VB_SHOULD(VB_GIVE_ITEM_FROM_ITEM_00, active, { GiveIceBeamFromHeartPiece(args, should); });
+    COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_ITEM00, active, DrawIceBeamPickup);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_GIRLA, active, StockExpansionInZoraShop);
     COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_GIRLA, active, ShrinkShopExpansion);
     COND_ID_HOOK(OnOpenText, ZORA_TUNIC_DESC_TEXT_ID, active, DescribeShopExpansion);

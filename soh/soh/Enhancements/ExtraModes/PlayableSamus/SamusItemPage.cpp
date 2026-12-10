@@ -433,6 +433,8 @@ static void DrawAmmo(PlayState* play, const std::array<EntryInfo, ENTRIES.size()
         }
         if (info.item == SAMUS_ITEM_MISSILE) {
             DrawAmmoCount(play, ENTRIES[i], SamusMissiles_GetCount(), SamusMissiles_IsFull());
+        } else if (info.item == SAMUS_ITEM_SUPER_MISSILE) {
+            DrawAmmoCount(play, ENTRIES[i], SamusMissiles_GetSuperCount(), SamusMissiles_IsSuperFull());
         } else if ((info.item == ITEM_BOMBCHU) || (info.item == ITEM_BEAN) || (info.item == ITEM_STICK)) {
             const s16 ammo = AMMO(info.item);
             const s16 capacity = (info.item == ITEM_BOMBCHU) ? BOMBCHU_CAPACITY
