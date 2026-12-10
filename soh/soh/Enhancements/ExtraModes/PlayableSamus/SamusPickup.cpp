@@ -41,7 +41,7 @@ static constexpr f32 PLACED_PICKUP_HEIGHT = 15.0f;
 static constexpr f32 PICKUP_BOB_HEIGHT = 3.0f;
 static constexpr s16 PICKUP_SPIN_SPEED = 0x3C0;
 // A collected pickup flashes white, then fades out as it swells a little.
-static constexpr s16 COLLECT_FADE_FRAMES = 12;
+static constexpr s16 COLLECT_FADE_FRAMES = 16;
 static constexpr s16 COLLECT_FLASH_FRAMES = 3;
 static constexpr f32 COLLECT_FADE_GROWTH = 0.3f;
 // Samus glows faintly yellow as she takes one in.
@@ -314,8 +314,9 @@ static void DrawCollectedPickup(const SamusPickup& pickup, PlayState* play) {
 
     Gfx_SetupDL_25Xlu(play->state.gfxCtx);
     gDPSetCombineMode(POLY_XLU_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPSetRenderMode(POLY_XLU_DISP++, G_RM_FOG_SHADE_A, G_RM_AA_ZB_XLU_SURF2);
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, static_cast<u8>(255.0f * visible));
-    gSPClearGeometryMode(POLY_XLU_DISP++, G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_LIGHTING | G_FOG);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_LIGHTING);
     gSPSetGeometryMode(POLY_XLU_DISP++, G_CULL_BACK);
     SetPickupMatrix(pickup, play, 1.0f + COLLECT_FADE_GROWTH * progress);
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
