@@ -70,6 +70,7 @@ static constexpr f32 SWORD_GLOW_PULSE = 30.0f;
 static constexpr f32 SWORD_FADE_IN_FRAMES = 20.0f;
 // Her parry swing, at the speed it has in play.
 static constexpr f32 PARRY_SWING_FRAMES = 16.0f;
+static constexpr f32 PARRY_SETTLE_MORPH_FRAMES = -8.0f;
 
 // The melt is laid out in the captured frame's own pixels: 2-pixel columns that fall in whole pixels. Its pace is
 // counted in N64 screen lines, so it takes as long at any resolution.
@@ -145,6 +146,12 @@ static std::vector<MeltTarget> sMeltTargets;
 }
 
 // Samus parries Ganon's blow instead of losing the sword, and the intro picks up where he roars before the fight.
+[[nodiscard]] static LinkAnimationHeader* KeepAnim(const char* anim) {
+    return reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(anim));
+}
+
+static bool sSettlingFromParry = false;
+
 static void ParryGanonsBlow(BossGanon2* ganon, bool* should) {
     if (!PlayingAsSamus()) {
         return;
@@ -152,12 +159,12 @@ static void ParryGanonsBlow(BossGanon2* ganon, bool* should) {
     *should = false;
     Sfx_PlaySfxCentered(NA_SE_IT_SHIELD_REFLECT_SW);
     func_800A9F6C(0.0f, 0xFF, 0xA, 0x32);
-    // The cutscene's guard pose only plays its animation on, so the parry swing replaces it and holds its end.
+    // The cutscene's guard pose only plays its animation on, so the parry swing replaces it.
     Player* player = GET_PLAYER(gPlayState);
-    LinkAnimationHeader* swing =
-        reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(gPlayerAnim_link_fighter_normal_kiru_finsh));
+    LinkAnimationHeader* swing = KeepAnim(gPlayerAnim_link_fighter_normal_kiru_finsh);
     LinkAnimation_PlayOnceSetSpeed(gPlayState, &player->skelAnime, swing,
                                    static_cast<f32>(Animation_GetLastFrame(swing)) / PARRY_SWING_FRAMES);
+    sSettlingFromParry = true;
     Sfx_PlaySfxCentered(NA_SE_IT_SWORD_SWING_HARD);
 
     BossGanon2_SetObjectSegment(ganon, gPlayState, OBJECT_GANON_ANIME3, false);
@@ -172,6 +179,26 @@ static void ParryGanonsBlow(BossGanon2* ganon, bool* should) {
     ganon->unk_334 = 1;
     ganon->csState = GANON_FIGHT_START_CS_STATE;
     ganon->csTimer = 0;
+}
+
+// Once the parry swing ends, Samus eases back into her standing idle until the fight hands her control.
+static void SettleFromParry() {
+    if (!sSettlingFromParry) {
+        return;
+    }
+    SkelAnime& skelAnime = GET_PLAYER(gPlayState)->skelAnime;
+    LinkAnimationHeader* swing = KeepAnim(gPlayerAnim_link_fighter_normal_kiru_finsh);
+    if (skelAnime.animation != swing) {
+        sSettlingFromParry = false;
+        return;
+    }
+    if (skelAnime.curFrame < skelAnime.endFrame) {
+        return;
+    }
+    LinkAnimationHeader* idle = KeepAnim(gPlayerAnim_link_normal_wait);
+    LinkAnimation_Change(gPlayState, &skelAnime, idle, 1.0f, 0.0f, Animation_GetLastFrame(idle), ANIMMODE_LOOP,
+                         PARRY_SETTLE_MORPH_FRAMES);
+    sSettlingFromParry = false;
 }
 
 [[nodiscard]] static bool AimsAtGanon(const BossGanon2& ganon) {
@@ -747,12 +774,16 @@ static void RegisterSamusFinalBattle() {
     COND_VB_SHOULD(VB_GANON_KNOCK_AWAY_MASTER_SWORD, active, { ParryGanonsBlow(va_arg(args, BossGanon2*), should); });
     COND_ID_HOOK(OnActorDraw, ACTOR_PLAYER, active, DrawManifestedSword);
     COND_HOOK(OnPlayerUpdate, active, AimCannonAtGanon);
+    COND_HOOK(OnPlayerUpdate, active, SettleFromParry);
     COND_ID_HOOK(OnActorUpdate, ACTOR_BOSS_GANON2, active, WatchForPierce);
     COND_HOOK(ShouldActorUpdate, active, FreezeWorld);
     COND_HOOK(OnGameFrameUpdate, active, UpdateEnding);
     COND_HOOK(OnPlayDrawEnd, active, DrawEnding);
     COND_HOOK(OnOpenText, active, WriteEndingPlaceholder);
-    COND_HOOK(OnSceneInit, active, [](int16_t) { sEnding = Ending{}; });
+    COND_HOOK(OnSceneInit, active, [](int16_t) {
+        sEnding = Ending{};
+        sSettlingFromParry = false;
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusFinalBattle, { CVAR_PLAYABLE_SAMUS_NAME });
