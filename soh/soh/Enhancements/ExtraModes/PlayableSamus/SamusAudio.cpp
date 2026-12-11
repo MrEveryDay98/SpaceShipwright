@@ -57,6 +57,7 @@ static constexpr std::array<const char*, static_cast<size_t>(SamusSfx::Count)> s
     nullptr,
     nullptr,
     nullptr,
+    nullptr,
 };
 // Below this level the end of a sound counts as silence, which would otherwise lead a reversed sound.
 static constexpr s16 REVERSE_SILENCE_LEVEL = 64;
@@ -190,6 +191,15 @@ static void AddBeep(SamusSound& sound, f32 start, f32 seconds, f32 fromHz, f32 t
             SamusSound sound(SecondsToFrames(0.18f) * OUTPUT_CHANNELS);
             AddBeep(sound, 0.0f, 0.07f, 1300.0f, 900.0f, 0.0f);
             AddBeep(sound, 0.1f, 0.07f, 1300.0f, 900.0f, 0.0f);
+            return sound;
+        }
+        // Three level beeps and a rising one, as he switches over to playing Navi.
+        case SamusSfx::IvanBeeps: {
+            SamusSound sound(SecondsToFrames(0.46f) * OUTPUT_CHANNELS);
+            AddBeep(sound, 0.0f, 0.05f, 1100.0f, 1100.0f, 0.0f);
+            AddBeep(sound, 0.12f, 0.05f, 1100.0f, 1100.0f, 0.0f);
+            AddBeep(sound, 0.24f, 0.05f, 1100.0f, 1100.0f, 0.0f);
+            AddBeep(sound, 0.36f, 0.09f, 1000.0f, 1500.0f, 0.0f);
             return sound;
         }
         default:

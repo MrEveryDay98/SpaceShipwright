@@ -11,6 +11,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // #### `args`
+    // - None
+    VB_ADVANCE_CUTSCENE_SCRIPT,
+
+    // #### `result`
+    // ```c
     // requiredAge == 2
     // ```
     // #### `args`

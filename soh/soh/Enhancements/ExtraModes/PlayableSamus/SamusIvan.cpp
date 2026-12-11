@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -447,34 +446,12 @@ static void DrawIvan(void* actorPtr, bool* result) {
     FrameInterpolation_RecordCloseChild();
 }
 
-[[nodiscard]] static bool IsLetter(char c) {
-    return ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z'));
-}
-
-// English text calls Navi Ivan; both names are four letters, so lines keep their layout.
-static void RenameNavi(uint16_t textId) {
-    if ((gSaveContext.language != LANGUAGE_ENG) || (gPlayState == nullptr)) {
-        return;
-    }
-    MessageContext& msgCtx = gPlayState->msgCtx;
-    char* text = msgCtx.font.msgBuf;
-    const size_t length = msgCtx.font.msgLength;
-    for (size_t i = 0; (i + 4) <= length; i++) {
-        const bool wordStart = (i == 0) || !IsLetter(text[i - 1]);
-        const bool wordEnd = ((i + 4) == length) || !IsLetter(text[i + 4]);
-        if (wordStart && wordEnd && (memcmp(text + i, "Navi", 4) == 0)) {
-            memcpy(text + i, "Ivan", 4);
-        }
-    }
-}
-
 static void RegisterSamusIvan() {
     const bool ivan = CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_IVAN_VALUE;
     COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_ELF, ivan, DrawIvan);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_ELF, ivan, UpdateIvanTeleport);
     COND_VB_SHOULD(VB_SPAWN_FAIRY_SPARKLES, ivan, { HideSparklesIntoHat(args, should); });
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, SteadyNaviOverJumps);
-    COND_HOOK(OnTextLoaded, ivan, RenameNavi);
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusIvan, { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_IVAN_NAME });

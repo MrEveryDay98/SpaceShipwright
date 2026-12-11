@@ -18,6 +18,7 @@
 #include <zip.h>
 
 #include "soh/OTRGlobals.h"
+#include "soh/Extractor/SuperMetroidMusic.h"
 
 #include <Snes_Spc.h>
 
@@ -43,6 +44,11 @@ static constexpr uint16_t SPC_ENTRY_MAX = 0xFFC0;
 // $D6:98B7: the Tourian music data upload (PJBoy's music pointers at $8F:E7E1, entry 1Eh), in the same block format.
 // It brings the song-specific instruments the Metroid cries use.
 static constexpr size_t TOURIAN_MUSIC_OFFSET = 0x2B18B7;
+// The music pointer table at $8F:E7E1, indexed by music data value; each entry is a long pointer to a song set.
+static constexpr size_t MUSIC_POINTER_TABLE_OFFSET = 0x7E7E1;
+static constexpr uint8_t TOURIAN_MUSIC_DATA = 0x1E;
+static constexpr uint8_t INTRO_MUSIC_DATA = 0x36;
+static constexpr uint8_t INTRO_MUSIC_TRACK = 0x05;
 
 static constexpr size_t SPC_RAM_SIZE = 0x10000;
 static constexpr size_t SPC_FILE_SIZE = 0x10200;
@@ -58,6 +64,9 @@ static constexpr uint8_t DSP_FLG_POWER_ON = 0xE0;
 
 static constexpr const char* ARCHIVE_NAME = "samus-sfx.o2r";
 static constexpr const char* ARCHIVE_SOUND_DIR = "sounds/samus/";
+static constexpr const char* MUSIC_PACK_NAME = "samus-intro-music.ootrs";
+// Soundfont 0x20 (Ganondorf Battle), as a background music track.
+static constexpr const char* MUSIC_META = "Super Metroid Intro\n20\nbgm\n";
 
 static constexpr int SAMPLE_RATE = Snes_Spc::sample_rate;
 static constexpr int CHANNELS = 2;
@@ -209,17 +218,25 @@ std::variant<std::vector<uint8_t>, std::string> LoadRom(const std::string& path)
 }
 
 size_t GetSoundCount() {
-    return sSfxSpecs.size();
+    return sSfxSpecs.size() + 1;
 }
 
-std::string GetArchivePath() {
+[[nodiscard]] static std::filesystem::path GetModsPath() {
     std::string modsPath = Ship::Context::LocateFileAcrossAppDirs("mods", appShortName);
     if (!std::filesystem::exists(modsPath)) {
         modsPath = Ship::Context::GetPathRelativeToAppDirectory("mods", appShortName);
         std::error_code ec;
         std::filesystem::create_directories(modsPath, ec);
     }
-    return (std::filesystem::path(modsPath) / ARCHIVE_NAME).string();
+    return modsPath;
+}
+
+std::string GetArchivePath() {
+    return (GetModsPath() / ARCHIVE_NAME).string();
+}
+
+std::string GetMusicPackPath() {
+    return (GetModsPath() / MUSIC_PACK_NAME).string();
 }
 
 // Copies an APU upload's blocks into the SPC RAM; returns the destination word of its zero-size terminator.
@@ -280,6 +297,27 @@ std::string GetArchivePath() {
         return std::nullopt;
     }
     return image;
+}
+
+// The file offset of a song set, from the LoROM long pointer in the music pointer table.
+[[nodiscard]] static size_t MusicDataOffset(const std::vector<uint8_t>& rom, uint8_t musicData) {
+    const size_t entry = MUSIC_POINTER_TABLE_OFFSET + musicData;
+    const size_t bank = rom.at(entry + 2) & 0x7F;
+    const size_t address = rom.at(entry) | (rom.at(entry + 1) << 8);
+    return (bank * 0x8000) + (address & 0x7FFF);
+}
+
+[[nodiscard]] static std::optional<std::vector<uint8_t>> ConvertIntroMusic(const std::vector<uint8_t>& rom,
+                                                                           const std::vector<uint8_t>& bootImage) {
+    if (MusicDataOffset(rom, TOURIAN_MUSIC_DATA) != TOURIAN_MUSIC_OFFSET) {
+        SPDLOG_ERROR("Super Metroid's music pointer table is not where it was expected");
+        return std::nullopt;
+    }
+    std::vector<uint8_t> image = bootImage;
+    if (!ApplyUpload(rom, MusicDataOffset(rom, INTRO_MUSIC_DATA), image).has_value()) {
+        return std::nullopt;
+    }
+    return SuperMetroidMusic::ConvertSong(image, INTRO_MUSIC_TRACK);
 }
 
 [[nodiscard]] static bool IsLoud(const Pcm& pcm, size_t frame) {
@@ -616,6 +654,21 @@ bool WriteArchive(const std::vector<uint8_t>& rom, const std::string& archivePat
         if (progress != nullptr) {
             (*progress)++;
         }
+    }
+
+    const std::optional<std::vector<uint8_t>> music = ConvertIntroMusic(rom, *image);
+    if (music.has_value()) {
+        const std::string meta = MUSIC_META;
+        const std::string name = INTRO_MUSIC_NAME;
+        if (!WriteZip(GetMusicPackPath(), { { name + ".seq", *music },
+                                            { name + ".meta", std::vector<uint8_t>(meta.begin(), meta.end()) } })) {
+            SPDLOG_WARN("The Super Metroid intro music could not be written to {}", GetMusicPackPath());
+        }
+    } else {
+        SPDLOG_WARN("The Super Metroid intro music could not be converted");
+    }
+    if (progress != nullptr) {
+        (*progress)++;
     }
 
     if (files.empty()) {

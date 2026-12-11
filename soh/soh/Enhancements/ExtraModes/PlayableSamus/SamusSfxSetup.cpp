@@ -69,6 +69,11 @@ void SamusSfxSetup_ExtractFromMenu() {
     if (mounted != nullptr) {
         manager->RemoveArchive(mounted);
     }
+    // Custom music is only registered at startup, so a replaced music pack is picked up on the next launch.
+    const std::shared_ptr<Ship::Archive> musicPack = FindMountedArchive(*manager, SuperMetroidSfx::GetMusicPackPath());
+    if (musicPack != nullptr) {
+        manager->RemoveArchive(musicPack);
+    }
 
     const bool written = SuperMetroidSfx::WriteArchive(rom->data, archivePath, nullptr);
     if (written || (mounted != nullptr)) {
@@ -77,7 +82,8 @@ void SamusSfxSetup_ExtractFromMenu() {
     SamusAudio_ReloadSounds();
 
     if (written) {
-        SohGui::RegisterPopup("Samus Sounds", "The Super Metroid sounds were extracted to\n" + archivePath);
+        SohGui::RegisterPopup("Samus Sounds", "The Super Metroid sounds were extracted to\n" + archivePath +
+                                                  "\nRestart the game to hear the intro music.");
     } else {
         SohGui::RegisterPopup("Samus Sounds", "The Super Metroid sounds could not be extracted. Check the log for "
                                               "details.");

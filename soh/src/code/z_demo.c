@@ -2071,11 +2071,13 @@ void func_80068C3C(PlayState* play, CutsceneContext* csCtx) {
             CLOSE_DISPS(play->state.gfxCtx);
         }
 
-        csCtx->frames++;
-        if (dREG(95) != 0) {
-            Cutscene_ProcessCommands(play, csCtx, gDebugCutsceneScript);
-        } else {
-            Cutscene_ProcessCommands(play, csCtx, play->csCtx.segment);
+        if (GameInteractor_Should(VB_ADVANCE_CUTSCENE_SCRIPT, true)) {
+            csCtx->frames++;
+            if (dREG(95) != 0) {
+                Cutscene_ProcessCommands(play, csCtx, gDebugCutsceneScript);
+            } else {
+                Cutscene_ProcessCommands(play, csCtx, play->csCtx.segment);
+            }
         }
     }
 }

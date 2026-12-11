@@ -69,7 +69,8 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
 }
 
 // Player_Draw switches to the first-person limb override once the camera is inside her head. Moving while aiming lets
-// the camera trail back out of it, so once in, it stays until she stops aiming.
+// the camera trail back out of it, so once in, it stays until she stops aiming. Cutscenes (and other non-aiming modes)
+// check every frame, as vanilla does, since their cameras cut around her.
 static bool sAimDrawLatched = false;
 
 [[nodiscard]] static bool UsesFirstPersonDraw(PlayState* play, const Player& player) {
@@ -80,13 +81,19 @@ static bool sAimDrawLatched = false;
         sAimDrawLatched = false;
         return false;
     }
+    const bool aiming = (player.unk_6AD == 1) || (player.unk_6AD == 2);
+    if (!aiming) {
+        sAimDrawLatched = false;
+    }
     if (!sAimDrawLatched) {
         Vec3f projectedHeadPos;
         SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, const_cast<Vec3f*>(&player.actor.focus.pos),
                                     &projectedHeadPos);
-        sAimDrawLatched = projectedHeadPos.z < -4.0f;
+        const bool headBehindCamera = projectedHeadPos.z < -4.0f;
+        sAimDrawLatched = aiming && headBehindCamera;
+        return headBehindCamera;
     }
-    return sAimDrawLatched;
+    return true;
 }
 
 // Sword, shield, hookshot, ocarina and empty hands use Samus's own limbs; other held items keep their vanilla models.
