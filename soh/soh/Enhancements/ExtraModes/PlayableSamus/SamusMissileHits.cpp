@@ -14,6 +14,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "overlays/actors/ovl_Obj_Switch/z_obj_switch.h"
+#include "overlays/actors/ovl_Obj_Kibako2/z_obj_kibako2.h"
 extern PlayState* gPlayState;
 }
 
@@ -169,12 +170,18 @@ static void LetMissilesHitEyeSwitch(void* actorPtr) {
     }
 }
 
+// Samus can't roll into a large crate, so her shots break it: every beam carries the sword flag, missiles explode.
+static void LetShotsBreakLargeCrate(void* actorPtr) {
+    static_cast<ObjKibako2*>(actorPtr)->collider.info.bumper.dmgFlags |= DMG_SLASH_MASTER | DMG_EXPLOSIVE;
+}
+
 static void RegisterSamusMissileHits() {
     sRecords.clear();
     COND_HOOK(OnPlayDrawBegin, CVAR_PLAYABLE_SAMUS_VALUE, RecordHurtboxes);
     COND_HOOK(ShouldActorUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FilterMissileHits);
     COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE, ForgetActor);
     COND_ID_HOOK(OnActorInit, ACTOR_OBJ_SWITCH, CVAR_PLAYABLE_SAMUS_VALUE, LetMissilesHitEyeSwitch);
+    COND_ID_HOOK(OnActorInit, ACTOR_OBJ_KIBAKO2, CVAR_PLAYABLE_SAMUS_VALUE, LetShotsBreakLargeCrate);
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sRecords.clear(); });
 }
 

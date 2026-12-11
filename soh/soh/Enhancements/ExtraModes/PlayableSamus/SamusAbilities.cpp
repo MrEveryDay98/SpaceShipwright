@@ -114,6 +114,10 @@ bool SamusAbilities_BeamsReplaceMagicArrows() {
     return CVAR_PLAYABLE_SAMUS_VALUE != 0;
 }
 
+bool SamusAbilities_ShootsCratesInsteadOfRolling() {
+    return CVAR_PLAYABLE_SAMUS_VALUE != 0;
+}
+
 SamusSwordPower SamusAbilities_GetSwordPower() {
     return sSwordPower;
 }

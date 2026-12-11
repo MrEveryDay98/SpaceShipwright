@@ -1738,6 +1738,11 @@ bool Logic::CanBreakPots(EnemyDistance distance, bool wallOrFloor, bool inWater)
 }
 
 bool Logic::CanBreakCrates() {
+    // Samus can't roll into them; the beam needs a sword, missiles the Bow, and Super Missiles the Hammer.
+    if (SamusAbilities_ShootsCratesInsteadOfRolling()) {
+        return HasItem(RG_KOKIRI_SWORD) || HasItem(RG_MASTER_SWORD) || HasItem(RG_BIGGORON_SWORD) ||
+               CanUse(RG_FAIRY_BOW) || CanUse(RG_MEGATON_HAMMER) || HasExplosives();
+    }
     return true;
 }
 
