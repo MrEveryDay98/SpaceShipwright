@@ -1901,6 +1901,17 @@ void SohMenu::AddMenuEnhancements() {
         .Options(CheckboxOptions()
                      .DefaultValue(CVAR_PLAYABLE_SAMUS_IVAN_DEFAULT)
                      .Tooltip("While playing as Samus, Navi is drawn as Ivan."));
+    AddWidget(path, "Metroids in the World", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_PLAYABLE_SAMUS_METROIDS_NAME)
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabledTooltip = "This option requires Playable Samus.";
+        })
+        .Options(CheckboxOptions()
+                     .DefaultValue(CVAR_PLAYABLE_SAMUS_METROIDS_DEFAULT)
+                     .Tooltip("Metroid larvae patrol areas that have other enemies, and outside Ganon's Castle, once "
+                              "Samus has the Morph Ball and its bombs to shake them off. Takes effect on the next "
+                              "area load."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })

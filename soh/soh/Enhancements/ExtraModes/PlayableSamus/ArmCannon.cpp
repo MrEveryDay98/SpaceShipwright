@@ -48,6 +48,9 @@ static constexpr Color_RGB8 MODE_FLASH_TINT = { 90, 255, 90 };
 static constexpr Color_RGB8 MODE_ACTIVE_TINT = { 140, 210, 255 };
 static constexpr Color_RGB8 NO_TINT = { 255, 255, 255 };
 static constexpr s16 GANON_FINAL_BLOW_CS_STATE = 6;
+// The riding aim closes a share of the arm's miss each frame, up to about 45 degrees either way.
+static constexpr s16 AIM_TRIM_RATE = 4;
+static constexpr s16 MAX_AIM_TRIM = 0x2000;
 static constexpr u32 BEAM_BLOCKING_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
                                             PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_HANGING_OFF_LEDGE |
                                             PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_CLIMBING_LADDER |
@@ -121,11 +124,48 @@ Vec3f ArmCannon_GetCannonTip(const Player& player) {
     return { hand.x + dir.x * scale, hand.y + dir.y * scale, hand.z + dir.z * scale };
 }
 
-// On horseback the game swaps B to the bow for the ride; Samus fires the cannon instead, except in horseback archery,
-// which counts its arrows.
+// On horseback the game swaps B to the bow for the ride; Samus fires the cannon instead.
 [[nodiscard]] static bool IsRidingWithBowOnB() {
     const Player* player = (gPlayState != nullptr) ? GET_PLAYER(gPlayState) : nullptr;
-    return (player != nullptr) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) && (gSaveContext.minigameState != 1);
+    return (player != nullptr) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE);
+}
+
+// The shooting galleries hand out the bow or slingshot, and horseback archery the bow; the cannon stands in for both,
+// counting their shots.
+[[nodiscard]] static bool InShootingGallery() {
+    return (gPlayState != nullptr) && (gPlayState->shootingGalleryStatus != 0);
+}
+
+[[nodiscard]] static bool InHorsebackArchery() {
+    return (gSaveContext.minigameState == 1) && IsRidingWithBowOnB();
+}
+
+[[nodiscard]] static bool InArcheryGame() {
+    return InShootingGallery() || InHorsebackArchery();
+}
+
+// Spends one of the game's shots as an arrow would; false when none are left. The last gallery shot ends the round.
+[[nodiscard]] static bool SpendArcheryShot() {
+    const bool infinite = CVarGetInteger(CVAR_CHEAT("InfiniteAmmo"), 0) != 0;
+    if (InShootingGallery()) {
+        if (gPlayState->shootingGalleryStatus <= 1) {
+            return false;
+        }
+        if (!infinite) {
+            gPlayState->shootingGalleryStatus--;
+        }
+        if (gPlayState->shootingGalleryStatus == 1) {
+            gPlayState->shootingGalleryStatus = -10;
+        }
+        return true;
+    }
+    if (gPlayState->interfaceCtx.hbaAmmo == 0) {
+        return false;
+    }
+    if (!infinite) {
+        gPlayState->interfaceCtx.hbaAmmo--;
+    }
+    return true;
 }
 
 bool ArmCannon_IsCannonOnB() {
@@ -137,7 +177,9 @@ bool ArmCannon_IsCannonOnB() {
         case ITEM_SWORD_KNIFE:
             return true;
         case ITEM_BOW:
-            return IsRidingWithBowOnB();
+            return IsRidingWithBowOnB() || InShootingGallery();
+        case ITEM_SLINGSHOT:
+            return InShootingGallery();
         default:
             return false;
     }
@@ -157,8 +199,8 @@ bool ArmCannon_IsCannonOnB() {
 
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
-           (player->unk_6AD != 2) && !Player_InBlockingCsMode(gPlayState, player) && !MorphBall_IsActive() &&
-           !SamusParry_IsActive() && !SamusPrismLens_IsRaised() && !SamusDinsFire_IsActive();
+           ((player->unk_6AD != 2) || ArmCannon_IsRidingAim(*player)) && !Player_InBlockingCsMode(gPlayState, player) &&
+           !MorphBall_IsActive() && !SamusParry_IsActive() && !SamusPrismLens_IsRaised() && !SamusDinsFire_IsActive();
 }
 
 // A randomizer seed may hand out the sword late, so missiles fire without one there; the beam still waits for it.
@@ -167,8 +209,9 @@ bool ArmCannon_IsCannonOnB() {
 }
 
 [[nodiscard]] static bool CanUseArmCannon(Player* player) {
-    return (gSaveContext.buttonStatus[0] != BTN_DISABLED) && UsesArmCannonOnB(*player) && IsCannonOnline() &&
-           CanFireBeam(player);
+    // The riding view greys B out as the C-Up view does, but B is the trigger there.
+    return ((gSaveContext.buttonStatus[0] != BTN_DISABLED) || ArmCannon_IsRidingAim(*player)) &&
+           UsesArmCannonOnB(*player) && IsCannonOnline() && CanFireBeam(player);
 }
 
 // The point under the first-person crosshair: the first wall along the camera's view, or far ahead.
@@ -196,12 +239,13 @@ static void FireShot(Player* player, SamusShotType type) {
     s16 pitch = 0;
     s16 yaw = player->actor.shape.rot.y;
 
-    if ((player->unk_6AD == 1) || SamusFirstPerson_IsEngaged()) {
+    if ((player->unk_6AD == 1) || SamusFirstPerson_IsEngaged() || ArmCannon_IsRidingAim(*player)) {
         Vec3f target = CrosshairTarget();
         pitch = Math_Vec3f_Pitch(&origin, &target);
         yaw = Math_Vec3f_Yaw(&origin, &target);
     } else if ((player->focusActor != nullptr) &&
-               (player->stateFlags1 & (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS))) {
+               (player->stateFlags1 &
+                (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_ON_HORSE))) {
         pitch = Math_Vec3f_Pitch(&origin, &player->focusActor->focus.pos);
         yaw = Math_Vec3f_Yaw(&origin, &player->focusActor->focus.pos);
     }
@@ -251,7 +295,7 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     sBeamPoseTimer = BEAM_POSE_FRAMES;
     SamusJump_OnShot(*player);
 
-    if (armRaised || (player->unk_6AD == 1) || SamusFirstPerson_IsEngaged()) {
+    if (armRaised || (player->unk_6AD == 1) || SamusFirstPerson_IsEngaged() || ArmCannon_IsRidingAim(*player)) {
         FireShot(player, type);
     } else {
         sPendingShot = type;
@@ -294,6 +338,14 @@ bool ArmCannon_SpendMagic(s16 cost) {
 }
 
 static void PressFire(Player* player, bool armRaised) {
+    // The archery games' targets take arrows, which the plain beam counts as.
+    if (InArcheryGame()) {
+        sBeamCooldown = BEAM_COOLDOWN_FRAMES;
+        if (SpendArcheryShot()) {
+            RequestShot(player, SAMUS_SHOT_POWER_BEAM, armRaised);
+        }
+        return;
+    }
     if (sMode == CannonMode::Beam) {
         const SamusShotType shot = BeamShot(false);
         if ((shot == SAMUS_SHOT_LIGHT_BEAM) && !ArmCannon_SpendMagic(LIGHT_BEAM_MAGIC_COST)) {
@@ -454,6 +506,35 @@ static void AimUpperBodyAtFocus(Player* player, s16 bodyYaw) {
     player->unk_6AE_rotFlags |= UNK6AE_ROT_UPPER_X | UNK6AE_ROT_UPPER_Y;
 }
 
+// Riding, the upper body turns to where the aiming camera looks, so the cannon points at the crosshair. The camera sits
+// off to one side and the aiming pose holds the arm at an angle, so the turn is trimmed each frame by how far the arm,
+// as last drawn, points off the crosshair. The riding view also twists the torso for the bow, which the cannon doesn't
+// want.
+static s16 sRidingAimYawTrim = 0;
+static s16 sRidingAimPitchTrim = 0;
+
+static void AimUpperBodyAtCamera(Player* player) {
+    const Camera* camera = GET_ACTIVE_CAM(gPlayState);
+    Vec3f eye = camera->eye;
+    Vec3f at = camera->at;
+    Vec3f forearm = player->bodyPartsPos[PLAYER_BODYPART_R_FOREARM];
+    Vec3f hand = player->bodyPartsPos[PLAYER_BODYPART_R_HAND];
+    Vec3f target = CrosshairTarget();
+    const s16 yawError = static_cast<s16>(Math_Vec3f_Yaw(&hand, &target) - Math_Vec3f_Yaw(&forearm, &hand));
+    const s16 pitchError = static_cast<s16>(Math_Vec3f_Pitch(&hand, &target) - Math_Vec3f_Pitch(&forearm, &hand));
+    sRidingAimYawTrim =
+        std::clamp<s16>(static_cast<s16>(sRidingAimYawTrim + yawError / AIM_TRIM_RATE), -MAX_AIM_TRIM, MAX_AIM_TRIM);
+    sRidingAimPitchTrim = std::clamp<s16>(static_cast<s16>(sRidingAimPitchTrim + pitchError / AIM_TRIM_RATE),
+                                          -MAX_AIM_TRIM, MAX_AIM_TRIM);
+    player->upperLimbRot.x = static_cast<s16>(Math_Vec3f_Pitch(&eye, &at) + sRidingAimPitchTrim);
+    player->upperLimbRot.y =
+        static_cast<s16>(Math_Vec3f_Yaw(&eye, &at) - player->actor.shape.rot.y + sRidingAimYawTrim);
+    player->upperLimbYawSecondary = 0;
+    player->headLimbRot.x = 0;
+    player->headLimbRot.y = 0;
+    player->unk_6AE_rotFlags |= UNK6AE_ROT_UPPER_X | UNK6AE_ROT_UPPER_Y;
+}
+
 // Locked on, the upper body leans so the raised cannon points along the shot, up or down at the target.
 static void AimUpperBodyAtTarget(Player* player) {
     if ((player->focusActor == nullptr) ||
@@ -507,6 +588,27 @@ static void PutKokiriSwordOnB(const Player& player) {
     Interface_LoadItemIcon1(gPlayState, 0);
 }
 
+bool ArmCannon_IsRidingAim(const Player& player) {
+    return (player.stateFlags1 & PLAYER_STATE1_ON_HORSE) && (player.stateFlags1 & PLAYER_STATE1_FIRST_PERSON) &&
+           (player.unk_6AD == 2) && UsesArmCannonOnB(player);
+}
+
+// Riding, B first brings up the first-person view the bow aims from, unless Samus is locked on; there B fires at the
+// crosshair. The game's own riding view ends it on A or a lock-on.
+[[nodiscard]] static bool StartRidingAim(Player* player) {
+    // Any Z-targeting counts, parallel included: the riding view closes itself under it, so B would never fire.
+    const bool lockedOn = (player->focusActor != nullptr) ||
+                          (player->stateFlags1 & (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS |
+                                                  PLAYER_STATE1_PARALLEL));
+    if (!(player->stateFlags1 & PLAYER_STATE1_ON_HORSE) || (player->stateFlags1 & PLAYER_STATE1_FIRST_PERSON) ||
+        lockedOn) {
+        return false;
+    }
+    player->stateFlags1 |= PLAYER_STATE1_FIRST_PERSON;
+    player->unk_6AD = 2;
+    return true;
+}
+
 static void UpdateArmCannon() {
     Player* player = GET_PLAYER(gPlayState);
     const Input& input = gPlayState->state.input[0];
@@ -548,17 +650,27 @@ static void UpdateArmCannon() {
         sMode = CannonMode::Beam;
     }
 
-    if ((sBeamCooldown == 0) && CHECK_BTN_ALL(input.press.button, BTN_B)) {
+    if ((sBeamCooldown == 0) && CHECK_BTN_ALL(input.press.button, BTN_B) && !StartRidingAim(player)) {
         PressFire(player, armRaised);
     }
 
-    UpdateCharge(player, input, armRaised);
+    if (InArcheryGame()) {
+        ResetCharge(player);
+    } else {
+        UpdateCharge(player, input, armRaised);
+    }
 
     const bool samusView = SamusFirstPerson_IsEngaged();
-    const bool firstPerson = (player->unk_6AD == 1) || samusView;
+    const bool firstPerson = (player->unk_6AD == 1) || samusView || ArmCannon_IsRidingAim(*player);
     if ((DECR(sBeamPoseTimer) != 0) || firstPerson) {
         ApplyBeamPose(player);
     }
+    if (ArmCannon_IsRidingAim(*player)) {
+        AimUpperBodyAtCamera(player);
+        return;
+    }
+    sRidingAimYawTrim = 0;
+    sRidingAimPitchTrim = 0;
     if (firstPerson) {
         AimUpperBodyAtFocus(player, samusView ? SamusFirstPerson_GetLookYaw() : player->actor.shape.rot.y);
     } else if (sBeamPoseTimer != 0) {
@@ -601,6 +713,14 @@ static void RegisterArmCannon() {
     sPendingShot.reset();
     SamusAudio_StopAll();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, UpdateArmCannon);
+    // The riding camera only aims with the bow's view; the cannon's aim asks for it too.
+    COND_VB_SHOULD(VB_CHANGE_AIMING_CAMERA, CVAR_PLAYABLE_SAMUS_VALUE, {
+        va_arg(args, s8*);
+        s32* camMode = va_arg(args, s32*);
+        if ((gPlayState != nullptr) && ArmCannon_IsRidingAim(*GET_PLAYER(gPlayState))) {
+            *camMode = CAM_MODE_AIM_ADULT;
+        }
+    });
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
     COND_VB_SHOULD(VB_OVERRIDE_BUTTON_ITEM_USED, CVAR_PLAYABLE_SAMUS_VALUE, { SwingStickWithB(args); });
     COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseMissileItem(args, should); });

@@ -190,10 +190,11 @@ static void OnSceneSpawnActors() {
 }
 
 static void RegisterMetroidLarvaPlacements() {
-    const bool active = CVAR_PLAYABLE_SAMUS_VALUE;
+    const bool active = CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_METROIDS_VALUE;
 
     COND_HOOK(OnSceneInit, active, [](int16_t) { sPlaced = false; });
     COND_HOOK(OnSceneSpawnActors, active, OnSceneSpawnActors);
 }
 
-static RegisterShipInitFunc initFunc(RegisterMetroidLarvaPlacements, { CVAR_PLAYABLE_SAMUS_NAME });
+static RegisterShipInitFunc initFunc(RegisterMetroidLarvaPlacements,
+                                     { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_METROIDS_NAME });

@@ -4075,6 +4075,7 @@ typedef enum {
     // ```
     // #### `args`
     // - `*FileChooseContext`
+    // - `s16` (fileIndex)
     VB_FILE_SELECT_DRAW_HEARTS,
 
     // #### `result`

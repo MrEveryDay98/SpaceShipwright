@@ -2,6 +2,7 @@
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFirstPerson.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -41,9 +42,12 @@ static constexpr std::array<CrosshairRect, 7> sCrosshairRects = { {
 
 [[nodiscard]] static bool ShowsCrosshair(PlayState* play) {
     const Player* player = GET_PLAYER(play);
-    return ((player->unk_6AD == 1) || SamusFirstPerson_IsEngaged()) &&
+    const bool ridingAim = ArmCannon_IsRidingAim(*player);
+    const s16 mode = Play_GetCamera(play, CAM_ID_MAIN)->mode;
+    return ((player->unk_6AD == 1) || SamusFirstPerson_IsEngaged() || ridingAim) &&
            PlayableSamus_UsesSamusSkeleton(player->skelAnime) && (play->activeCamera == CAM_ID_MAIN) &&
-           (Play_GetCamera(play, CAM_ID_MAIN)->mode == CAM_MODE_FIRST_PERSON) && (play->pauseCtx.state == 0);
+           ((mode == CAM_MODE_FIRST_PERSON) || (ridingAim && (mode == CAM_MODE_AIM_ADULT))) &&
+           (play->pauseCtx.state == 0);
 }
 
 // The combine mode ignores the texture, so any loaded one gives a solid rectangle in the primitive color.

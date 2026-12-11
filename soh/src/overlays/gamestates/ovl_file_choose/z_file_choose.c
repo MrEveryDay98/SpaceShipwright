@@ -1631,7 +1631,7 @@ void FileChoose_DrawFileInfo(GameState* thisx, s16 fileIndex, s16 isActive) {
 
         i = Save_GetSaveMetaInfo(fileIndex)->healthCapacity / FULL_HEART_HEALTH;
 
-        if (GameInteractor_Should(VB_FILE_SELECT_DRAW_HEARTS, true, this)) {
+        if (GameInteractor_Should(VB_FILE_SELECT_DRAW_HEARTS, true, this, fileIndex)) {
             // draw hearts
             for (vtxOffset = 0, j = 0; j < i; j++, vtxOffset += 4) {
                 gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_8081284C[fileIndex] + vtxOffset] + 0x30, 4, 0);

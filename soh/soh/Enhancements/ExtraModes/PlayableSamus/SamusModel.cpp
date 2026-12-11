@@ -132,7 +132,7 @@ static bool sAimDrawLatched = false;
 
 // While she holds the ocarina at her helmet, only her left hand's model is turned about its length so the palm faces
 // her; the joints are left alone.
-static constexpr s16 OCARINA_PALM_TURN = 0x4000;
+static constexpr s16 OCARINA_PALM_TURN = -0x4000;
 
 [[nodiscard]] static Gfx* TurnPalmToHelmet(PlayState* play, Gfx* hand) {
     if (hand == nullptr) {

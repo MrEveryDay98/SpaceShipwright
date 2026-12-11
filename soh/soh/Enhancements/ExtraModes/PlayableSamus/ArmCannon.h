@@ -24,6 +24,8 @@ enum class ArmCannonMissileMode : u8 {
 [[nodiscard]] bool ArmCannon_IsActiveModeItem(u8 item);
 // B holds a sword (or nothing), or the bow the game puts there while riding, so B is the cannon.
 [[nodiscard]] bool ArmCannon_IsCannonOnB();
+// Riding, aiming the cannon from the bow's first-person view.
+[[nodiscard]] bool ArmCannon_IsRidingAim(const Player& player);
 // Spends magic until the meter has drained, as the vanilla spells do; false (with the error sound) if it can't.
 [[nodiscard]] bool ArmCannon_SpendMagic(s16 cost);
 // Raises the cannon arm straight ahead, as when firing; the upper body's rotation aims it.

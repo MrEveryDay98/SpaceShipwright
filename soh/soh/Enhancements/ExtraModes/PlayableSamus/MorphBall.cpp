@@ -53,6 +53,8 @@ static constexpr f32 BALL_BOMB_JUMP_VELOCITY = 9.5f;
 static constexpr f32 BALL_SPRING_JUMP_VELOCITY = 9.0f;
 // Far enough behind a wall that its one-sided collision no longer pushes the ball back.
 static constexpr f32 CRAWLSPACE_PASS_DEPTH = 8.0f;
+// How long a new area has to let Samus roll on, such as the walk in through an entrance, before she stays standing.
+static constexpr u8 RESUME_WINDOW_FRAMES = 90;
 
 static constexpr u32 FORCE_UNMORPH_STATE1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_GETTING_ITEM |
                                             PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_ITEM_CS |
@@ -86,6 +88,8 @@ static Vec3f sSpinAxis = { 1.0f, 0.0f, 0.0f };
 static f32 sSpinAngle = 0.0f;
 static Quaternion sOrientation = { 1.0f, 0.0f, 0.0f, 0.0f };
 static ActorShadowFunc sSavedShadowDraw = nullptr;
+// Frames left to roll back into the ball after a loading zone, once Samus is free to; 0 when there's nothing to resume.
+static u8 sResumeFrames = 0;
 static f32 sSavedShadowScale = 0.0f;
 
 bool MorphBall_IsActive() {
@@ -426,7 +430,7 @@ static void EnsureBallActor(const Player& player, PlayState* play) {
     }
 }
 
-static void StartMorph(Player& player, PlayState* play) {
+static void StartMorph(Player& player, PlayState* play, bool silent) {
     sView.phase = MorphBallPhase::Morphing;
     sPhaseTimer = 0;
     sVelocity = { player.linearVelocity * Math_SinS(player.yaw), 0.0f, player.linearVelocity * Math_CosS(player.yaw) };
@@ -446,8 +450,19 @@ static void StartMorph(Player& player, PlayState* play) {
     player.actor.shape.shadowDraw = nullptr;
 
     EnsureBallActor(player, play);
-    Player_PlaySfx(&player.actor, NA_SE_PL_CHANGE_ARMS);
-    Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_REFLECT_MG);
+    if (!silent) {
+        Player_PlaySfx(&player.actor, NA_SE_PL_CHANGE_ARMS);
+        Player_PlaySfx(&player.actor, NA_SE_IT_SWORD_REFLECT_MG);
+    }
+}
+
+// Arriving through an entrance, the player walks in as a cutscene; a ball that left the last area rolls in instead,
+// from the first frame. A real cutscene, the water or a horse leave her standing.
+[[nodiscard]] static bool CanRollIn(const Player& player, PlayState* play) {
+    constexpr u32 blocking = (FORCE_UNMORPH_STATE1 & ~PLAYER_STATE1_IN_CUTSCENE) | PLAYER_STATE1_LOADING;
+    return SamusAbilities_IsOn(SamusAbility::MorphBall) && !(player.stateFlags1 & blocking) &&
+           !(player.stateFlags2 & FORCE_UNMORPH_STATE2) && (player.csAction == 0) &&
+           (play->csCtx.state == CS_STATE_IDLE) && (play->msgCtx.msgMode == MSGMODE_NONE) && (gSaveContext.health > 0);
 }
 
 static void StartUnmorph(Player& player) {
@@ -493,11 +508,22 @@ static void UpdateMorphBall(va_list args, bool* should) {
     const bool togglePressed = CHECK_BTN_ALL(input.press.button, BTN_DDOWN);
 
     if (!MorphBall_IsActive()) {
-        if (!togglePressed || !CanMorph(player, play)) {
-            return;
+        if ((sResumeFrames > 0) && CanRollIn(player, play)) {
+            sResumeFrames = 0;
+            player.stateFlags1 &= ~PLAYER_STATE1_IN_CUTSCENE;
+            StartMorph(player, play, true);
+            sView.phase = MorphBallPhase::Rolling;
+        } else {
+            if (sResumeFrames > 0) {
+                sResumeFrames--;
+            }
+            if (!togglePressed || !CanMorph(player, play)) {
+                return;
+            }
+            StartMorph(player, play, false);
         }
-        StartMorph(player, play);
-    } else if (MustUnmorph(player, play)) {
+    } else if (MustUnmorph(player, play) && !(player.stateFlags1 & PLAYER_STATE1_LOADING)) {
+        // Taking a loading zone counts as a cutscene; the ball rolls on through it into the next area.
         EndMorphBall(player, play, false);
         return;
     }
@@ -550,7 +576,9 @@ static void UseCrawlCollision(bool* should) {
     }
 }
 
+// A new area starts Samus standing; if she left the last one rolling, she rolls on here.
 static void ResetMorphBall(void* actor) {
+    sResumeFrames = (sView.phase == MorphBallPhase::Off) ? 0 : RESUME_WINDOW_FRAMES;
     sView.phase = MorphBallPhase::Off;
     sSavedShadowDraw = nullptr;
 }
@@ -563,6 +591,10 @@ static void RegisterMorphBall() {
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { UpdateMorphBall(args, should); });
     COND_VB_SHOULD(VB_PLAYER_USE_CRAWL_COLLISION, CVAR_PLAYABLE_SAMUS_VALUE, { UseCrawlCollision(should); });
     COND_ID_HOOK(OnActorInit, ACTOR_PLAYER, CVAR_PLAYABLE_SAMUS_VALUE, ResetMorphBall);
+    COND_HOOK(OnLoadGame, CVAR_PLAYABLE_SAMUS_VALUE, [](int32_t) {
+        sView.phase = MorphBallPhase::Off;
+        sResumeFrames = 0;
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterMorphBall, { CVAR_PLAYABLE_SAMUS_NAME });
