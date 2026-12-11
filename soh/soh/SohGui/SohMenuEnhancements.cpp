@@ -4,6 +4,7 @@
 #include "soh/Enhancements/AdultMasks.h"
 #include "soh/Enhancements/BunnyHood.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFinalBattle.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSfxSetup.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
 #include <soh/Enhancements/game-interactor/GameInteractor.h>
@@ -1917,6 +1918,15 @@ void SohMenu::AddMenuEnhancements() {
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })
         .Options(ButtonOptions().Tooltip(
             "Renders Samus's sound effects from your own Super Metroid (Japan, USA) ROM into mods/samus-sfx.o2r."));
+    AddWidget(path, "Demo Final Battle Melt", WIDGET_BUTTON)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabled = !SamusFinalBattle_CanDemoMelt();
+            info.options->disabledTooltip = "Available in gameplay, while not paused.";
+        })
+        .Callback([](WidgetInfo& info) { SamusFinalBattle_DemoMelt(); })
+        .Options(ButtonOptions().Tooltip("Debug: two seconds after you press it, the screen melts away in green as it "
+                                         "does when Samus deals Ganon the final blow, then the game resumes."));
     AddWidget(path, "Dogs Follow You Everywhere", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DogFollowsEverywhere"))
         .Options(CheckboxOptions().Tooltip("Allows dogs to follow you anywhere you go, even if you leave the Market."));

@@ -525,7 +525,7 @@ void func_808FD5F4(BossGanon2* this, PlayState* play) {
             this->subCamAt.x = player->actor.world.pos.x;
             this->subCamAt.y = player->actor.world.pos.y;
             this->subCamAt.z = player->actor.world.pos.z - 200.0f;
-            if (this->csTimer == 20) {
+            if ((this->csTimer == 20) && GameInteractor_Should(VB_GANON_INTRO_DRAW_SWORD, true, this)) {
                 Player_SetCsActionWithHaltedActors(play, &this->actor, 0x1E);
             }
             if (this->csTimer == 60) {
@@ -781,7 +781,7 @@ void func_808FD5F4(BossGanon2* this, PlayState* play) {
             this->subCamAt.x = player->actor.world.pos.x;
             this->subCamAt.y = ((player->actor.world.pos.y + 10.0f + 60.0f) - 20.0f) - 2.0f;
             this->subCamAt.z = player->actor.world.pos.z;
-            if (this->csTimer == 228) {
+            if ((this->csTimer == 228) && GameInteractor_Should(VB_GANON_KNOCK_AWAY_MASTER_SWORD, true, this)) {
                 Sfx_PlaySfxCentered(NA_SE_IT_SHIELD_REFLECT_SW);
                 Player_SetCsActionWithHaltedActors(play, &this->actor, 0x56);
                 func_800A9F6C(0.0f, 0xFF, 0xA, 0x32);

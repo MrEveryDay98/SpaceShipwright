@@ -1155,6 +1155,22 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*BossGanon2`
+    VB_GANON_INTRO_DRAW_SWORD,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*BossGanon2`
+    VB_GANON_KNOCK_AWAY_MASTER_SWORD,
+
+    // #### `result`
+    // ```c
     // (this->invisible && !Flags_GetSwitch(play, this->actor.home.rot.z)) || this->actor.xzDistToPlayer > 300.0f
     // ```
     // #### `args`

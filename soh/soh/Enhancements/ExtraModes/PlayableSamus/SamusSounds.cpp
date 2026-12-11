@@ -63,6 +63,10 @@ static u32 sLastHealFrame = UINT32_MAX;
 }
 
 [[nodiscard]] static bool ReplaceSystemSfx(u16 sfxId) {
+    if (IsSfxInRange(sfxId, NA_SE_VO_LI_SWORD_N, NA_SE_VO_LI_ELECTRIC_SHOCK_LV)) {
+        return false;
+    }
+
     switch (sfxId) {
         case NA_SE_SY_HITPOINT_ALARM:
             return !SamusAudio_PlayUnlessPlaying(SamusSfx::LowHealth);
