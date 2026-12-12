@@ -11,7 +11,7 @@ static void AddEntry(std::vector<EnemyTuningEntry>& table, int16_t actorId, cons
                      int32_t defaultDamage) {
     const std::string base = std::string(CVAR_PREFIX_ENHANCEMENT) + ".EnemyTuning." + key;
     table.push_back({ actorId, key, displayName, defaultDamage, base + ".Speed", base + ".AttackSpeed",
-                      base + ".Damage", base + ".BaseDamage" });
+                      base + ".Damage", base + ".BaseDamage", base + ".TurnSpeed", base + ".NoticeRange" });
 }
 
 // Alphabetical by display name, the order the menu lists them in. Enemies marked "contact only" hurt with a projectile

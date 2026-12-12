@@ -205,6 +205,8 @@ static void DrawEnemyTuningEntry(const EnemyTuningEntry& entry) {
     const bool changed = (CVarGetFloat(entry.speedCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetFloat(entry.attackSpeedCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetFloat(entry.damageCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetFloat(entry.turnSpeedCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetFloat(entry.noticeRangeCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetInteger(entry.baseDamageCvarName.c_str(), entry.defaultDamage) != entry.defaultDamage);
     // "###<key>" keeps the header's ID the same whether or not it's marked.
     const std::string header = std::string(entry.displayName) + (changed ? " (changed)" : "") + "###" + entry.key;
@@ -229,6 +231,23 @@ static void DrawEnemyTuningEntry(const EnemyTuningEntry& entry) {
                                    .Color(THEME_COLOR)
                                    .Tooltip("How fast this enemy's attacks and other actions play out. It doesn't "
                                             "change how often it attacks."));
+    UIWidgets::CVarSliderFloat("Turn Speed: %.2fx", entry.turnSpeedCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(1.0f)
+                                   .Max(4.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("How fast this enemy turns toward you when it turns your way."));
+    UIWidgets::CVarSliderFloat("Notice Range: %.2fx", entry.noticeRangeCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(1.0f)
+                                   .Max(3.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("How far away this enemy notices you. Only far distances are stretched, "
+                                            "so the range it attacks from stays the same."));
     UIWidgets::CVarSliderInt("Base Damage: %d", entry.baseDamageCvarName.c_str(),
                              UIWidgets::IntSliderOptions()
                                  .Min(1)
@@ -1633,6 +1652,11 @@ void SohMenu::AddMenuEnhancements() {
         .Options(ButtonOptions()
                      .Tooltip("Resets every setting on this page, for the listed enemies and all others.")
                      .Size(UIWidgets::Sizes::Inline));
+    AddWidget(path, "Enemies Chase When Hit From Afar", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.ChaseWhenHit"))
+        .Options(CheckboxOptions().Tooltip(
+            "An enemy you hit from far away comes after you for a few seconds, instead of waiting for you to come "
+            "near."));
     AddWidget(path, "Other Enemies", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Applies to every enemy and mini-boss not listed.", WIDGET_TEXT);
     AddWidget(path, "Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
@@ -1644,6 +1668,15 @@ void SohMenu::AddMenuEnhancements() {
         .Options(FloatSliderOptions().Min(1.0f).Max(3.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
             "How fast enemies' and mini-bosses' attacks and other actions play out. It doesn't change how often "
             "they attack."));
+    AddWidget(path, "Turn Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.TurnSpeed"))
+        .Options(FloatSliderOptions().Min(1.0f).Max(4.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "How fast enemies and mini-bosses turn toward you when they turn your way."));
+    AddWidget(path, "Notice Range: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.NoticeRange"))
+        .Options(FloatSliderOptions().Min(1.0f).Max(3.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "How far away enemies and mini-bosses notice you. Only far distances are stretched, so the range they "
+            "attack from stays the same."));
     AddWidget(path, "Damage: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.Damage"))
         .Options(FloatSliderOptions().Min(0.25f).Max(4.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
