@@ -24,7 +24,6 @@ extern "C" {
 #include "z64.h"
 #include "macros.h"
 #include "functions.h"
-#include "overlays/actors/ovl_En_Am/z_en_am.h"
 #include "overlays/actors/ovl_En_Test/z_en_test.h"
 #include "overlays/actors/ovl_En_Zf/z_en_zf.h"
 #include "overlays/effects/ovl_Effect_Ss_HitMark/z_eff_ss_hitmark.h"
@@ -135,7 +134,8 @@ static const DamageRule sRules[] = {
       .guarded = UNCHARGED_BEAM,
       .isGuarding = StalfosIsGuarding,
       .multipliers = Scale() },
-    { .actorId = ACTOR_EN_AM, .params = ARMOS_ENEMY, .guarded = ALL_BEAMS, .multipliers = Scale() },
+    { .actorId = ACTOR_EN_AM, .guarded = ALL_BEAMS, .multipliers = Scale() },
+    { .actorId = ACTOR_EN_VM, .multipliers = Scale({ { SamusWeapon::Beam, 0.0f } }) },
     { .actorId = ACTOR_EN_DODONGO, .poise = 2, .guarded = ALL_BEAMS, .guardMultiplier = 0.5f, .multipliers = Scale() },
     { .actorId = ACTOR_EN_ZF,
       .params = ENZF_TYPE_DINOLFOS,

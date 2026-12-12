@@ -194,8 +194,11 @@ void EnVm_Wait(EnVm* this, PlayState* play) {
 
             dist = this->beamSightRange - this->actor.xzDistToPlayer;
 
-            if (this->actor.xzDistToPlayer <= this->beamSightRange && ABS(headRot) <= 0x2710 && pitch >= 0xE38 &&
-                this->actor.yDistToPlayer <= 80.0f && this->actor.yDistToPlayer >= -160.0f) {
+            if (GameInteractor_Should(VB_BEAMOS_SPOT_PLAYER,
+                                      this->actor.xzDistToPlayer <= this->beamSightRange && ABS(headRot) <= 0x2710 &&
+                                          pitch >= 0xE38 && this->actor.yDistToPlayer <= 80.0f &&
+                                          this->actor.yDistToPlayer >= -160.0f,
+                                      this, pitch)) {
                 Math_SmoothStepToS(&this->beamRot.x, pitch, 10, 0xFA0, 0);
                 if (Math_SmoothStepToS(&this->headRotY, this->actor.yawTowardsPlayer - this->actor.shape.rot.y, 1,
                                        (ABS((s16)(dist * 180.0f)) / 3) + 0xFA0, 0) <= 5460) {
@@ -235,7 +238,7 @@ void EnVm_Wait(EnVm* this, PlayState* play) {
             this->beamRot.x = 0x1B91;
         }
 
-        if (this->beamRot.x < 0xAAA) {
+        if (GameInteractor_Should(VB_BEAMOS_STOP_LASER_AIMED_TOO_FLAT, this->beamRot.x < 0xAAA, this)) {
             this->skelAnime.startFrame = this->skelAnime.curFrame = this->skelAnime.endFrame;
             this->unk_25E = this->unk_260 = 0;
             this->timer = 10;
@@ -278,7 +281,7 @@ void EnVm_Attack(EnVm* this, PlayState* play) {
         }
     }
 
-    if (this->beamRot.x < 0xAAA || this->timer == 0) {
+    if (GameInteractor_Should(VB_BEAMOS_STOP_LASER_AIMED_TOO_FLAT, this->beamRot.x < 0xAAA, this) || this->timer == 0) {
         Math_SmoothStepToF(&this->beamScale.x, 0.0f, 1.0f, 0.03f, 0.0f);
         this->unk_260 = 0;
 

@@ -261,6 +261,26 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // this->actor.xzDistToPlayer <= this->beamSightRange && ABS(headRot) <= 0x2710 && pitch >= 0xE38 &&
+    // this->actor.yDistToPlayer <= 80.0f && this->actor.yDistToPlayer >= -160.0f
+    // ```
+    // Whether a waiting Beamos sees the player, turning its eye to them and counting down to fire.
+    // #### `args`
+    // - `*EnVm`
+    // - `s16` (the pitch from its eye down to the player, capped at 0x1B91)
+    VB_BEAMOS_SPOT_PLAYER,
+
+    // #### `result`
+    // ```c
+    // this->beamRot.x < 0xAAA
+    // ```
+    // Whether a Beamos's aim is too flat to fire, so it calls off the shot it's winding up or ends its laser.
+    // #### `args`
+    // - `*EnVm`
+    VB_BEAMOS_STOP_LASER_AIMED_TOO_FLAT,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`

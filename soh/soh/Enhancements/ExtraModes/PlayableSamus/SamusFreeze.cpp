@@ -130,6 +130,7 @@ static std::unordered_map<const Actor*, u8> sSpawnHealth;
         case ACTOR_EN_PO_SISTERS:
         case ACTOR_EN_RR:
         case ACTOR_EN_TORCH2:
+        case ACTOR_EN_VM:
         case ACTOR_EN_WALLMAS:
         case ACTOR_EN_ZF:
             return true;
