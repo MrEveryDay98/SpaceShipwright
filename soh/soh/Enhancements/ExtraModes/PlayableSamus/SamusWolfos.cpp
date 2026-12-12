@@ -20,6 +20,10 @@ extern PlayState* gPlayState;
 void EnWf_SetupSomersaultAndAttack(EnWf* wolfos);
 void EnWf_SetupSidestep(EnWf* wolfos, PlayState* play);
 void EnWf_SetupSlash(EnWf* wolfos);
+void EnWf_SetupWait(EnWf* wolfos);
+void EnWf_SetupRunAtPlayer(EnWf* wolfos, PlayState* play);
+void EnWf_SetupSearchForPlayer(EnWf* wolfos);
+void EnWf_RecoilFromBlockedSlash(EnWf* wolfos, PlayState* play);
 }
 
 // A charged shot or a missile on its raised guard gets through, and the guard stays down this long. It never stuns.
@@ -67,6 +71,28 @@ static constexpr const char* RUN_ANIM = "__OTR__objects/object_wf/gWolfosRunning
 static constexpr f32 RUN_FRAMES_PER_SPEED = 0.175f;
 // Packmates circling her within this range go around opposite ways.
 static constexpr f32 PACK_RANGE = 400.0f;
+// Once, at a third of its health or less, it backs off, rears up and howls, and every other Wolfos in range rushes her.
+static constexpr s32 HOWL_HEALTH_FRACTION = 2;
+static constexpr f32 RETREAT_DISTANCE = 350.0f;
+static constexpr f32 RETREAT_SPEED = 10.0f;
+static constexpr s16 RETREAT_TURN = 0x1800;
+// Its legs keep stepping while it turns on the spot.
+static constexpr f32 RETREAT_TURN_LEG_SPEED = 4.0f;
+static constexpr s16 RETREAT_MAX_FRAMES = 40;
+static constexpr f32 RETREAT_CHECK_DISTANCE = 130.0f;
+static constexpr f32 RETREAT_WALL_HEIGHT = 30.0f;
+static constexpr std::array<s16, 7> RETREAT_OFFSETS = { 0, 0x2000, -0x2000, 0x4000, -0x4000, 0x6000, -0x6000 };
+// The first frames of its rise-up-and-fall-over are the rear-up it appears with; it holds that pose to howl.
+static constexpr const char* HOWL_ANIM = "__OTR__objects/object_wf/gWolfosRearingUpFallingOverAnim";
+static constexpr f32 HOWL_PLAY_SPEED = 0.5f;
+static constexpr f32 HOWL_POSE_FRAME = 7.0f;
+static constexpr s16 HOWL_FRAMES = 34;
+static constexpr s16 HOWL_TURN = 0x1000;
+static constexpr f32 PACK_CALL_RANGE = 1000.0f;
+static constexpr s16 RUSH_FRAMES = 80;
+static constexpr f32 RUSH_SPEED = 13.0f;
+static constexpr f32 RUSH_BRAKE_DISTANCE = 120.0f;
+static constexpr s16 RUSH_FACING = 0x11C7;
 // Vanilla claws are 15-unit spheres on the paws; while it slashes they grow and reach forward, and it lunges in.
 static constexpr size_t CLAW_COUNT = 2;
 static constexpr f32 CLAW_RADIUS = 30.0f;
@@ -89,6 +115,8 @@ static EffectBlureInit2 sClawRibbonInit = {
     0, 2, 0, { 255, 255, 255, 255 }, { 255, 255, 255, 64 }, TRAIL_TYPE_REST,
 };
 
+enum class HowlPhase { None, Retreat, Howl, Done };
+
 struct WolfosState {
     s32 previousAction = -1;
     s16 guardBroken = 0;
@@ -104,6 +132,15 @@ struct WolfosState {
     bool screwing = false;
     u8 clawDamage = 0;
     std::array<Vec3f, CLAW_COUNT> lastClaws{};
+    u8 maxHealth = 0;
+    HowlPhase howl = HowlPhase::None;
+    bool howlDriven = false;
+    s16 howlTimer = 0;
+    s16 retreatOffset = 0;
+    f32 lastRunFrame = 0.0f;
+    s16 rushTimer = 0;
+    f32 rushSpeed = 0.0f;
+    bool wake = false;
 };
 
 static std::unordered_map<const Actor*, WolfosState> sStates;
@@ -264,14 +301,14 @@ static void ApplyScrewHitbox(EnWf& wolfos) {
     return true;
 }
 
-[[nodiscard]] static bool TryPounce(EnWf& wolfos, Player& player) {
+[[nodiscard]] static bool TryPounce(EnWf& wolfos, Player& player, f32 chance) {
     Actor& actor = wolfos.actor;
     const f32 distance = Actor_WorldDistXZToActor(&actor, &player.actor);
     const s16 yaw = Actor_WorldYawTowardActor(&actor, &player.actor);
     if ((distance < POUNCE_MIN_DISTANCE) || (distance > POUNCE_MAX_DISTANCE) ||
         (ABS(static_cast<s16>(yaw - actor.shape.rot.y)) > POUNCE_FACING) ||
-        (fabsf(player.actor.world.pos.y - actor.world.pos.y) > MAX_POUNCE_HEIGHT) ||
-        (Rand_ZeroOne() >= POUNCE_CHANCE) || !HasFloorToward(actor, yaw, distance)) {
+        (fabsf(player.actor.world.pos.y - actor.world.pos.y) > MAX_POUNCE_HEIGHT) || (Rand_ZeroOne() >= chance) ||
+        !HasFloorToward(actor, yaw, distance)) {
         return false;
     }
     actor.shape.rot.y = actor.world.rot.y = yaw;
@@ -369,6 +406,216 @@ static void StartCircling(EnWf& wolfos, Player& player) {
     }
 }
 
+[[nodiscard]] static AnimationHeader* Anim(const char* path) {
+    return reinterpret_cast<AnimationHeader*>(const_cast<char*>(path));
+}
+
+[[nodiscard]] static bool CanBreakOff(const EnWf& wolfos) {
+    if (!(wolfos.actor.bgCheckFlags & BGCHECKFLAG_GROUND)) {
+        return false;
+    }
+    switch (wolfos.action) {
+        case WOLFOS_ACTION_WAIT:
+        case WOLFOS_ACTION_RUN_AT_PLAYER:
+        case WOLFOS_ACTION_SEARCH_FOR_PLAYER:
+        case WOLFOS_ACTION_RUN_AROUND_PLAYER:
+        case WOLFOS_ACTION_SIDESTEP:
+        case WOLFOS_ACTION_BLOCKING:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Its recoil only plays its animation until that ends, so a looping one keeps it there while this drives it. It takes
+// hits as usual meanwhile, and a flinch ends it.
+static void DriveWith(EnWf& wolfos, WolfosState& state, const char* animation, f32 playSpeed) {
+    Animation_Change(&wolfos.skelAnime, Anim(animation), playSpeed, 0.0f, Animation_GetLastFrame(Anim(animation)),
+                     ANIMMODE_LOOP_INTERP, -4.0f);
+    wolfos.action = WOLFOS_ACTION_RECOIL_FROM_BLOCKED_SLASH;
+    wolfos.actionFunc = EnWf_RecoilFromBlockedSlash;
+    wolfos.slashStatus = 0;
+    state.howlDriven = true;
+}
+
+[[nodiscard]] static bool IsDriven(const EnWf& wolfos, WolfosState& state) {
+    if (wolfos.action != WOLFOS_ACTION_RECOIL_FROM_BLOCKED_SLASH) {
+        state.howlDriven = false;
+    }
+    return state.howlDriven;
+}
+
+[[nodiscard]] static bool IsRetreatClear(Actor& actor, s16 yaw) {
+    if (!HasFloorToward(actor, yaw, RETREAT_CHECK_DISTANCE)) {
+        return false;
+    }
+    Vec3f from = { actor.world.pos.x, actor.world.pos.y + RETREAT_WALL_HEIGHT, actor.world.pos.z };
+    Vec3f to = { from.x + Math_SinS(yaw) * RETREAT_CHECK_DISTANCE, from.y,
+                 from.z + Math_CosS(yaw) * RETREAT_CHECK_DISTANCE };
+    Vec3f hit;
+    CollisionPoly* poly;
+    s32 bgId;
+    return !BgCheck_EntityLineTest1(&gPlayState->colCtx, &from, &to, &hit, &poly, true, false, false, true, &bgId);
+}
+
+// Every other living Wolfos in range, even one still hidden, rushes her for a while.
+static void CallPack(EnWf& howler) {
+    for (Actor* other = gPlayState->actorCtx.actorLists[ACTORCAT_ENEMY].head; other != nullptr; other = other->next) {
+        if ((other == &howler.actor) || (other->id != ACTOR_EN_WF) || (other->update == nullptr) ||
+            (other->colChkInfo.health == 0) || (Actor_WorldDistXYZToActor(&howler.actor, other) > PACK_CALL_RANGE)) {
+            continue;
+        }
+        WolfosState& packmate = sStates[other];
+        if ((packmate.howl == HowlPhase::Retreat) || (packmate.howl == HowlPhase::Howl)) {
+            continue;
+        }
+        packmate.rushTimer = RUSH_FRAMES;
+        packmate.pounceCooldown = 0;
+        packmate.wake = reinterpret_cast<const EnWf*>(other)->action == WOLFOS_ACTION_WAIT_TO_APPEAR;
+    }
+}
+
+// A hidden packmate rises as if she'd come near.
+static void WakeOnHowl(void* actorPtr, bool* result) {
+    auto it = sStates.find(static_cast<const Actor*>(actorPtr));
+    if (!*result || !IsActive() || (it == sStates.end()) || !it->second.wake) {
+        return;
+    }
+    it->second.wake = false;
+    EnWf& wolfos = *static_cast<EnWf*>(actorPtr);
+    if (wolfos.action == WOLFOS_ACTION_WAIT_TO_APPEAR) {
+        wolfos.actor.xzDistToPlayer = 0.0f;
+    }
+}
+
+static void StartRetreat(EnWf& wolfos, WolfosState& state) {
+    if (state.howl == HowlPhase::None) {
+        state.howl = HowlPhase::Retreat;
+        state.howlTimer = RETREAT_MAX_FRAMES;
+        state.retreatOffset = 0;
+    }
+    wolfos.actor.speedXZ = 0.0f;
+    DriveWith(wolfos, state, RUN_ANIM, 0.0f);
+    state.lastRunFrame = 0.0f;
+}
+
+static void StartHowl(EnWf& wolfos, WolfosState& state) {
+    state.howl = HowlPhase::Howl;
+    state.howlTimer = HOWL_FRAMES;
+    wolfos.actor.speedXZ = 0.0f;
+    DriveWith(wolfos, state, HOWL_ANIM, HOWL_PLAY_SPEED);
+    Audio_PlayActorSound2(&wolfos.actor, NA_SE_EN_WOLFOS_APPEAR);
+    CallPack(wolfos);
+}
+
+// Runs away from her, veering round walls and drops, until it's far enough, out of time or cornered.
+static void Retreat(EnWf& wolfos, WolfosState& state, Player& player) {
+    Actor& actor = wolfos.actor;
+    SkelAnime& skelAnime = wolfos.skelAnime;
+    if (skelAnime.curFrame < state.lastRunFrame) {
+        Audio_PlayActorSound2(&actor, NA_SE_EN_WOLFOS_WALK);
+        Actor_SpawnFloorDustRing(gPlayState, &actor, &actor.world.pos, 20.0f, 3, 3.0f, 50, 50, true);
+    }
+    state.lastRunFrame = skelAnime.curFrame;
+    if ((Actor_WorldDistXZToActor(&actor, &player.actor) >= RETREAT_DISTANCE) || (DECR(state.howlTimer) == 0)) {
+        StartHowl(wolfos, state);
+        return;
+    }
+    const s16 away = Actor_WorldYawTowardActor(&player.actor, &actor);
+    bool clear = IsRetreatClear(actor, static_cast<s16>(away + state.retreatOffset));
+    for (size_t i = 0; !clear && (i < RETREAT_OFFSETS.size()); i++) {
+        clear = IsRetreatClear(actor, static_cast<s16>(away + RETREAT_OFFSETS[i]));
+        if (clear) {
+            state.retreatOffset = RETREAT_OFFSETS[i];
+        }
+    }
+    if (!clear) {
+        StartHowl(wolfos, state);
+        return;
+    }
+    const s16 yaw = static_cast<s16>(away + state.retreatOffset);
+    Math_SmoothStepToS(&actor.shape.rot.y, yaw, 1, RETREAT_TURN, 0);
+    actor.world.rot.y = actor.shape.rot.y;
+    actor.speedXZ = RETREAT_SPEED * std::max(Math_CosS(static_cast<s16>(actor.shape.rot.y - yaw)), 0.0f);
+    skelAnime.playSpeed = std::max(actor.speedXZ, RETREAT_TURN_LEG_SPEED) * RUN_FRAMES_PER_SPEED;
+}
+
+// Rears up toward her and holds it, then fights on.
+static void Howl(EnWf& wolfos, WolfosState& state) {
+    Actor& actor = wolfos.actor;
+    actor.speedXZ = 0.0f;
+    Math_SmoothStepToS(&actor.shape.rot.y, actor.yawTowardsPlayer, 1, HOWL_TURN, 0);
+    actor.world.rot.y = actor.shape.rot.y;
+    if (wolfos.skelAnime.curFrame >= HOWL_POSE_FRAME) {
+        wolfos.skelAnime.curFrame = HOWL_POSE_FRAME;
+        wolfos.skelAnime.playSpeed = 0.0f;
+    }
+    if (DECR(state.howlTimer) == 0) {
+        state.howl = HowlPhase::Done;
+        state.howlDriven = false;
+        EnWf_SetupWait(&wolfos);
+    }
+}
+
+// True while it's backing off or howling, which replaces its usual fighting.
+[[nodiscard]] static bool UpdateHowl(EnWf& wolfos, WolfosState& state, Player& player) {
+    const bool driven = IsDriven(wolfos, state);
+    switch (state.howl) {
+        case HowlPhase::None:
+            if ((wolfos.actor.colChkInfo.health * HOWL_HEALTH_FRACTION > state.maxHealth) || !CanBreakOff(wolfos)) {
+                return false;
+            }
+            StartRetreat(wolfos, state);
+            return true;
+        case HowlPhase::Retreat:
+            if (driven) {
+                Retreat(wolfos, state, player);
+                return true;
+            }
+            // Knocked out of its retreat by a hit, it picks it back up once it's on its feet.
+            if (!CanBreakOff(wolfos)) {
+                return false;
+            }
+            StartRetreat(wolfos, state);
+            return true;
+        case HowlPhase::Howl:
+            if (!driven) {
+                state.howl = HowlPhase::Done;
+                return false;
+            }
+            Howl(wolfos, state);
+            return state.howl == HowlPhase::Howl;
+        default:
+            return false;
+    }
+}
+
+// Called by a howl, it runs straight at her instead of circling.
+static void ChargeIn(EnWf& wolfos) {
+    if (Actor_IsFacingPlayer(&wolfos.actor, RUSH_FACING)) {
+        EnWf_SetupRunAtPlayer(&wolfos, gPlayState);
+    } else {
+        EnWf_SetupSearchForPlayer(&wolfos);
+    }
+}
+
+// Vanilla eases its run back to 8 after moving, so its legs played slower than it moved: they catch up here.
+static void RunFaster(EnWf& wolfos, WolfosState& state, bool started) {
+    Actor& actor = wolfos.actor;
+    if ((actor.speedXZ <= 0.0f) || (actor.xzDistToPlayer <= RUSH_BRAKE_DISTANCE)) {
+        state.rushSpeed = 0.0f;
+        return;
+    }
+    SkelAnime& skelAnime = wolfos.skelAnime;
+    if (!started && (state.rushSpeed > actor.speedXZ)) {
+        skelAnime.curFrame += (state.rushSpeed - actor.speedXZ) * RUN_FRAMES_PER_SPEED;
+        if (skelAnime.curFrame >= skelAnime.animLength) {
+            skelAnime.curFrame -= skelAnime.animLength;
+        }
+    }
+    actor.speedXZ = state.rushSpeed = RUSH_SPEED;
+}
+
 static void UpdateWolfos(void* actorPtr) {
     EnWf& wolfos = *static_cast<EnWf*>(actorPtr);
     WolfosState& state = sStates[&wolfos.actor];
@@ -392,12 +639,28 @@ static void UpdateWolfos(void* actorPtr) {
     if (!flipping) {
         EndScrew(wolfos, state);
     }
-    if (!IsActive() || (wolfos.actor.update == nullptr) || (wolfos.actor.colChkInfo.health == 0) ||
-        Player_InBlockingCsMode(gPlayState, &player)) {
+    if (!IsActive() || (wolfos.actor.update == nullptr) || (wolfos.actor.colChkInfo.health == 0)) {
+        return;
+    }
+    state.maxHealth = std::max(state.maxHealth, wolfos.actor.colChkInfo.health);
+    if (Player_InBlockingCsMode(gPlayState, &player)) {
+        if (IsDriven(wolfos, state) && (state.howl == HowlPhase::Retreat)) {
+            wolfos.actor.speedXZ = 0.0f;
+            wolfos.skelAnime.playSpeed = 0.0f;
+        }
         return;
     }
     DECR(state.pounceCooldown);
     DECR(state.dodgeCooldown);
+    if (UpdateHowl(wolfos, state, player)) {
+        state.previousAction = wolfos.action;
+        state.steeringPounce = false;
+        return;
+    }
+    const bool rushing = state.rushTimer > 0;
+    if (wolfos.action >= WOLFOS_ACTION_WAIT) {
+        DECR(state.rushTimer);
+    }
     const bool started = wolfos.action != state.previousAction;
     state.previousAction = wolfos.action;
 
@@ -408,7 +671,10 @@ static void UpdateWolfos(void* actorPtr) {
             }
             return;
         case WOLFOS_ACTION_RUN_AROUND_PLAYER:
-            if (started) {
+            if (started && rushing) {
+                ChargeIn(wolfos);
+                state.previousAction = wolfos.action;
+            } else if (started) {
                 StartCircling(wolfos, player);
                 wolfos.actionTimer = std::min(
                     wolfos.actionTimer, MIN_CIRCLE_FRAMES + static_cast<s32>(Rand_ZeroOne() * CIRCLE_FRAMES_RANGE));
@@ -420,6 +686,10 @@ static void UpdateWolfos(void* actorPtr) {
             }
             break;
         case WOLFOS_ACTION_RUN_AT_PLAYER:
+            if (rushing) {
+                RunFaster(wolfos, state, started);
+            }
+            break;
         case WOLFOS_ACTION_SEARCH_FOR_PLAYER:
             break;
         case WOLFOS_ACTION_BLOCKING:
@@ -455,7 +725,7 @@ static void UpdateWolfos(void* actorPtr) {
         state.steeringPounce = true;
         state.antiAir = true;
         state.previousAction = wolfos.action;
-    } else if ((state.pounceCooldown == 0) && TryPounce(wolfos, player)) {
+    } else if ((state.pounceCooldown == 0) && TryPounce(wolfos, player, rushing ? 1.0f : POUNCE_CHANCE)) {
         state.pounceCooldown = POUNCE_COOLDOWN_FRAMES;
         state.steeringPounce = true;
         state.antiAir = false;
@@ -471,6 +741,9 @@ static void RestoreAllGuards() {
         if (state.guardBroken != 0) {
             wolfos.colliderSpheres.base.acFlags |= AC_ON;
         }
+        if (IsDriven(wolfos, state)) {
+            EnWf_SetupWait(&wolfos);
+        }
     }
     sStates.clear();
 }
@@ -480,6 +753,7 @@ static void RegisterSamusWolfos() {
     // Wolfos still in the scene get their guards back when this turns off.
     RestoreAllGuards();
     COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_WF, active, BreakGuard);
+    COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_WF, active, WakeOnHowl);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_WF, active, UpdateWolfos);
     // No back weak spot: hits from behind or on the tail do normal damage.
     COND_VB_SHOULD(VB_WOLFOS_TAKE_QUADRUPLE_DAMAGE_FROM_BEHIND, active, { *should = false; });

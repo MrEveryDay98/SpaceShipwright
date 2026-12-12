@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -24,23 +25,13 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "overlays/actors/ovl_En_Am/z_en_am.h"
+#include "overlays/actors/ovl_En_Test/z_en_test.h"
 #include "overlays/actors/ovl_En_Zf/z_en_zf.h"
 #include "overlays/effects/ovl_Effect_Ss_HitMark/z_eff_ss_hitmark.h"
 extern PlayState* gPlayState;
 }
 
 namespace {
-
-enum class SamusWeapon : u8 {
-    Beam, // Uncharged shots of any beam.
-    ChargedBeam,
-    Missile,
-    SuperMissile,
-    Bomb,
-    PowerBomb,
-    Body, // The Screw Attack and Speed Booster.
-    Count,
-};
 
 using WeaponMask = u8;
 using Multipliers = std::array<f32, static_cast<size_t>(SamusWeapon::Count)>;
@@ -88,6 +79,29 @@ static constexpr WeaponMask UNCHARGED_BEAM = Mask(SamusWeapon::Beam);
 static constexpr WeaponMask ALL_BEAMS = Mask(SamusWeapon::Beam) | Mask(SamusWeapon::ChargedBeam);
 static constexpr s16 CLUB_MOBLIN = 0;
 
+// A Stalfos holds its shield up unless it's attacking, recoiling, hurt, rising or has had its shield knocked aside.
+[[nodiscard]] static bool StalfosIsGuarding(const Actor& actor) {
+    const EnTest& stalfos = reinterpret_cast<const EnTest&>(actor);
+    if (!(stalfos.shieldCollider.base.acFlags & AC_ON)) {
+        return false;
+    }
+    switch (stalfos.unk_7C8) {
+        case 0x4:  // Jumping up.
+        case 0xA:  // Idle.
+        case 0xC:  // Falling.
+        case 0xD:  // Walking behind its shield.
+        case 0xE:  // Turning in place.
+        case 0xF:  // Circling.
+        case 0x14: // Jumping back.
+        case 0x15: // Stopped behind its shield.
+        case 0x16: // Lowering its shield.
+        case 0x18: // Sidestepping.
+            return true;
+        default:
+            return false;
+    }
+}
+
 // Lizalfos and Dinolfos drop their guard to attack, and while hurt.
 [[nodiscard]] static bool LizalfosIsGuarding(const Actor& actor) {
     switch (reinterpret_cast<const EnZf&>(actor).action) {
@@ -116,7 +130,11 @@ static const DamageRule sRules[] = {
       .poise = 4,
       .guarded = UNCHARGED_BEAM,
       .multipliers = Scale({ { SamusWeapon::Missile, 2.0f }, { SamusWeapon::Bomb, 2.0f } }) },
-    { .actorId = ACTOR_EN_TEST, .poise = 3, .multipliers = Scale() },
+    { .actorId = ACTOR_EN_TEST,
+      .poise = 3,
+      .guarded = UNCHARGED_BEAM,
+      .isGuarding = StalfosIsGuarding,
+      .multipliers = Scale() },
     { .actorId = ACTOR_EN_AM, .params = ARMOS_ENEMY, .guarded = ALL_BEAMS, .multipliers = Scale() },
     { .actorId = ACTOR_EN_DODONGO, .poise = 2, .guarded = ALL_BEAMS, .guardMultiplier = 0.5f, .multipliers = Scale() },
     { .actorId = ACTOR_EN_ZF,
@@ -148,7 +166,7 @@ static std::unordered_map<const Actor*, PoiseState> sPoise;
     return nullptr;
 }
 
-[[nodiscard]] static std::optional<SamusWeapon> HitWeapon(const Collider* attacker) {
+std::optional<SamusWeapon> SamusDamageRules_GetWeapon(const Collider* attacker) {
     if ((attacker == nullptr) || (attacker->actor == nullptr)) {
         return std::nullopt;
     }
@@ -262,16 +280,32 @@ static void DropStunOnlyHits(Actor& actor, std::span<Collider* const> hitHurtbox
     }
 }
 
-void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxes) {
-    if (!CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE) {
-        return;
-    }
-    DropStunOnlyHits(actor, hitHurtboxes);
-    const DamageRule* rule = FindRule(actor);
-    if (rule == nullptr) {
-        return;
-    }
+[[nodiscard]] static bool IsGuarding(const Actor& actor, const DamageRule& rule, SamusWeapon weapon,
+                                     const Actor& attacker) {
+    return (rule.guarded & Mask(weapon)) && ((rule.isGuarding == nullptr) || rule.isGuarding(actor)) &&
+           HitsFront(actor, attacker);
+}
 
+bool SamusDamageRules_RicochetsHit(const Actor& actor, const ColliderInfo& hurtboxInfo) {
+    if (!CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE) {
+        return false;
+    }
+    const DamageRule* rule = FindRule(actor);
+    const std::optional<SamusWeapon> weapon = SamusDamageRules_GetWeapon(hurtboxInfo.acHit);
+    if ((rule == nullptr) || !weapon.has_value()) {
+        return false;
+    }
+    f32 multiplier = rule->multipliers[static_cast<size_t>(*weapon)];
+    if (IsGuarding(actor, *rule, *weapon, *hurtboxInfo.acHit->actor)) {
+        multiplier *= rule->guardMultiplier;
+    }
+    return multiplier <= 0.0f;
+}
+
+// Scales this frame's damage by the weapon and guard, ricocheting a fully guarded hit. Returns whether only uncharged
+// beams got through, or nothing if no hit did.
+[[nodiscard]] static std::optional<bool> ApplyArmor(Actor& actor, const DamageRule& rule,
+                                                    std::span<Collider* const> hitHurtboxes) {
     bool anyHit = false;
     bool onlyUnchargedBeams = true;
     f32 multiplier = 0.0f;
@@ -282,16 +316,15 @@ void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxe
                 return;
             }
             anyHit = true;
-            const std::optional<SamusWeapon> weapon = HitWeapon(info.acHit);
+            const std::optional<SamusWeapon> weapon = SamusDamageRules_GetWeapon(info.acHit);
             if (!weapon.has_value()) {
                 onlyUnchargedBeams = false;
                 multiplier = std::max(multiplier, 1.0f);
                 return;
             }
-            f32 weaponMultiplier = rule->multipliers[static_cast<size_t>(*weapon)];
-            if ((rule->guarded & Mask(*weapon)) && ((rule->isGuarding == nullptr) || rule->isGuarding(actor)) &&
-                HitsFront(actor, *info.acHit->actor)) {
-                weaponMultiplier *= rule->guardMultiplier;
+            f32 weaponMultiplier = rule.multipliers[static_cast<size_t>(*weapon)];
+            if (IsGuarding(actor, rule, *weapon, *info.acHit->actor)) {
+                weaponMultiplier *= rule.guardMultiplier;
                 hitPos = { static_cast<f32>(info.bumper.hitPos.x), static_cast<f32>(info.bumper.hitPos.y),
                            static_cast<f32>(info.bumper.hitPos.z) };
             }
@@ -300,22 +333,58 @@ void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxe
         });
     }
     if (!anyHit) {
-        return;
+        return std::nullopt;
     }
     if (multiplier <= 0.0f) {
         Ricochet(actor, hitHurtboxes, hitPos);
-        return;
+        return std::nullopt;
     }
-
     s32 damage = actor.colChkInfo.damage;
     if (damage > 0) {
         damage = std::max(1, static_cast<s32>(std::lround(damage * multiplier)));
     }
+    actor.colChkInfo.damage = static_cast<u8>(std::min(damage, 0xFF));
+    return onlyUnchargedBeams;
+}
 
-    if (rule->poise == 0) {
-        actor.colChkInfo.damage = static_cast<u8>(std::min(damage, 0xFF));
+// Frozen enemies whose hits this frame already had their armor applied.
+static std::vector<const Actor*> sArmoredWhileFrozen;
+static u32 sArmoredWhileFrozenFrame = 0;
+
+void SamusDamageRules_ApplyToFrozen(Actor& actor, std::span<Collider* const> hitHurtboxes) {
+    if (!CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE) {
         return;
     }
+    if (sArmoredWhileFrozenFrame != gPlayState->gameplayFrames) {
+        sArmoredWhileFrozen.clear();
+        sArmoredWhileFrozenFrame = gPlayState->gameplayFrames;
+    }
+    sArmoredWhileFrozen.push_back(&actor);
+    DropStunOnlyHits(actor, hitHurtboxes);
+    if (const DamageRule* rule = FindRule(actor)) {
+        (void)ApplyArmor(actor, *rule, hitHurtboxes);
+    }
+}
+
+void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxes) {
+    if (!CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE) {
+        return;
+    }
+    if ((sArmoredWhileFrozenFrame == gPlayState->gameplayFrames) &&
+        (std::find(sArmoredWhileFrozen.begin(), sArmoredWhileFrozen.end(), &actor) != sArmoredWhileFrozen.end())) {
+        return;
+    }
+    DropStunOnlyHits(actor, hitHurtboxes);
+    const DamageRule* rule = FindRule(actor);
+    if (rule == nullptr) {
+        return;
+    }
+    const std::optional<bool> onlyUnchargedBeams = ApplyArmor(actor, *rule, hitHurtboxes);
+    if (!onlyUnchargedBeams.has_value() || (rule->poise == 0)) {
+        return;
+    }
+
+    const s32 damage = actor.colChkInfo.damage;
     PoiseState& poise = sPoise[&actor];
     const u32 frame = gPlayState->gameplayFrames;
     if (frame - poise.lastHitFrame > POISE_RECOVERY_FRAMES) {
@@ -323,7 +392,8 @@ void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxe
     }
     poise.lastHitFrame = frame;
     const s32 total = std::min(damage + poise.storedDamage, 0xFF);
-    if (onlyUnchargedBeams && (damage > 0) && (total < actor.colChkInfo.health) && (poise.absorbedHits < rule->poise)) {
+    if (*onlyUnchargedBeams && (damage > 0) && (total < actor.colChkInfo.health) &&
+        (poise.absorbedHits < rule->poise)) {
         poise.absorbedHits++;
         poise.storedDamage = total;
         ClearHits(hitHurtboxes);

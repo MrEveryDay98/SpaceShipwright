@@ -22,6 +22,8 @@ s32 EnZf_CanAttack(PlayState* play, EnZf* lizalfos);
 void EnZf_SetupJumpForward(EnZf* lizalfos);
 void EnZf_SetupSlash(EnZf* lizalfos);
 void EnZf_SetupCircleAroundPlayer(EnZf* lizalfos, f32 speed);
+void EnZf_SetupApproachPlayer(EnZf* lizalfos, PlayState* play);
+void func_80B462E4(EnZf* lizalfos, PlayState* play);
 }
 
 // Vanilla only jumps in from 160 to 180 units, and only Dinolfos do it.
@@ -57,6 +59,16 @@ static constexpr f32 MOUTH_HEIGHT = 50.0f;
 static constexpr f32 MOUTH_FORWARD = 30.0f;
 static constexpr f32 BREATH_AIM_HEIGHT = 25.0f;
 static constexpr s16 BREATH_COOLDOWN_FRAMES = 90;
+// Pairs: the flanker circles 150 from her at the circling state's top speed, then stops, roars and turns in before
+// attacking.
+static constexpr SamusFlankRules FLANK_RULES = { .radius = 150.0f, .speed = 8.0f, .turnInFrames = 10 };
+// Positive speed in the circle-behind state (ENZF_ACTION_7) steps this far round from its facing.
+static constexpr s16 CIRCLE_STEP_YAW = 0x3A98;
+// The circling state's own timer is kept this high while it flanks, so it ends soon once the flank does.
+static constexpr s32 CIRCLE_HOLD_FRAMES = 10;
+static constexpr s16 TURN_IN_STEP = 0x800;
+static constexpr f32 FLANK_SLASH_DISTANCE = 100.0f;
+static constexpr f32 FLANK_JUMP_MIN_DISTANCE = 120.0f;
 
 struct LizalfosState {
     s16 cooldown = 0;
@@ -65,12 +77,39 @@ struct LizalfosState {
     s16 breathFrame = -1;
     bool sweepLeft = false;
     bool steeringJump = false;
+    s32 lastAction = -1;
+    SamusFlank flank;
 };
 
 static std::unordered_map<const Actor*, LizalfosState> sStates;
 
 [[nodiscard]] static bool IsActive() {
     return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE;
+}
+
+// The Dodongo's Cavern pair tags in and out on its platforms instead, so only the others pair up.
+[[nodiscard]] static bool IsFighting(const Actor& actor) {
+    const EnZf& lizalfos = reinterpret_cast<const EnZf&>(actor);
+    if ((actor.params >= ENZF_TYPE_LIZALFOS_MINIBOSS_A) || (actor.colChkInfo.health == 0) || (lizalfos.alpha != 255)) {
+        return false;
+    }
+    switch (lizalfos.action) {
+        case ENZF_ACTION_DROP_IN:
+        case ENZF_ACTION_DIE:
+        case ENZF_ACTION_SHEATHE_SWORD:
+        case ENZF_ACTION_HOP_AWAY:
+        case ENZF_ACTION_HOP_AND_TAUNT:
+        case ENZF_ACTION_DRAW_SWORD:
+            return false;
+        default:
+            return true;
+    }
+}
+
+[[nodiscard]] static bool OtherIsFlanking(const Actor& lizalfos) {
+    return std::any_of(sStates.begin(), sStates.end(), [&lizalfos](const auto& entry) {
+        return (entry.first != &lizalfos) && (entry.second.flank.phase != SamusFlankPhase::None);
+    });
 }
 
 // The floor check looks along world.rot.y, so this aims it first and puts it back if the path has a gap.
@@ -211,6 +250,101 @@ static void SteerJump(EnZf& lizalfos, LizalfosState& state, Player& player) {
     actor.speedXZ = std::clamp(distance / std::max(framesLeft, 1.0f), MIN_JUMP_SPEED, MAX_JUMP_SPEED);
 }
 
+// Hurt while she's dealing with it, it backs off to flank, and a partner that was flanking comes in instead.
+static void RetreatToFlank(EnZf& lizalfos, LizalfosState& state) {
+    if (state.flank.phase != SamusFlankPhase::None) {
+        return;
+    }
+    for (auto& [actor, other] : sStates) {
+        if ((actor == &lizalfos.actor) || (other.flank.phase == SamusFlankPhase::None)) {
+            continue;
+        }
+        EnZf& partner = *reinterpret_cast<EnZf*>(const_cast<Actor*>(actor));
+        SamusEnemyAi_AbortFlank(other.flank);
+        if ((partner.action == ENZF_ACTION_7) || (partner.action == ENZF_ACTION_3)) {
+            EnZf_SetupApproachPlayer(&partner, gPlayState);
+        }
+    }
+    SamusEnemyAi_RetreatToFlank(state.flank);
+}
+
+[[nodiscard]] static bool CanStartFlank(const EnZf& lizalfos, const LizalfosState& state) {
+    switch (lizalfos.action) {
+        case ENZF_ACTION_3:
+        case ENZF_ACTION_APPROACH_PLAYER:
+        case ENZF_ACTION_6:
+        case ENZF_ACTION_CIRCLE_AROUND_PLAYER:
+            return !state.steeringJump;
+        default:
+            return false;
+    }
+}
+
+static void AttackFromFlank(EnZf& lizalfos, LizalfosState& state, Player& player) {
+    Actor& actor = lizalfos.actor;
+    const f32 distance = Actor_WorldDistXZToActor(&actor, &player.actor);
+    const s16 yaw = Actor_WorldYawTowardActor(&actor, &player.actor);
+    actor.shape.rot.y = actor.world.rot.y = yaw;
+    if ((distance < FLANK_SLASH_DISTANCE) && EnZf_CanAttack(gPlayState, &lizalfos)) {
+        EnZf_SetupSlash(&lizalfos);
+    } else if ((distance >= FLANK_JUMP_MIN_DISTANCE) && (distance <= JUMP_IN_MAX_DISTANCE) &&
+               (fabsf(player.actor.world.pos.y - actor.world.pos.y) <= MAX_JUMP_IN_HEIGHT) &&
+               HasFloorToward(lizalfos, yaw, distance)) {
+        EnZf_SetupJumpForward(&lizalfos);
+        state.steeringJump = true;
+    } else {
+        EnZf_SetupApproachPlayer(&lizalfos, gPlayState);
+    }
+    state.cooldown = MOVE_COOLDOWN_FRAMES;
+}
+
+// Circles in its vanilla circle-behind state (sidestep animation at its speed), stops and roars while turning to face
+// her, then slashes, jumps in or walks in. Returns whether the flank took this frame.
+[[nodiscard]] static bool UpdateFlank(EnZf& lizalfos, LizalfosState& state, Player& player) {
+    Actor& actor = lizalfos.actor;
+    SamusFlank& flank = state.flank;
+    if ((lizalfos.action == ENZF_ACTION_DAMAGED) && (state.lastAction != ENZF_ACTION_DAMAGED) &&
+        (SamusEnemyAi_GetEngagedEnemy() == &actor)) {
+        RetreatToFlank(lizalfos, state);
+    }
+    state.lastAction = lizalfos.action;
+    const bool holding = (flank.phase == SamusFlankPhase::Circle) ? (lizalfos.action == ENZF_ACTION_7)
+                                                                  : (lizalfos.action == ENZF_ACTION_3);
+    switch (SamusEnemyAi_UpdateFlank(actor, flank, FLANK_RULES, holding, CanStartFlank(lizalfos, state),
+                                     OtherIsFlanking(actor), IsFighting)) {
+        case SamusFlankOrder::StartCircle:
+            func_80B462E4(&lizalfos, gPlayState);
+            [[fallthrough]];
+        case SamusFlankOrder::Circle:
+            // The circling state's own pull toward 70-90 units starts from zero each frame; the flank keeps its own
+            // distance.
+            lizalfos.unk_408 = 0.0f;
+            lizalfos.unk_3F0 = std::max(lizalfos.unk_3F0, CIRCLE_HOLD_FRAMES);
+            SamusEnemyAi_SteerFlank(actor, flank, actor.shape.rot.y + CIRCLE_STEP_YAW);
+            return true;
+        case SamusFlankOrder::StartTurnIn:
+            func_80B45384(&lizalfos);
+            Audio_PlayActorSound2(&actor, NA_SE_EN_RIZA_CRY);
+            [[fallthrough]];
+        case SamusFlankOrder::TurnIn:
+            Math_SmoothStepToS(&actor.shape.rot.y, Actor_WorldYawTowardActor(&actor, &player.actor), 1, TURN_IN_STEP,
+                               0);
+            actor.world.rot.y = actor.shape.rot.y;
+            lizalfos.unk_3F0 = std::max(lizalfos.unk_3F0, 2);
+            return true;
+        case SamusFlankOrder::Attack:
+            AttackFromFlank(lizalfos, state, player);
+            return true;
+        case SamusFlankOrder::Abort:
+            if (lizalfos.action == ENZF_ACTION_7) {
+                lizalfos.unk_3F0 = 0;
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 static void UpdateLizalfos(void* actorPtr) {
     EnZf& lizalfos = *static_cast<EnZf*>(actorPtr);
     if (!IsActive() || (lizalfos.actor.update == nullptr) || (lizalfos.actor.colChkInfo.health == 0) ||
@@ -223,7 +357,11 @@ static void UpdateLizalfos(void* actorPtr) {
     DECR(state.breathCooldown);
 
     if (state.breathFrame >= 0) {
+        state.lastAction = lizalfos.action;
         UpdateBreath(lizalfos, state, player);
+        return;
+    }
+    if (UpdateFlank(lizalfos, state, player)) {
         return;
     }
 
