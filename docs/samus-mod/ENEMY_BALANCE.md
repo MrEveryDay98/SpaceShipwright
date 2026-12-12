@@ -76,7 +76,7 @@ These carry most of the per-enemy changes, so the tables below lean on them.
 | **Wolfos** (8) and **White Wolfos** (built; the howl at half health) | It guards against swings, not shots, approaches by circling slowly, and its claws barely reach. | 1. **Paws up against frontal shots** (ricochet, vanilla); charged shots and missiles get through and keep the guard down for 2 seconds. 2. **No back weak point** (built; vanilla took 4x from behind): it presses in relentlessly instead, darting aside from charged shots. 3. **Pounce** from about 300 units that leads her movement. 4. **Circles 1.5x faster.** 4b. **Longer claws:** swipes lunge in and reach about 4x as far past the paw, shown by three red scratch trails (built). 4c. **Screw-attack somersault** (built): its pounce flip hits with its whole body for double claw damage, trailing the scratches. 4d. **Anti-air** (built): it leaps to meet her when she's in the air nearby. 4e. **Advances behind its guard** (built): shot at, it walks in with its guard up and slashes, and sidesteps instead of backflipping away. 5. **Packs:** packmates circle her in opposite directions. 6. **Howl:** at low health it backs off and howls, and its packmates rush in. | 1.6 / 1.4 | D, B, P1 |
 | **Gerudo Fighter** (20; built) | A sword duelist with no answer to range. | 1. **Crossed blades deflect frontal shots** (vanilla's block, which it already raises at incoming shots); charged shots and missiles knock the guard down for 2 seconds, and it walks in behind the guard and slashes instead of standing still. 2. **Cartwheels** sideways when she charges (G8), and sidesteps instead of rolling away from side shots. 3. **Dash slash:** its forward flip from 200–400 units, landing in slashing range. 4. **Rando-safe:** sides, back, and the recovery after its dash slash; parrying its slash stuns it. These fighters guard carpenters and Training Ground keys, so never make them missile-only. | 1.4 / 1.4 | D, B, P1 |
 | **Dark Link** (built) | It mirrors a sword-user, and shots don't trigger its jump-on-blade tricks. | 1. **Reads Samus:** dodges every uncharged shot (backflip or sidestep). Charged shots, missiles, and shots during its own recovery land. 2. **Gets a ranged attack:** it fires sword beams, flat slash waves, using `EnFhgFire`-style movement with a slash model. Samus can parry them back. 3. **Space Jumps** after her. 4. **Mirror rule:** when she backs off, it backs off and fires; when she closes in, it closes in. That keeps the duel at her chosen range. | 1.4 / 1.5 | D, B, N, P1 |
-| **Skull Kid** (10, hostile only) | Its needles are slow and straight. | Needles fly 1.5x faster and lead her (G6), in 3-needle fans. It hops backward to keep its distance. | – / 1.5 | B, P3 |
+| **Skull Kid** (10, hostile only) (built: 3-needle fans, backflips away within 180) | Its needles are slow and straight. | Needles fly 1.5x faster and lead her (G6), in 3-needle fans. It hops backward to keep its distance. | – / 1.5 | B, P3 |
 
 ## Grabbers and undead
 
@@ -87,7 +87,7 @@ These carry most of the per-enemy changes, so the tables below lean on them.
 | **Dead Hand** (14 adult; built) and **hands** (8) | She shoots the head from across the room while it's walking. | 1. **Hides its head** (retracts into its body, ignoring shots) when she is beyond about 300 units. It only shows the head close up, the risk-reward of the original. 2. **Hands drag** her toward the centre when they grab. 3. **Hands re-emerge** 2x faster. **Rando-safe:** close-range shots work, so nothing beyond the beam is needed. | 1.5 / 1.5 | D, B, P2 |
 | **Wallmaster** (4; built except two at once, since extra hands would change room clears) | Its fall is easy to outrun at her speed. | Its shadow tracks her with a lead and shrinks before the drop. The drop is 1.5x faster. In big rooms, two can be active at once. | – / 1.6 | B, T, P2 |
 | **Floormaster** (4; built; "the big one" is the piece that was the big Floormaster, which now hops at her) | Slow, and the split minis are slow. | Minis 1.5x faster, with a leap grab from about 200 units. The big one charges straight at her when it splits, and regrows 1.5x faster. | 1.5 / 1.3 | B, T, P2 |
-| **Stalchild** (2) | Fodder. | Spawn 1.5x as many, and walk faster. Big ones keep vanilla. | 1.5 / 1.0 | T, P3 |
+| **Stalchild** (2) (built: 1.5x spawns, small ones 1.5x faster) | Fodder. | Spawn 1.5x as many, and walk faster. Big ones keep vanilla. | 1.5 / 1.0 | T, P3 |
 | **Poe** (4) and **Big Poe** (field) (built: no lock-on while see-through except with the Prism Lens, lobbed lantern flames; Big Poes only jink from charged shots) | They go transparent, but lock-on still finds them. | 1. Turns invisible to the lock-on while transparent, with the Prism Lens showing it. 2. Throws lantern fireballs (`EnFdFire`) from range. 3. **Big Poes:** keep them catchable on horseback (rando checks); only their dodging changes. | 1.3 / 1.3 | B, N, P2 |
 | **Poe Sisters** (10) | Decoys and spins are built for melee. | Meg's decoys appear 1.5x faster and move between spins. Each sister fires lantern flames between spin attacks instead of only spinning in. | 1.3 / 1.4 | B, N, P2 |
 
@@ -96,44 +96,44 @@ These carry most of the per-enemy changes, so the tables below lean on them.
 | Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
 |---|---|---|---|---|
 | **Octorok** (1; two shots in the mod; built) | It loses every trade at range. | Rocks 1.5x faster and leading her (G6); a 3-rock burst beyond 400 units. It submerges while she charges, so charged shots miss. Parried rocks still kill it. | – / 1.5 | B, P2 |
-| **Mad Scrub** | Hides slowly; nuts are slow and straight. | It ducks as soon as she aims at it (locked on or in first person). Nuts 1.5x faster and leading her, in 2-shot volleys. Beam hits on the flower bounce off while it's hidden. The reflected nut, missiles and bombs stay the kills. | – / 1.5 | D, B, P3 |
-| **Business and Hint Scrubs** | They're rando shop and hint checks. | Only make their nuts faster, so catching them stays simple. | – / 1.2 | B, P3 |
-| **Deku Baba** (2), **Big Deku Baba** (4) | She shoots them from outside their reach. | Big Babas lunge 1.5x farther and recover 2x faster. If she lingers just outside their reach, they spit a Deku nut. | – / 2.0 | B, N, P3 |
+| **Mad Scrub** (built: ducks when aimed at but must rise to fire within 2 s; hidden flower duds beams) | Hides slowly; nuts are slow and straight. | It ducks as soon as she aims at it (locked on or in first person). Nuts 1.5x faster and leading her, in 2-shot volleys. Beam hits on the flower bounce off while it's hidden. The reflected nut, missiles and bombs stay the kills. | – / 1.5 | D, B, P3 |
+| **Business and Hint Scrubs** (built: nuts 1.2x only) | They're rando shop and hint checks. | Only make their nuts faster, so catching them stays simple. | – / 1.2 | B, P3 |
+| **Deku Baba** (2), **Big Deku Baba** (4) (built for Big Babas: 1.5x lunge, 2x recovery, spits nuts) | She shoots them from outside their reach. | Big Babas lunge 1.5x farther and recover 2x faster. If she lingers just outside their reach, they spit a Deku nut. | – / 2.0 | B, N, P3 |
 | **Withered Baba** (1) | Fodder. | None. | – | P3 |
 | **Peahat** (6) and **larvae** (built: blades deflect uncharged shots while spinning; it lands to rest after 10 s, when any shot hurts) | Slow to engage; larvae drift. | The spinning blades reflect beams (no damage); charged shots and missiles get through the blades. Larvae 2x faster, and they swarm in threes. It hunts within 2x the range. | 1.3 / 1.5 | D, B, P2 |
-| **Anubis** | It mirrors her movement, and its fire is slow. | Fireballs 1.5x faster and leading her. It mirrors her sideways movement more tightly. Fire Beam stays the kill. | 1.3 / 1.5 | B, T, P3 |
-| **Arwing** | Lasers are slow. | Lasers 1.5x faster, and it strafes in passes. | 1.3 / 1.5 | B, T, P3 |
+| **Anubis** (built: fires back when she shoots, since vanilla only answered sword swings; tighter mirroring) | It mirrors her movement, and its fire is slow. | Fireballs 1.5x faster and leading her. It mirrors her sideways movement more tightly. Fire Beam stays the kill. | 1.3 / 1.5 | B, T, P3 |
+| **Arwing** (built: strafing passes) | Lasers are slow. | Lasers 1.5x faster, and it strafes in passes. | 1.3 / 1.5 | B, T, P3 |
 
 ## Flyers and jumpers
 
 | Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
 |---|---|---|---|---|
 | **Keese, Fire Keese, Ice Keese** (1; built: 3x flight speed, a short rebound after hitting her, and vanilla's burn and freeze already work on her) | Lock-on kills them as they flutter in. | Dives are faster, from farther, and staggered when several are around. They barrel-roll out of the lock-on once per approach. **Fire Keese:** a burn that does damage over time, or briefly heats the cannon and blocks firing (Samus has no Deku Shield to burn). **Ice Keese:** freeze her, as vanilla does. | 1.5 / 1.5 | B, T, P2 |
-| **Guay** (1) | Fodder. | Flocks of 3 diving together. | 1.5 / 1.5 | T, P3 |
+| **Guay** (1) (built: a diving Guay brings up to 2 flockmates) | Fodder. | Flocks of 3 diving together. | 1.5 / 1.5 | T, P3 |
 | **Tektite, red** (2), **blue** (4) (built) | Their hops are predictable. | Hops lead her landing spot and chain 1.5x faster. They leap at her when she's midair (G7). Blue ones skate faster on water. | 1.6 / 1.5 | B, T, P2 |
 | **Bubble, blue/green** (1) | The curse is built around the sword. | **Check whether the curse stops the cannon; if not, make it.** The curse should block firing for its duration, the Samus version of "no sword". They swoop at her. | 1.4 / 1.0 | B, P2 |
-| **Bubble, red and white (fire and ice)** (4) | Slow bouncing. | Bounce 1.5x faster and toward her. Fire sets her burning, ice freezes her. | 1.5 / 1.0 | T, P3 |
-| **Bubble, flying skull** | Fodder. | Swoops faster. | 1.5 / 1.0 | T, P3 |
-| **Stinger, land and water** (2) | Slow dives. | Dives 1.5x faster and from farther, and leads her. | 1.5 / 1.5 | T, P3 |
+| **Bubble, red and white (fire and ice)** (4) (built: red bounces 1.5x at her landing spot; white flies 1.5x, swoops, freezes) | Slow bouncing. | Bounce 1.5x faster and toward her. Fire sets her burning, ice freezes her. | 1.5 / 1.0 | T, P3 |
+| **Bubble, flying skull** (built: blue charges and green orbits 1.5x; OoT has no Bubble curse) | Fodder. | Swoops faster. | 1.5 / 1.0 | T, P3 |
+| **Stinger, land and water** (2) (built: 1.5x ranges and attack speed, leading her) | Slow dives. | Dives 1.5x faster and from farther, and leads her. | 1.5 / 1.5 | T, P3 |
 
 ## Water, Jabu-Jabu and dungeon creatures
 
 | Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
 |---|---|---|---|---|
 | **Biri** (1), **Bari** (2) (built: charge in turns; beams fizzle while charged; an arc within 150 after a wind-up; the split is 1.5x faster) | The shock only hurts on touch, and she never touches them. | While charged up, they arc to her within about 150 units (a ranged zap), and beams fizzle on them. Between charges they're vulnerable. Bari splits into its Biri 1.5x faster. | 1.5 / 1.5 | D, B, P2 |
-| **Tailpasaran** | Only the tail tip can be hurt; slow. | 1.5x faster; a short spark burst from the head. | 1.5 / 1.3 | B, T, P3 |
-| **Shabom** (Jabu bubbles) | Fodder. | Drifts toward her 1.5x faster. | 1.5 / 1.0 | T, P3 |
-| **Jabu tentacles** (Bx, Ba) | Scripted hazards. | Speed only. | 1.3 / 1.3 | T, P3 |
+| **Tailpasaran** (built: 1.5x, spark burst within 100) | Only the tail tip can be hurt; slow. | 1.5x faster; a short spark burst from the head. | 1.5 / 1.3 | B, T, P3 |
+| **Shabom** (Jabu bubbles) (built: homes in at 1.5x) | Fodder. | Drifts toward her 1.5x faster. | 1.5 / 1.0 | T, P3 |
+| **Jabu tentacles** (Bx, Ba) (built: tentacles 1.3x; pillars never move) | Scripted hazards. | Speed only. | 1.3 / 1.3 | T, P3 |
 | **Big Octo** (mini-boss; 4; built: back hits from any Samus shot now hurt it, which they didn't before; missiles 2x to the back; 2x turning with a rock barrage) | Back-only weak point; she can shoot it from across the arena. | Turns to face her 2x faster. It spits a rock barrage forward while turning. Missiles to the back do double damage. | 1.3 / 1.5 | B, N, P2 |
-| **Shell Blade** (2) | Vulnerable only when open; slow. | Snaps toward her 1.5x faster. | 1.5 / 1.5 | T, P3 |
-| **Spike (water spiked balls)** (2) | Slow roll. | Rolls 1.5x faster and toward her. | 1.5 / 1.3 | T, P3 |
-| **Freezard** (6) | Breath range is short; it doesn't move. | Breath range 1.5x; it slides toward her. When shattered, its shards fly outward as hazards. Fire Beam stays the kill. | – / 1.5 | B, T, P3 |
-| **Torch Slug** (6) | Slow. | 1.5x faster; its fire trail lasts longer. | 1.5 / 1.0 | T, P3 |
-| **Baby Dodongo** (1) | Slow, and it blows up harmlessly at range. | 2x faster, with a lunge from about 150 units. Its explosion radius is 1.5x. | 2.0 / 1.0 | T, B, P3 |
-| **Gohma larva and eggs** (2) | Slow hatching. | Eggs hatch 1.5x faster, and larvae jump at her. | 1.5 / 1.5 | T, P3 |
+| **Shell Blade** (2) (built: 1.5x lunges that re-aim) | Vulnerable only when open; slow. | Snaps toward her 1.5x faster. | 1.5 / 1.5 | T, P3 |
+| **Spike (water spiked balls)** (2) (built: 1.5x roll and turning) | Slow roll. | Rolls 1.5x faster and toward her. | 1.5 / 1.3 | T, P3 |
+| **Freezard** (6) (built: 1.5x breath, slides, shatter shards; the Power Beam now hurts it, which it didn't before) | Breath range is short; it doesn't move. | Breath range 1.5x; it slides toward her. When shattered, its shards fly outward as hazards. Fire Beam stays the kill. | – / 1.5 | B, T, P3 |
+| **Torch Slug** (6) (built: 1.5x crawl, burning trail) | Slow. | 1.5x faster; its fire trail lasts longer. | 1.5 / 1.0 | T, P3 |
+| **Baby Dodongo** (1) (built: 2x crawl, lunge from 40–150, blast 120) | Slow, and it blows up harmlessly at range. | 2x faster, with a lunge from about 150 units. Its explosion radius is 1.5x. | 2.0 / 1.0 | T, B, P3 |
+| **Gohma larva and eggs** (2) (built: faster hatch, crouch and aimed leap) | Slow hatching. | Eggs hatch 1.5x faster, and larvae jump at her. | 1.5 / 1.5 | T, P3 |
 | **Leever** (4), **Big Leever** (20) (built: burrows after 0.5 s of lock-on and comes up behind her, 5 s cooldown; groups of 4–5, Wasteland 3) | Slow chase. | Burrows when she locks on and resurfaces near her (behind her if possible). Spawns in larger groups. The existing Leever slider stays. | 1.4 / 1.3 | B, T, P2 |
 | **Flare Dancer** (24) and **core** (8) (built: beams now reach it; Ice Beam or a charged shot douses it, or four quick Power Beam hits; Fire Beam feeds it; 1.5x dash and fire reach) | Its fire spreads slowly; the core is slow to flee. | Fire pillars spread 1.5x wider and it dashes 1.5x faster. The core flees faster and re-ignites 1.5x sooner. The Ice Beam puts out its flames (a Metroid weakness), as an alternative to the grapple. | 1.5 / 1.5 | D, B, P2 |
-| **Skulltula** (2), **Skullwalltula** (1) | The shell rule already exists in the mod. | Drops down 1.5x faster. Skullwalltulas drop onto her when she passes beneath them. Gold Skulltulas are unchanged (tokens). | 1.5 / 1.5 | B, T, P3 |
+| **Skulltula** (2), **Skullwalltula** (1) (built: faster drop; Skullwalltulas fall onto her) | The shell rule already exists in the mod. | Drops down 1.5x faster. Skullwalltulas drop onto her when she passes beneath them. Gold Skulltulas are unchanged (tokens). | 1.5 / 1.5 | B, T, P3 |
 
 ## Hazards
 
