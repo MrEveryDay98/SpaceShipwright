@@ -5,6 +5,7 @@
  */
 
 #include "z_en_bx.h"
+#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "objects/object_bxa/object_bxa.h"
 #include "soh/frame_interpolation.h"
 
@@ -152,7 +153,13 @@ void EnBx_Update(Actor* thisx, PlayState* play) {
                     player->invincibilityTimer = 0;
                 } else {
                     player->invincibilityTimer = 0;
-                    play->damagePlayer(play, -4);
+                    {
+                        f32 damage = 4.0f;
+
+                        if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor, &damage)) {
+                            play->damagePlayer(play, -(s32)damage);
+                        }
+                    }
                 }
             }
             Actor_SetPlayerKnockbackLargeNoDamage(play, &this->actor, 6.0f, tmp32, 6.0f);

@@ -642,3 +642,48 @@ Open questions for later: whether the credits roll after our ending, and whether
   - **Ganondorf's rise:** Link draws his sword as Ganondorf floats out of the rubble (state 14 at 20, player cutscene action 0x1E), which left Samus holding an invisible one. A new VB, `VB_GANON_INTRO_DRAW_SWORD`, guards that cue; as Samus it's skipped. Instead she raises her cannon (the arm cannon's aim pose, from `OnPlayerUpdate`) and her upper body tracks Ganondorf's head, then Ganon's (`unk_1B8`), from that moment until Ganon lands and she takes her guard (state 22 at 215). The lean is clamped to about 67 degrees up or down and 90 degrees to either side.
   - **The parried blow:** when Ganon's swipe lands and the reflect sound plays, Samus does her parry swing at its in-play speed (16 frames). It replaces the cutscene's guard pose, which only plays its animation on. When the swing ends she eases (8-frame morph) into her looping standing idle until the fight gives her control, instead of freezing on its last frame.
   - **The light sword fades in:** the phantom Master Sword no longer shows while Ganon waits for the final blow. It fades in over the first 20 frames of the final blow, whole by the first strike.
+
+## Enemy difficulty for Samus (planned, user direction 2026-12-11)
+
+Samus's own tuning stays as it is; OoT's enemies are built for close combat and fall to her at range, so the enemies get tougher. It's an on-by-default setting under Playable Samus that does nothing as Link.
+
+- **Per-enemy table, by actor id:** health multiplier and notice range, so enemies engage from farther away. It's data, so it carries into the later full game.
+- **Counters to range, one enemy family at a time:**
+  - Lizalfos, Dinolfos and Wolfos dodge when aimed at.
+  - Stalfos and Iron Knuckles block shots from the front.
+  - Melee enemies close faster once she locks on.
+  - Enemies that already shoot or throw fire more often and from farther.
+- **Encounters:** more enemies, or waves, in rooms that stay trivial after that.
+- **Randomizer:** don't make any check need an item logic doesn't expect.
+- **Per-enemy balance sheet (user request, 2026-12-11):** [ENEMY_BALANCE.md](ENEMY_BALANCE.md) recommends changes for every enemy and the bosses. It starts with shared rules: a Samus damage rules table (armored, weak side, per-weapon multipliers), poise against stun-locks, Turn Speed and Notice Range sliders, Ice Beam rules, and projectile leading. It also gives a randomizer-safe route for each new immunity, Enemy Tuning values to try now, and a build order.
+- **Enemy Armor and Poise (G1 and G2 of the sheet, user request, 2026-12-11):** `SamusDamageRules.cpp`, a Playable Samus checkbox, on by default.
+  - **Where it runs:** at the end of `FilterMissileHits` (`SamusMissileHits.cpp`), the `ShouldActorUpdate` pass just before each enemy's update. It's one handler, so it always sees the super missile damage and the beam scaling done in the player's update. The shared collider walker moved to `SamusColliders.h`.
+  - **Rules table:** per actor id (and optionally params). Each entry has:
+    - a damage multiplier per Samus weapon: uncharged beam, charged beam, missile, Super Missile, bomb, Power Bomb, and body (Screw Attack or Speed Booster), told apart by the attacking actor;
+    - a front guard: the weapons it covers and a multiplier for them, where 0 ricochets with a metal hit mark and the dud-shot sound;
+    - a poise count.
+  - **The guard** covers shots within 0x2800 of straight on, measured against the enemy's facing, so sides and backs stay open. That keeps every enemy beatable with the Power Beam alone, which logic counts as a sword.
+  - **Poise:** an enemy with poise N takes N uncharged beam hits in a row without seeing them (`AC_HIT` and `BUMP_HIT` cleared, red flash). Their damage is stored, and the next hit that gets through carries all of it, so the enemy's own code still applies every point of damage and its health thresholds still fire. A hit that would be lethal always gets through. Poise recovers after 2 seconds without hits; the stored damage waits.
+  - **First entries:**
+    - Iron Knuckle: guards uncharged beams; missiles and bombs do 2x; poise 4.
+    - Stalfos: guards uncharged beams; poise 3.
+    - Armos (enemy): guards all beams.
+    - Dodongo: halves beams from the front; poise 2.
+    - Poise only: Dinolfos 3, Lizalfos 2, Wolfos 2, Gerudo fighter 3, club Moblin 3, ReDead and Gibdo 3, Dead Hand 3, Like Like 2.
+  - **Not covered:** frozen enemies take hits through `SamusFreeze.cpp`, so a frozen Stalfos can be shot from the front (G5 will handle it). A halved 1-damage hit still does 1.
+- **Enemy Tuning, ported here (user request, 2026-12-11):** brought over from the user's Shipwright fork (its PR #5), with the review's fixes. It's a general setting, not Samus-only, on a new Enhancements > Enemy Tuning page: Speed, Attack Speed, Base Damage and Damage for 60 listed enemies, plus fallback settings for the rest.
+  - **One VB:** `VB_DEAL_ATTACK_DAMAGE` (victim, attacker, `f32*` damage), placed alphabetically. It's called where a collider hit adds its damage (`CollisionCheck_ApplyDamage`) and at each enemy that damages the player directly: Shabom (`En_Bubble`), Jabu-Jabu's electrified tentacles (`En_Bx`), Floormaster, Moblins (3 sites), ReDead/Gibdo (2), Skulltula, spike trap, plus the fork's misses, Iron Knuckle's axe and `En_Part` (credited to its parent enemy). A false result deals no damage, and the collider total is clamped so a raised hit can't wrap the u8.
+  - **Fixed:**
+    - **Base Damage scales instead of replacing.** It scales all of an enemy's attacks by the ratio to its main attack, and only once moved, so the defaults are vanilla: Stalfos's 32 jump slash, Freezard's 0-damage touch and Floormaster's 8 ticks are no longer changed.
+    - **Flare Dancer core's default is 4.**
+    - **Speed's extra steps stop at walls and ledges.** Each one line-tests for walls 20 units up and, for grounded enemies, won't drop more than 40.
+    - **Lookups by actor id** instead of a scan.
+    - **"Dark Nut" relabelled "Iron Knuckle".**
+  - **With Samus's damage systems:**
+    - **Knockback damage is hooked too.** The VB is also called in `Actor_SetPlayerKnockback`, which carries knockback damage. That covers Samus's contact damage (`SamusContactDamage.cpp`), so an enemy's Base Damage and Damage settings scale its touch, from 8 by the same ratio as its attacks, and the fallback scales the rest. It also covers enemies that hurt through knockback (attacking Cuccos, whose default is corrected to 16; Like Likes; King Dodongo's fire), which the fork missed. Enemies with no attack of their own (scrubs, Wallmaster, Dead Hand's hands) are marked "contact only": their settings scale only Samus's touch.
+    - **Variance still comes last.** The damage variance (`SamusDamage.cpp`, `OnPlayerHealthChange`) applies after tuning, so it varies the tuned hit, keeping its rules: hits under 4 stay exact, and a hit never drops below half or more than doubles. The Base Damage tooltip says hits vary as Samus.
+    - **Speed and Attack Speed are skipped for:**
+      - Mod-made actors (ids past `ACTOR_ID_MAX`), so the Metroid larva's drain, a fixed 4 every 20 of its updates, isn't sped up.
+      - Enemies Samus has frozen (`freezeTimer`).
+      - Fire rocks and their spawner, which Hyper Enemies excludes because they break when updated off-cycle. The ported code had let these through whenever they were listed. Their Speed sliders do nothing; only their damage settings apply.
+  - **Menu (user request, 2026-12-11):** each listed enemy is a collapsed header (a custom widget drawing `ImGui::CollapsingHeader` with the four sliders inside), marked "(changed)" when any of its settings is off its default. The table is back in alphabetical order; Iron Knuckle had kept the fork's "Dark Nut" slot, so it was out of place.

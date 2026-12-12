@@ -1,0 +1,180 @@
+# Enemy balance sheet for Playable Samus
+
+These are recommended changes for each OoT enemy, so that fights against Samus are as tense as fights against Link. Samus's own tuning stays as it is (user direction, 2026-12-11). Everything here applies only while Playable Samus is on; Link's game is unchanged.
+
+## Why the enemies are easy
+
+Samus's damage output isn't the problem. OoT logic runs at 20 frames a second, and the Power Beam fires every 8 frames, which is 2.5 shots a second. Each shot does half the Master Sword's damage until she absorbs its power, then full damage. That is about what a sword does.
+
+**What breaks the fights:**
+
+1. **Range and safety.** A shot flies 40 units a frame for 20 frames, so about 800 units (farther with the Long Beam). Most enemies only threaten within 100–200 units, walk slowly toward her, and turn slowly.
+2. **Perfect aim.** While locked on, every shot goes to the target's focus point, so dodging enemies (Lizalfos, Stalfos, Wolfos) are hit anyway.
+3. **Guards that read the sword.** Enemies that block (Stalfos, Wolfos, Lizalfos, Gerudo fighters, Dark Link) mostly react to the player's sword swing. A shot isn't a swing, so it lands.
+4. **Stun-lock.** Most enemies flinch on every hit, so a stream of shots keeps interrupting their attacks.
+5. **Height.** Spin jumps and the Space Jump take her out of reach of nearly every ground melee attack.
+6. **Ice Beam.** It freezes almost anything, and a frozen enemy at zero health shatters, so whole fights end in a freeze and one more shot.
+
+So the levers are closing speed, awareness, guards, ranged threats and poise, more than health or damage.
+
+## Legend
+
+**Tags (how much work):**
+- **T:** can be tried today on the Enemy Tuning page (Speed, Attack Speed, Base Damage, Damage).
+- **D:** a Samus damage rule. This is mod-side data read where her shot hits are already rewritten (`ProcessShotHits` in `SamusBeam.cpp`), with no decomp edits.
+- **B:** a behavior change to the enemy. Most can be done from `OnActorUpdate` or `ShouldActorUpdate` by steering yaw, velocity or the action state. Some need a new VB at the decision point in the enemy's `.c` file.
+- **N:** a new attack, made by spawning an existing projectile actor from the mod: Deku nut `EnNutsball`, `EnSkjneedle`, `EnAnubiceFire`, `EnFdFire`, `EnBdfire`, `EnFhgFire` or `EnArrow`.
+
+**Priority:**
+- **P1:** common, or a duel the game is built around.
+- **P2:** worth doing.
+- **P3:** polish.
+
+**HP** is the vanilla health. Nearly every enemy takes 2 from a Master Sword slash, so early on a Power Beam needs about **HP** shots, and **HP / 2** after the Master Sword power.
+
+**Try now** gives Enemy Tuning values to test before any code: Speed / Attack Speed. Leave Damage at 1x unless it says otherwise.
+
+## Global rules (do these first)
+
+These carry most of the per-enemy changes, so the tables below lean on them.
+
+| # | Rule | What it does | Tags |
+|---|---|---|---|
+| G1 | **Samus damage rules table** (built, first entries) | A per-enemy table next to `EnemyTuningTable`: a damage multiplier per Samus weapon (Power, Charged, Missile, Super, Ice, Fire, Light, Bomb, Power Bomb, Screw Attack, Speed Booster), plus an **armored** flag (no damage, a ricochet spark and a "tink") and a **weak side** (front, back or none, compared against the shot's direction). Nearly every "immune to X" or "weak from behind" below is a row in this table. It's data, so it carries into the full Metroid game. | D, P1 |
+| G2 | **Poise** (built, for every attack state) | Uncharged beam hits on an enemy that's mid-attack take health quietly: clear `AC_HIT`, subtract the health, flash the color filter. The enemy only sees the hit when it's lethal, a charged shot, a missile or a bomb, or after N beam hits (per-enemy poise). `WoundOctorok` already uses this pattern. It ends stun-locks without making anything tankier. | D, P1 |
+| G3 | **Turn Speed and Notice Range sliders** | Two more Enemy Tuning sliders. Turn Speed adds a yaw step toward Samus after the enemy's update. Notice Range scales `xzDistToPlayer` down in `ShouldActorUpdate`, only while the enemy is idle or patrolling, so it engages from farther. Scaling it during attacks would make enemies swing at air. | T, B, P1 |
+| G4 | **Alert when shot** | An enemy shot from beyond its notice range turns and comes for her (or takes cover, for shooters) instead of standing still or wandering. | B, P1 |
+| G5 | **Ice Beam rules (Metroid style)** | Freezing takes 1 hit for small enemies, 2 for medium and 3 for heavy, and heavy enemies freeze for half as long. A frozen enemy shatters only to a missile, Super Missile, charged shot or bomb. Power Beam hits on a frozen enemy deal normal damage and don't shatter it. | D, P1 |
+| G6 | **Projectiles lead their target** | Enemy projectiles aim where Samus will be (her velocity times the flight time, capped) and fly about 1.5x faster. She moves much faster than Link, especially boosting. | B, P2 |
+| G7 | **Anti-air** | Ground enemies that lose her to a jump wait under her landing point instead of losing interest. Jumpers (Tektites, Lizalfos, Stalfos) can leap at her in the air. | B, P2 |
+| G8 | **Dodge on charge** | Agile enemies read Samus's charge (the charge orb is out) and sidestep or backflip when the shot is released. Uncharged shots still connect, which rewards mixing them in. | B, P2 |
+| G9 | **Energy economy** | Weak enemies drop energy less often, so chip damage adds up over a dungeon. This is tuning in `SamusPickup.cpp`, not enemies. | D, P3 |
+
+**Randomizer safety (applies to every row):** logic says which items beat each enemy, and the Power Beam stands in for the sword. So "immune to the Power Beam" must always leave an item-free way through: a weak side, a window after its attack, or parry and counter. Otherwise a seed could ask Samus to beat an enemy she can't hurt. Each row below that adds an immunity names its item-free route.
+
+## Armored and heavy enemies
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **Iron Knuckle** (30) | Walks slowly, turns slowly, and its axe only reaches about 120 units. She can back-pedal and shoot it all fight. | 1. **Armor ignores the Power Beam** (ricochet), uncharged or not. Charged shots, missiles, Super Missiles, bombs and the Screw Attack break armor pieces. 2. **Rando-safe route:** the back has no armor plate, so Power Beam hits from behind, or during the recovery after its overhead swing buries the axe, do full damage. 3. **Turns about 3x faster**, and walks about 2x faster while armored, more once the armor is off (vanilla already speeds it up). 4. **Lunge:** every swing steps forward about 150 units, and the horizontal swipe sweeps it forward too. 5. **Ranged attack:** the overhead slam sends a ground shockwave along the floor toward her, like the club Moblin's, which she can jump. Or, every third attack, it throws the axe in a short boomerang arc. 6. **Poise:** only charged shots and explosives make it flinch. 7. **Parry:** a parried swing staggers it long enough for a few back shots. | 2.0 / 1.5 | D, B, N, P1 |
+| **Stalfos** (10) | It guards against sword swings, not shots, and its jump slash is short. | 1. **Raises its shield when Samus aims or fires from the front.** Front shots ricochet (G1 front-armored). Charged shots and missiles break the guard for 2 seconds. 2. **Rando-safe route:** sides and back take full damage, and so does the window after its jump slash. 3. **Gap-closer:** the jump slash starts from about 300 units and tracks her landing. 4. **Faster turning** while guarding, so circling it takes real speed (Speed Booster or Space Jump). 5. **Pairs:** in two-Stalfos rooms, one guards and advances while the other circles to flank. | 1.5 / 1.3 | D, B, P1 |
+| **Armos** (1) | Wakes only when touched, then hops slowly. One hit stuns it and it blows up. | Wakes when she comes within about 300 units, or when shot. Hops 1.5x faster and steers toward her. Its stone front ignores the beam; the back and explosives work. | 1.5 / 1.5 | D, B, P3 |
+| **Beamos** (1 or 2) | Its laser is short and slow to track. Missiles kill it outright. | Laser range 2x; it tracks continuously while she's in line of sight. Its eye is armored to everything except explosives (vanilla) and charged shots. Bombs stay the intended kill. | – / 1.5 | D, B, P3 |
+| **Dodongo** (4) | It turns slowly, and its fire breath has short reach. | Breath range 1.5x, and it sweeps. Turns 2x faster. Its hide resists the beam (half damage); the mouth (bombs or missiles into it while it breathes) and the tail take full damage. | 1.3 / 1.3 | D, B, P2 |
+| **Moblin, spear** (2) | Charges in a straight line that she sidesteps, and has no ranged attack. | The charge keeps turning toward her (about 0x400 a frame). If she's more than about 500 units away it throws its spear: an `EnArrow`-style projectile with the spear model, or a reused arrow. Notice range 2x. | 1.5 / 1.3 | B, N, P2 |
+| **Moblin, club** (6) | Its slam's shockwave is the only threat, and it's slow. | Slam cadence 1.5x; the shockwave travels 2x as far. The club blocks frontal beam shots. Poise: only charged shots and explosives make it flinch. | 1.2 / 1.5 | D, B, P2 |
+
+## Agile fighters
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **Lizalfos** (6) and **Dinolfos** (12) | Their hop-dodges and shield guard answer sword swings. Lock-on shots hit them anyway. | 1. **Shield up against shots from the front** (front ricochet; charged shots break it), like Stalfos. 2. **Sidestep on charge** (G8), plus a hop-back when she fires a missile. 3. **Jump-in attack** from about 350 units. 4. **Lizalfos pairs:** one engages while the other circles behind her (vanilla only takes turns). 5. **Dinolfos:** fire breath range 2x and it sweeps; a tail spin when she's behind it. 6. **Anti-air:** they leap at her midair (G7). **Rando-safe:** sides and back, and the window after a jump attack. | 1.5 / 1.3 | D, B, P1 |
+| **Wolfos** (8) and **White Wolfos** | It guards against swings, not shots, and approaches by circling slowly. | 1. **Paws up against frontal shots** (ricochet); charged shots break the guard. 2. **Back weak point** (vanilla's intended kill), taking full damage. 3. **Pounce** from about 300 units that leads her movement. 4. **Circles 1.5x faster**, and keeps facing her while it circles. 5. **Packs:** wolfos in the same room come from opposite sides. 6. **Howl:** at low health it backs off and howls, and its packmates rush in. | 1.6 / 1.4 | D, B, P1 |
+| **Gerudo Fighter** (20) | A sword duelist with no answer to range. | 1. **Spins its scimitars to deflect frontal shots** (it already parries swords). 2. **Cartwheels** sideways when she charges (G8). 3. **Dash slash** from about 400 units. 4. **Rando-safe:** sides, back, and the recovery after its dash slash; parrying its slash stuns it. These fighters guard carpenters and Training Ground keys, so never make them missile-only. | 1.4 / 1.4 | D, B, P1 |
+| **Dark Link** | It mirrors a sword-user, and shots don't trigger its jump-on-blade tricks. | 1. **Reads Samus:** dodges every uncharged shot (backflip or sidestep). Charged shots, missiles, and shots during its own recovery land. 2. **Gets a ranged attack:** it fires sword beams, flat slash waves, using `EnFhgFire`-style movement with a slash model. Samus can parry them back. 3. **Space Jumps** after her. 4. **Mirror rule:** when she backs off, it backs off and fires; when she closes in, it closes in. That keeps the duel at her chosen range. | 1.4 / 1.5 | D, B, N, P1 |
+| **Skull Kid** (10, hostile only) | Its needles are slow and straight. | Needles fly 1.5x faster and lead her (G6), in 3-needle fans. It hops backward to keep its distance. | – / 1.5 | B, P3 |
+
+## Grabbers and undead
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **ReDead and Gibdo** (8) | The scream only works close up, and she shoots them before they reach her. Shots are already converted to sword slashes (`TakeShotAsSlash`). | 1. **Scream range 2x**, triggered by line of sight while she faces it, not only by proximity. 2. **Lunge grab:** a fast lurch from about 250 units. 3. **Poise:** uncharged shots don't stop the shamble. 4. **Group call:** killing one makes the others in the room scream (vanilla has them crouch over the body). 5. **Light Beam** stuns them as Sun's Song does. | 1.3 / 1.0 | D, B, P1 |
+| **Like Like** (4) | It only grabs on touch, and she never touches it. | 1. **Suction:** within about 250 units it pulls her toward its mouth, slowly, but enough to stop her standing still to shoot. 2. **Swallows shots:** beams make it bloat (no damage); missiles and charged shots hurt. **Rando-safe:** hitting the mouth while it pulls takes full beam damage. 3. **What it steals:** missiles (10–20) instead of a suit. Losing a suit to a Like Like is harsh, since the suits double as the tunics. | 1.5 / 1.0 | D, B, P2 |
+| **Dead Hand** (14 adult) and **hands** (8) | She shoots the head from across the room while it's walking. | 1. **Hides its head** (retracts into its body, ignoring shots) when she is beyond about 300 units. It only shows the head close up, the risk-reward of the original. 2. **Hands drag** her toward the centre when they grab. 3. **Hands re-emerge** 2x faster. **Rando-safe:** close-range shots work, so nothing beyond the beam is needed. | 1.5 / 1.5 | D, B, P2 |
+| **Wallmaster** (4) | Its fall is easy to outrun at her speed. | Its shadow tracks her with a lead and shrinks before the drop. The drop is 1.5x faster. In big rooms, two can be active at once. | – / 1.6 | B, T, P2 |
+| **Floormaster** (4) | Slow, and the split minis are slow. | Minis 1.5x faster, with a leap grab from about 200 units. The big one charges straight at her when it splits, and regrows 1.5x faster. | 1.5 / 1.3 | B, T, P2 |
+| **Stalchild** (2) | Fodder. | Spawn 1.5x as many, and walk faster. Big ones keep vanilla. | 1.5 / 1.0 | T, P3 |
+| **Poe** (4) and **Big Poe** (field) | They go transparent, but lock-on still finds them. | 1. Turns invisible to the lock-on while transparent, with the Prism Lens showing it. 2. Throws lantern fireballs (`EnFdFire`) from range. 3. **Big Poes:** keep them catchable on horseback (rando checks); only their dodging changes. | 1.3 / 1.3 | B, N, P2 |
+| **Poe Sisters** (10) | Decoys and spins are built for melee. | Meg's decoys appear 1.5x faster and move between spins. Each sister fires lantern flames between spin attacks instead of only spinning in. | 1.3 / 1.4 | B, N, P2 |
+
+## Shooters and stationary enemies
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **Octorok** (1; two shots in the mod) | It loses every trade at range. | Rocks 1.5x faster and leading her (G6); a 3-rock burst beyond 400 units. It submerges while she charges, so charged shots miss. Parried rocks still kill it. | – / 1.5 | B, P2 |
+| **Mad Scrub** | Hides slowly; nuts are slow and straight. | It ducks as soon as she aims at it (locked on or in first person). Nuts 1.5x faster and leading her, in 2-shot volleys. Beam hits on the flower bounce off while it's hidden. The reflected nut, missiles and bombs stay the kills. | – / 1.5 | D, B, P3 |
+| **Business and Hint Scrubs** | They're rando shop and hint checks. | Only make their nuts faster, so catching them stays simple. | – / 1.2 | B, P3 |
+| **Deku Baba** (2), **Big Deku Baba** (4) | She shoots them from outside their reach. | Big Babas lunge 1.5x farther and recover 2x faster. If she lingers just outside their reach, they spit a Deku nut. | – / 2.0 | B, N, P3 |
+| **Withered Baba** (1) | Fodder. | None. | – | P3 |
+| **Peahat** (6) and **larvae** | Slow to engage; larvae drift. | The spinning blades reflect beams (no damage); charged shots and missiles knock it down. Larvae 2x faster, and they swarm in threes. It hunts within 2x the range. | 1.3 / 1.5 | D, B, P2 |
+| **Anubis** | It mirrors her movement, and its fire is slow. | Fireballs 1.5x faster and leading her. It mirrors her sideways movement more tightly. Fire Beam stays the kill. | 1.3 / 1.5 | B, T, P3 |
+| **Arwing** | Lasers are slow. | Lasers 1.5x faster, and it strafes in passes. | 1.3 / 1.5 | B, T, P3 |
+
+## Flyers and jumpers
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **Keese, Fire Keese, Ice Keese** (1) | Lock-on kills them as they flutter in. | Dives are faster, from farther, and staggered when several are around. They barrel-roll out of the lock-on once per approach. **Fire Keese:** a burn that does damage over time, or briefly heats the cannon and blocks firing (Samus has no Deku Shield to burn). **Ice Keese:** freeze her, as vanilla does. | 1.5 / 1.5 | B, T, P2 |
+| **Guay** (1) | Fodder. | Flocks of 3 diving together. | 1.5 / 1.5 | T, P3 |
+| **Tektite, red** (2), **blue** (4) | Their hops are predictable. | Hops lead her landing spot and chain 1.5x faster. They leap at her when she's midair (G7). Blue ones skate faster on water. | 1.6 / 1.5 | B, T, P2 |
+| **Bubble, blue/green** (1) | The curse is built around the sword. | **Check whether the curse stops the cannon; if not, make it.** The curse should block firing for its duration, the Samus version of "no sword". They swoop at her. | 1.4 / 1.0 | B, P2 |
+| **Bubble, red and white (fire and ice)** (4) | Slow bouncing. | Bounce 1.5x faster and toward her. Fire sets her burning, ice freezes her. | 1.5 / 1.0 | T, P3 |
+| **Bubble, flying skull** | Fodder. | Swoops faster. | 1.5 / 1.0 | T, P3 |
+| **Stinger, land and water** (2) | Slow dives. | Dives 1.5x faster and from farther, and leads her. | 1.5 / 1.5 | T, P3 |
+
+## Water, Jabu-Jabu and dungeon creatures
+
+| Enemy (HP) | Problem as Samus | Recommended changes | Try now | Tags |
+|---|---|---|---|---|
+| **Biri** (1), **Bari** (2) | The shock only hurts on touch, and she never touches them. | While charged up, they arc to her within about 150 units (a ranged zap), and beams fizzle on them. Between charges they're vulnerable. Bari splits into its Biri 1.5x faster. | 1.5 / 1.5 | D, B, P2 |
+| **Tailpasaran** | Only the tail tip can be hurt; slow. | 1.5x faster; a short spark burst from the head. | 1.5 / 1.3 | B, T, P3 |
+| **Shabom** (Jabu bubbles) | Fodder. | Drifts toward her 1.5x faster. | 1.5 / 1.0 | T, P3 |
+| **Jabu tentacles** (Bx, Ba) | Scripted hazards. | Speed only. | 1.3 / 1.3 | T, P3 |
+| **Big Octo** (mini-boss) | Back-only weak point; she can shoot it from across the arena. | Turns to face her 2x faster. It spits a rock barrage forward while turning. A missile to the back causes a long stun. | 1.3 / 1.5 | B, N, P2 |
+| **Shell Blade** (2) | Vulnerable only when open; slow. | Snaps toward her 1.5x faster. | 1.5 / 1.5 | T, P3 |
+| **Spike (water spiked balls)** (2) | Slow roll. | Rolls 1.5x faster and toward her. | 1.5 / 1.3 | T, P3 |
+| **Freezard** (6) | Breath range is short; it doesn't move. | Breath range 1.5x; it slides toward her. When shattered, its shards fly outward as hazards. Fire Beam stays the kill. | – / 1.5 | B, T, P3 |
+| **Torch Slug** (6) | Slow. | 1.5x faster; its fire trail lasts longer. | 1.5 / 1.0 | T, P3 |
+| **Baby Dodongo** (1) | Slow, and it blows up harmlessly at range. | 2x faster, with a lunge from about 150 units. Its explosion radius is 1.5x. | 2.0 / 1.0 | T, B, P3 |
+| **Gohma larva and eggs** (2) | Slow hatching. | Eggs hatch 1.5x faster, and larvae jump at her. | 1.5 / 1.5 | T, P3 |
+| **Leever** (4), **Big Leever** (20) | Slow chase. | Burrows when she locks on and resurfaces near her (behind her if possible). Spawns in larger groups. The existing Leever slider stays. | 1.4 / 1.3 | B, T, P2 |
+| **Flare Dancer** (24) and **core** (8) | Its fire spreads slowly; the core is slow to flee. | Fire pillars spread 1.5x wider and it dashes 1.5x faster. The core flees faster and re-ignites 1.5x sooner. The Ice Beam puts out its flames (a Metroid weakness), as an alternative to the grapple. | 1.5 / 1.5 | D, B, P2 |
+| **Skulltula** (2), **Skullwalltula** (1) | The shell rule already exists in the mod. | Drops down 1.5x faster. Skullwalltulas drop onto her when she passes beneath them. Gold Skulltulas are unchanged (tokens). | 1.5 / 1.5 | B, T, P3 |
+
+## Hazards
+
+These are only Enemy Tuning values; no behavior changes.
+
+| Hazard | Recommended |
+|---|---|
+| Flying floor tiles and pots | Launch toward her predicted position (G6). Speed 1.5. |
+| Blade traps, spike traps | Speed 1.3–1.5 where they're room obstacles, not puzzles. |
+| Falling rocks, Death Mountain fire rocks | Damage only; their Speed is skipped. |
+| Attacking Cuccos | No change. They already scale with Base Damage. |
+
+## Bosses (notes, tune after the enemies)
+
+Bosses are scripted, so these are cadence and window changes, not new AI.
+
+| Boss | Recommended |
+|---|---|
+| **Gohma** | The eye stays open for a shorter time. Only charged shots or missiles to the eye stun her; uncharged shots chip. More larvae, and she climbs faster. |
+| **King Dodongo** | Rolls 1.3x faster and sweeps his fire breath. Bombs and missiles into the mouth stay the method (`SamusBombs.cpp` handles the inhale). |
+| **Barinade** | The Biri orbit is faster, and the body sends electric arcs at range between phases. |
+| **Phantom Ganon** | Painting phase: shorter windows and more fake-outs. Tennis: the ball speeds up with each volley, and later he fires spreads of three. |
+| **Volvagia** | More rock rain, and he moves between holes faster. Missile drops on stun stay. |
+| **Morpha** | More tentacles, and they move faster. The nucleus only takes damage after a grapple pull. |
+| **Bongo Bongo** | Hands slam 1.3x faster. The eye's open window is shorter. |
+| **Twinrova** | Faster attack cadence; the combined phase alternates fire and ice blasts more often. |
+| **Ganondorf** | The ball volleys speed up, plus a spread attack. |
+| **Ganon** | Already reworked; only cadence. |
+
+## Suggested build order
+
+1. **G1 damage rules table and G2 poise.** Together they cover about half of the rows (every armored, weak side and poise item).
+2. **G3 Turn Speed and Notice Range sliders, and G4 alert when shot.** These are cheap and apply to every listed enemy.
+3. **P1 behaviors:**
+   - Iron Knuckle
+   - Stalfos
+   - Lizalfos and Dinolfos
+   - Wolfos
+   - Gerudo Fighter
+   - ReDead
+   - Dark Link
+4. **G5 Ice Beam rules.**
+5. **G6 projectile leading,** then the new ranged attacks (N tags).
+6. **P2 and P3 rows,** then bosses.
+
+**After each step:**
+- Recheck the randomizer-safe route for any enemy that got an immunity.
+- Play one room of each changed enemy as Link, to confirm nothing changed for him.

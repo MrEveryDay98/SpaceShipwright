@@ -5,6 +5,7 @@
  */
 
 #include "z_en_part.h"
+#include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "objects/object_tite/object_tite.h"
 #include "objects/object_ik/object_ik.h"
 
@@ -190,7 +191,14 @@ void func_80ACE5C8(EnPart* this, PlayState* play) {
                     player->invincibilityTimer = 0;
                 } else {
                     player->invincibilityTimer = 0;
-                    play->damagePlayer(play, -8);
+                    {
+                        f32 damage = 8.0f;
+
+                        if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, this->actor.parent,
+                                                  &damage)) {
+                            play->damagePlayer(play, -(s32)damage);
+                        }
+                    }
                 }
             }
             Actor_SetPlayerKnockbackLargeNoDamage(play, this->actor.parent,

@@ -116,9 +116,11 @@ u32 func_809CBCEC(EnBubble* this) {
 }
 
 void EnBubble_DamagePlayer(EnBubble* this, PlayState* play) {
-    s32 damage = -this->colliderSphere.elements[0].info.toucher.damage;
+    f32 damage = this->colliderSphere.elements[0].info.toucher.damage;
 
-    play->damagePlayer(play, damage);
+    if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &GET_PLAYER(play)->actor, &this->actor, &damage)) {
+        play->damagePlayer(play, -(s32)damage);
+    }
     Actor_SetPlayerKnockbackSmallNoDamage(play, &this->actor, 6.0f, this->actor.yawTowardsPlayer, 6.0f);
 }
 

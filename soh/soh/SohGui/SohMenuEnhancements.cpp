@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFinalBattle.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSfxSetup.h"
+#include "soh/Enhancements/Difficulty/EnemyTuningTable.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
 #include <soh/Enhancements/game-interactor/GameInteractor.h>
 #include <soh/OTRGlobals.h>
@@ -17,6 +18,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <soh/ResourceManagerHelpers.h>
 #include "soh/ShipInit.hpp"
+#include "soh/SohGui/SohGui.hpp"
+#include "soh/SohGui/UIWidgets.hpp"
 
 extern "C" {
 #include "functions.h"
@@ -195,6 +198,58 @@ static WidgetFunc HideQuestPreFunc(Quest quest) {
             info.options->disabledTooltip = "At least one quest type must remain visible.";
         }
     };
+}
+
+// Collapsed by default, and marked when any of the enemy's settings differs from its default.
+static void DrawEnemyTuningEntry(const EnemyTuningEntry& entry) {
+    const bool changed = (CVarGetFloat(entry.speedCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetFloat(entry.attackSpeedCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetFloat(entry.damageCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetInteger(entry.baseDamageCvarName.c_str(), entry.defaultDamage) != entry.defaultDamage);
+    // "###<key>" keeps the header's ID the same whether or not it's marked.
+    const std::string header = std::string(entry.displayName) + (changed ? " (changed)" : "") + "###" + entry.key;
+    if (!ImGui::CollapsingHeader(header.c_str())) {
+        return;
+    }
+    ImGui::PushID(entry.key);
+    UIWidgets::CVarSliderFloat("Speed: %.2fx", entry.speedCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(1.0f)
+                                   .Max(3.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("How fast this enemy moves."));
+    UIWidgets::CVarSliderFloat("Attack Speed: %.2fx", entry.attackSpeedCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(1.0f)
+                                   .Max(3.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("How fast this enemy's attacks and other actions play out. It doesn't "
+                                            "change how often it attacks."));
+    UIWidgets::CVarSliderInt("Base Damage: %d", entry.baseDamageCvarName.c_str(),
+                             UIWidgets::IntSliderOptions()
+                                 .Min(1)
+                                 .Max(255)
+                                 .DefaultValue(entry.defaultDamage)
+                                 .Format("%d")
+                                 .Color(THEME_COLOR)
+                                 .Tooltip("The damage of this enemy's main attack, in sixteenths of a heart; its other "
+                                          "attacks, and Playable Samus's contact damage, scale with it. As Samus, "
+                                          "each hit also varies randomly. Default: " +
+                                          std::to_string(entry.defaultDamage) + "."));
+    UIWidgets::CVarSliderFloat("Damage: %.2fx", entry.damageCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(0.25f)
+                                   .Max(4.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("Multiplies all of this enemy's damage, on top of Base Damage. Stacks "
+                                            "with the Damage Multiplier on the Difficulty page."));
+    ImGui::PopID();
 }
 
 void SohMenu::AddMenuEnhancements() {
@@ -1567,6 +1622,48 @@ void SohMenu::AddMenuEnhancements() {
                      .DefaultValue(0)
                      .Format("%d seconds")
                      .Tooltip("The time between groups of Leevers spawning."));
+    AddWidget(path, "Per-enemy speed and damage are on the Enemy Tuning page.", WIDGET_TEXT);
+
+    // Enemy Tuning
+    path.sidebarName = "Enemy Tuning";
+    AddSidebarEntry("Enhancements", path.sidebarName, 3);
+    path.column = SECTION_COLUMN_1;
+    AddWidget(path, "Reset All to Defaults", WIDGET_BUTTON)
+        .Callback([](WidgetInfo& info) { ResetEnemyTuningToDefaults(); })
+        .Options(ButtonOptions()
+                     .Tooltip("Resets every setting on this page, for the listed enemies and all others.")
+                     .Size(UIWidgets::Sizes::Inline));
+    AddWidget(path, "Other Enemies", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Applies to every enemy and mini-boss not listed.", WIDGET_TEXT);
+    AddWidget(path, "Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.Speed"))
+        .Options(FloatSliderOptions().Min(1.0f).Max(3.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "How fast enemies and mini-bosses move."));
+    AddWidget(path, "Attack Speed: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.AttackSpeed"))
+        .Options(FloatSliderOptions().Min(1.0f).Max(3.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "How fast enemies' and mini-bosses' attacks and other actions play out. It doesn't change how often "
+            "they attack."));
+    AddWidget(path, "Damage: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.Damage"))
+        .Options(FloatSliderOptions().Min(0.25f).Max(4.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "Multiplies the damage enemies and mini-bosses deal to you. Stacks with the Damage Multiplier on the "
+            "Difficulty page."));
+
+    {
+        const auto& table = GetEnemyTuningTable();
+        const size_t perColumn = (table.size() + 1) / 2;
+        path.column = SECTION_COLUMN_2;
+        AddWidget(path, "Listed Enemies", WIDGET_SEPARATOR_TEXT);
+        AddWidget(path, "Click an enemy to show its settings. Enemies with changed settings are marked.", WIDGET_TEXT);
+        for (size_t i = 0; i < table.size(); i++) {
+            const EnemyTuningEntry& entry = table[i];
+            path.column = (i < perColumn) ? SECTION_COLUMN_2 : SECTION_COLUMN_3;
+            AddWidget(path, entry.displayName, WIDGET_CUSTOM).CustomFunction([&entry](WidgetInfo& info) {
+                DrawEnemyTuningEntry(entry);
+            });
+        }
+    }
 
     // Minigames
     path.sidebarName = "Minigames";
@@ -1913,6 +2010,20 @@ void SohMenu::AddMenuEnhancements() {
                      .Tooltip("Metroid larvae patrol areas that have other enemies, and outside Ganon's Castle, once "
                               "Samus has the Morph Ball and its bombs to shake them off. Takes effect on the next "
                               "area load."));
+    AddWidget(path, "Enemy Armor and Poise", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_NAME)
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabledTooltip = "This option requires Playable Samus.";
+        })
+        .Options(
+            CheckboxOptions()
+                .DefaultValue(CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_DEFAULT)
+                .Tooltip("Iron Knuckles and Stalfos deflect uncharged shots from the front, Armos deflect every beam "
+                         "shot from the front, and Dodongos' hides halve them; their sides and backs are open. "
+                         "Heavy enemies "
+                         "shrug off a few uncharged shots in a row without flinching, then take all of that "
+                         "damage with the hit that makes them flinch."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })

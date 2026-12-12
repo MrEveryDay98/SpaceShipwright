@@ -400,7 +400,13 @@ s32 EnSt_CheckHitLink(EnSt* this, PlayState* play) {
     }
 
     this->gaveDamageSpinTimer = 30;
-    play->damagePlayer(play, -8);
+    {
+        f32 damage = 8.0f;
+
+        if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor, &damage)) {
+            play->damagePlayer(play, -(s32)damage);
+        }
+    }
     Audio_PlayActorSound2(&player->actor, NA_SE_PL_BODY_HIT);
     Actor_SetPlayerKnockbackLargeNoDamage(play, &this->actor, 4.0f, this->actor.yawTowardsPlayer, 6.0f);
     return true;

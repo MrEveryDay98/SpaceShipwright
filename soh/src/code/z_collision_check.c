@@ -3024,6 +3024,11 @@ void CollisionCheck_ApplyDamage(PlayState* play, CollisionCheckContext* colChkCt
         damage = tbl->table[i] & 0xF;
         collider->actor->colChkInfo.damageEffect = tbl->table[i] >> 4 & 0xF;
     }
+    if (!GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, collider->actor, collider->ac, &damage)) {
+        damage = 0;
+    }
+    // colChkInfo.damage is a u8, so damage a hook raised mustn't wrap it.
+    damage = CLAMP(damage, 0.0f, 255.0f - collider->actor->colChkInfo.damage);
     if (!(collider->acFlags & AC_HARD)) {
         collider->actor->colChkInfo.damage += damage;
     }

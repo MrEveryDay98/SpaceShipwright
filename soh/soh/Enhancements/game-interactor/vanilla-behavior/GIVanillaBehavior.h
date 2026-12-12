@@ -589,6 +589,16 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*Actor` (the actor taking the damage)
+    // - `*Actor` (the attacking actor, or NULL)
+    // - `*f32` (the damage, which may be changed)
+    VB_DEAL_ATTACK_DAMAGE,
+
+    // #### `result`
+    // ```c
     // !Flags_GetItemGetInf(ITEMGETINF_OBTAINED_NUT_UPGRADE_FROM_STAGE) && (Player_GetMask(play) != PLAYER_MASK_SKULL)
     // ```
     // #### `args`

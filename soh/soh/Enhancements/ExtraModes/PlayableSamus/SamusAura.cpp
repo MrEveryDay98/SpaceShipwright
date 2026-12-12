@@ -344,6 +344,10 @@ static s16 SamusAura_GetActorId() {
     return *sActorId;
 }
 
+bool SamusAura_IsAura(const Actor& actor) {
+    return actor.id == SamusAura_GetActorId();
+}
+
 static void SpawnAuraWhenActive() {
     if ((SamusAura_GetMode() == SamusAuraMode::None) ||
         (Actor_Find(&gPlayState->actorCtx, SamusAura_GetActorId(), ACTORCAT_ITEMACTION) != nullptr)) {

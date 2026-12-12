@@ -6,6 +6,8 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusColliders.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamageRules.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -37,40 +39,13 @@ struct HurtboxRecord {
 // The hurtboxes registered for the next collision check, which runs before any actor updates.
 static std::vector<HurtboxRecord> sRecords;
 
-template <typename Visit> static void ForEachInfo(Collider& collider, Visit visit) {
-    switch (collider.shape) {
-        case COLSHAPE_JNTSPH: {
-            ColliderJntSph& jntSph = reinterpret_cast<ColliderJntSph&>(collider);
-            for (s32 i = 0; (jntSph.elements != nullptr) && (i < jntSph.count); i++) {
-                visit(jntSph.elements[i].info);
-            }
-            break;
-        }
-        case COLSHAPE_CYLINDER:
-            visit(reinterpret_cast<ColliderCylinder&>(collider).info);
-            break;
-        case COLSHAPE_TRIS: {
-            ColliderTris& tris = reinterpret_cast<ColliderTris&>(collider);
-            for (s32 i = 0; (tris.elements != nullptr) && (i < tris.count); i++) {
-                visit(tris.elements[i].info);
-            }
-            break;
-        }
-        case COLSHAPE_QUAD:
-            visit(reinterpret_cast<ColliderQuad&>(collider).info);
-            break;
-        default:
-            break;
-    }
-}
-
 [[nodiscard]] static bool IsEnemy(const Actor& actor) {
     return (actor.category == ACTORCAT_ENEMY) || (actor.category == ACTORCAT_BOSS);
 }
 
 [[nodiscard]] static bool IsBombOnly(Collider& collider) {
     u32 flags = 0;
-    ForEachInfo(collider, [&flags](const ColliderInfo& info) { flags |= info.bumper.dmgFlags; });
+    SamusColliders_ForEachInfo(collider, [&flags](const ColliderInfo& info) { flags |= info.bumper.dmgFlags; });
     return (flags & DMG_EXPLOSIVE) && !(flags & ~(DMG_EXPLOSIVE | DMG_HAMMER));
 }
 
@@ -104,7 +79,7 @@ static void RecordHurtboxes() {
 
 static void BlockMissileHits(Collider& collider) {
     bool stillHit = false;
-    ForEachInfo(collider, [&stillHit](ColliderInfo& info) {
+    SamusColliders_ForEachInfo(collider, [&stillHit](ColliderInfo& info) {
         if (!(info.bumperFlags & BUMP_HIT)) {
             return;
         }
@@ -125,7 +100,7 @@ static void UseExplosiveDamage(Collider& collider, Actor& actor) {
     if ((table == nullptr) || (collider.acFlags & AC_HARD)) {
         return;
     }
-    ForEachInfo(collider, [&actor, table](const ColliderInfo& info) {
+    SamusColliders_ForEachInfo(collider, [&actor, table](const ColliderInfo& info) {
         if (!(info.bumperFlags & BUMP_HIT) || (info.bumperFlags & BUMP_NO_DAMAGE) || (info.acHitInfo == nullptr) ||
             !(info.acHitInfo->toucher.dmgFlags & DMG_HAMMER_SWING) ||
             (MissileShot(info.acHit) != std::optional<s16>(SAMUS_SHOT_SUPER_MISSILE))) {
@@ -138,9 +113,11 @@ static void UseExplosiveDamage(Collider& collider, Actor& actor) {
     });
 }
 
-// Runs just before each actor's update, after this frame's collision check.
+// Runs just before each actor's update, after this frame's collision check. The enemy's armor and poise come last, so
+// they see the missile damage.
 static void FilterMissileHits(void* actorPtr, bool* result) {
     Actor* actor = static_cast<Actor*>(actorPtr);
+    std::vector<Collider*> enemyHits;
     for (const HurtboxRecord& record : sRecords) {
         if ((record.actor != actor) || !(record.collider->acFlags & AC_HIT)) {
             continue;
@@ -149,7 +126,11 @@ static void FilterMissileHits(void* actorPtr, bool* result) {
             BlockMissileHits(*record.collider);
         } else {
             UseExplosiveDamage(*record.collider, *actor);
+            enemyHits.push_back(record.collider);
         }
+    }
+    if (!enemyHits.empty()) {
+        SamusDamageRules_Apply(*actor, enemyHits);
     }
 }
 

@@ -861,7 +861,13 @@ void EnMb_ClubAttack(EnMb* this, PlayState* play) {
                     player->invincibilityTimer = 0;
                 } else {
                     player->invincibilityTimer = 0;
-                    play->damagePlayer(play, -8);
+                    {
+                        f32 damage = 8.0f;
+
+                        if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor, &damage)) {
+                            play->damagePlayer(play, -(s32)damage);
+                        }
+                    }
                 }
             }
 
@@ -946,7 +952,14 @@ void EnMb_SpearPatrolPrepareAndCharge(EnMb* this, PlayState* play) {
                         player->invincibilityTimer = 0;
                     } else {
                         player->invincibilityTimer = 0;
-                        play->damagePlayer(play, -8);
+                        {
+                            f32 damage = 8.0f;
+
+                            if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor,
+                                                      &damage)) {
+                                play->damagePlayer(play, -(s32)damage);
+                            }
+                        }
                     }
                 }
                 if (!(this->attackCollider.base.atFlags & AT_BOUNCED)) {
@@ -1015,7 +1028,14 @@ void EnMb_SpearPatrolImmediateCharge(EnMb* this, PlayState* play) {
                         player->invincibilityTimer = 0;
                     } else {
                         player->invincibilityTimer = 0;
-                        play->damagePlayer(play, -8);
+                        {
+                            f32 damage = 8.0f;
+
+                            if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor,
+                                                      &damage)) {
+                                play->damagePlayer(play, -(s32)damage);
+                            }
+                        }
                     }
                 }
                 if (!(this->attackCollider.base.atFlags & AT_BOUNCED)) {

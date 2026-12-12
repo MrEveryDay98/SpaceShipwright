@@ -2224,8 +2224,12 @@ s32 Actor_NotMounted(PlayState* play, Actor* horse) {
 
 void Actor_SetPlayerKnockback(PlayState* play, Actor* actor, f32 arg2, s16 arg3, f32 arg4, u32 arg5, u32 arg6) {
     Player* player = GET_PLAYER(play);
+    f32 damage = arg6;
 
-    player->knockbackDamage = arg6;
+    if (!GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, actor, &damage)) {
+        damage = 0;
+    }
+    player->knockbackDamage = CLAMP(damage, 0.0f, 255.0f);
     player->knockbackType = arg5;
     player->knockbackRot = arg3;
     player->knockbackSpeed = arg2;

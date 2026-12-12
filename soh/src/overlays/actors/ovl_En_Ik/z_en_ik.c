@@ -784,7 +784,13 @@ void func_80A75FA0(Actor* thisx, PlayState* play) {
                     player->invincibilityTimer = 0;
                 } else {
                     player->invincibilityTimer = 0;
-                    play->damagePlayer(play, -64);
+                    {
+                        f32 damage = 64.0f;
+
+                        if (GameInteractor_Should(VB_DEAL_ATTACK_DAMAGE, true, &player->actor, &this->actor, &damage)) {
+                            play->damagePlayer(play, -(s32)damage);
+                        }
+                    }
                     this->unk_2FE = 0;
                 }
             }
