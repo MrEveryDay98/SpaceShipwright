@@ -58,6 +58,8 @@ struct DamageRule {
     // Weapons whose hits from the front are scaled by guardMultiplier; at 0 they ricochet.
     WeaponMask guarded = 0;
     f32 guardMultiplier = 0.0f;
+    // When set, the guard only holds while this returns true.
+    bool (*isGuarding)(const Actor&) = nullptr;
     Multipliers multipliers;
 };
 
@@ -86,6 +88,21 @@ static constexpr WeaponMask UNCHARGED_BEAM = Mask(SamusWeapon::Beam);
 static constexpr WeaponMask ALL_BEAMS = Mask(SamusWeapon::Beam) | Mask(SamusWeapon::ChargedBeam);
 static constexpr s16 CLUB_MOBLIN = 0;
 
+// Lizalfos and Dinolfos drop their guard to attack, and while hurt.
+[[nodiscard]] static bool LizalfosIsGuarding(const Actor& actor) {
+    switch (reinterpret_cast<const EnZf&>(actor).action) {
+        case ENZF_ACTION_RECOIL_FROM_BLOCKED_SLASH:
+        case ENZF_ACTION_SLASH:
+        case ENZF_ACTION_JUMP_FORWARD:
+        case ENZF_ACTION_STUNNED:
+        case ENZF_ACTION_DIE:
+        case ENZF_ACTION_DAMAGED:
+            return false;
+        default:
+            return true;
+    }
+}
+
 // A guard covers shots arriving within this angle either side of straight on, so the sides and back are open.
 static constexpr s16 GUARD_HALF_ARC = 0x2800;
 // An enemy left alone this long regains its poise; damage it absorbed still waits for its next hit.
@@ -102,8 +119,17 @@ static const DamageRule sRules[] = {
     { .actorId = ACTOR_EN_TEST, .poise = 3, .multipliers = Scale() },
     { .actorId = ACTOR_EN_AM, .params = ARMOS_ENEMY, .guarded = ALL_BEAMS, .multipliers = Scale() },
     { .actorId = ACTOR_EN_DODONGO, .poise = 2, .guarded = ALL_BEAMS, .guardMultiplier = 0.5f, .multipliers = Scale() },
-    { .actorId = ACTOR_EN_ZF, .params = ENZF_TYPE_DINOLFOS, .poise = 3, .multipliers = Scale() },
-    { .actorId = ACTOR_EN_ZF, .poise = 2, .multipliers = Scale() },
+    { .actorId = ACTOR_EN_ZF,
+      .params = ENZF_TYPE_DINOLFOS,
+      .poise = 3,
+      .guarded = UNCHARGED_BEAM,
+      .isGuarding = LizalfosIsGuarding,
+      .multipliers = Scale() },
+    { .actorId = ACTOR_EN_ZF,
+      .poise = 2,
+      .guarded = UNCHARGED_BEAM,
+      .isGuarding = LizalfosIsGuarding,
+      .multipliers = Scale() },
     { .actorId = ACTOR_EN_WF, .poise = 2, .multipliers = Scale() },
     { .actorId = ACTOR_EN_GELDB, .poise = 3, .multipliers = Scale() },
     { .actorId = ACTOR_EN_MB, .params = CLUB_MOBLIN, .poise = 3, .multipliers = Scale() },
@@ -248,7 +274,8 @@ void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxe
                 return;
             }
             f32 weaponMultiplier = rule->multipliers[static_cast<size_t>(*weapon)];
-            if ((rule->guarded & Mask(*weapon)) && HitsFront(actor, *info.acHit->actor)) {
+            if ((rule->guarded & Mask(*weapon)) && ((rule->isGuarding == nullptr) || rule->isGuarding(actor)) &&
+                HitsFront(actor, *info.acHit->actor)) {
                 weaponMultiplier *= rule->guardMultiplier;
                 hitPos = { static_cast<f32>(info.bumper.hitPos.x), static_cast<f32>(info.bumper.hitPos.y),
                            static_cast<f32>(info.bumper.hitPos.z) };

@@ -2063,6 +2063,10 @@ void SohMenu::AddMenuEnhancements() {
                               "slam the ground to send shockwaves at Samus from range.\n"
                               "- Stalfos leap into jump slashes from farther away, steering at Samus, and turn to "
                               "keep their shields toward her.\n"
+                              "- Lizalfos and Dinolfos guard against uncharged shots from the front, except while "
+                              "attacking. They leap in from farther away, steering at Samus and slashing as they "
+                              "land, and sidestep when she charges a shot at them. Dinolfos also roar out sweeps of "
+                              "fireballs.\n"
                               "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
                               "are unchanged."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
