@@ -2164,6 +2164,8 @@ void SohMenu::AddMenuEnhancements() {
                     "- Queen Gohma's eye opens for shorter spells, only charged shots and missiles stun her (other "
                     "shots only chip at her), and she climbs faster. King Dodongo rolls faster, sweeps his fire breath "
                     "across Samus and swallows missiles as well as bombs.\n"
+                    "- Ganondorf's tennis volleys speed up, and once he's badly hurt his throws fan out into three; "
+                    "only the middle ball can be sent back. Ganon waits less between his attacks.\n"
                     "- Dark Link dodges uncharged shots but not charged shots, missiles or shots while he "
                     "recovers. He throws sword beams that can be jumped, rolled under or parried back, leaps "
                     "after Samus into the air, and backs off and fires when she does.\n"

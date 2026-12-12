@@ -160,8 +160,8 @@ Bosses are scripted, so these are cadence and window changes, not new AI.
 | **Morpha** (built; the second tentacle comes after the first hit) | More tentacles, and they move faster. The nucleus only takes damage after a grapple pull. |
 | **Bongo Bongo** (built) | Hands slam 1.3x faster. The eye's open window is shorter. |
 | **Twinrova** (built) | Faster attack cadence; the combined phase alternates fire and ice blasts more often. |
-| **Ganondorf** | The ball volleys speed up, plus a spread attack. |
-| **Ganon** | Already reworked; only cadence. |
+| **Ganondorf** (built) | The ball volleys speed up, plus a spread attack. |
+| **Ganon** (built) | Already reworked; only cadence. |
 
 ## Suggested build order
 
