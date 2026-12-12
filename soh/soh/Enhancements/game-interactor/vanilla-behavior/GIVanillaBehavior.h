@@ -244,6 +244,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // (actor->id == ACTOR_ARMS_HOOK) || (actor->id == ACTOR_EN_ARROW)
+    // ```
+    // #### `args`
+    // - `*Actor` (the item actor)
+    // - `*Actor` (the actor watching for projectiles)
+    VB_BE_INCOMING_PROJECTILE,
+
+    // #### `result`
+    // ```c
     // this->validDigHere == 1
     // ```
     // #### `args`

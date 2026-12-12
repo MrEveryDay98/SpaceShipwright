@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <initializer_list>
@@ -98,7 +99,7 @@ static const DamageRule sRules[] = {
       .poise = 4,
       .guarded = UNCHARGED_BEAM,
       .multipliers = Scale({ { SamusWeapon::Missile, 2.0f }, { SamusWeapon::Bomb, 2.0f } }) },
-    { .actorId = ACTOR_EN_TEST, .poise = 3, .guarded = UNCHARGED_BEAM, .multipliers = Scale() },
+    { .actorId = ACTOR_EN_TEST, .poise = 3, .multipliers = Scale() },
     { .actorId = ACTOR_EN_AM, .params = ARMOS_ENEMY, .guarded = ALL_BEAMS, .multipliers = Scale() },
     { .actorId = ACTOR_EN_DODONGO, .poise = 2, .guarded = ALL_BEAMS, .guardMultiplier = 0.5f, .multipliers = Scale() },
     { .actorId = ACTOR_EN_ZF, .params = ENZF_TYPE_DINOLFOS, .poise = 3, .multipliers = Scale() },
@@ -179,10 +180,52 @@ static void Ricochet(Actor& actor, std::span<Collider* const> hurtboxes, Vec3f h
     }
 }
 
+// The hookshot and boomerang only stun most enemies, through a damage table entry that does no damage. Those hits are
+// dropped, so they do nothing; hits that do damage stay. Bosses keep theirs, since some fights are built on them.
+[[nodiscard]] static bool IsStunOnlyHit(const Actor& actor, const ColliderInfo& info) {
+    const DamageTable* table = actor.colChkInfo.damageTable;
+    if ((table == nullptr) || (info.acHitInfo == nullptr) || (actor.category == ACTORCAT_BOSS)) {
+        return false;
+    }
+    const u32 dmgFlags = info.acHitInfo->toucher.dmgFlags;
+    if ((dmgFlags != DMG_BOOMERANG) && (dmgFlags != DMG_HOOKSHOT)) {
+        return false;
+    }
+    const s32 index = std::countr_zero(dmgFlags);
+    return (table->table[index] & 0xF) == 0;
+}
+
+static void DropStunOnlyHits(Actor& actor, std::span<Collider* const> hitHurtboxes) {
+    bool dropped = false;
+    bool otherHits = false;
+    for (Collider* hurtbox : hitHurtboxes) {
+        bool stillHit = false;
+        SamusColliders_ForEachInfo(*hurtbox, [&](ColliderInfo& info) {
+            if (!(info.bumperFlags & BUMP_HIT)) {
+                return;
+            }
+            if (IsStunOnlyHit(actor, info)) {
+                info.bumperFlags &= ~BUMP_HIT;
+                dropped = true;
+                return;
+            }
+            stillHit = true;
+        });
+        if (!stillHit) {
+            hurtbox->acFlags &= ~AC_HIT;
+        }
+        otherHits = otherHits || stillHit;
+    }
+    if (dropped && !otherHits) {
+        actor.colChkInfo.damageEffect = 0;
+    }
+}
+
 void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxes) {
-    if (!CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_VALUE) {
+    if (!CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE) {
         return;
     }
+    DropStunOnlyHits(actor, hitHurtboxes);
     const DamageRule* rule = FindRule(actor);
     if (rule == nullptr) {
         return;
@@ -252,12 +295,21 @@ void SamusDamageRules_Apply(Actor& actor, std::span<Collider* const> hitHurtboxe
     actor.colChkInfo.damage = static_cast<u8>(total);
 }
 
+// Enemies that block or dodge arrows and the hookshot (Stalfos, Wolfos, Lizalfos, Gerudo fighters, Dark Link) do the
+// same for Samus's shots while they're in flight.
+static void SeeShotsAsProjectiles(Actor* item, bool* should) {
+    if ((item->id == SamusBeam_GetActorId()) && (item->speedXZ > 0.0f)) {
+        *should = true;
+    }
+}
+
 static void RegisterSamusDamageRules() {
     sPoise.clear();
-    const bool active = CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_VALUE;
+    const bool active = CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE;
     COND_HOOK(OnActorDestroy, active, [](void* actor) { sPoise.erase(static_cast<const Actor*>(actor)); });
     COND_HOOK(OnSceneInit, active, [](int16_t) { sPoise.clear(); });
+    COND_VB_SHOULD(VB_BE_INCOMING_PROJECTILE, active, { SeeShotsAsProjectiles(va_arg(args, Actor*), should); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusDamageRules,
-                                     { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_NAME });
+                                     { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_NAME });

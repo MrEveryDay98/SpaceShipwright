@@ -3925,7 +3925,9 @@ Actor* Actor_GetProjectileActor(PlayState* play, Actor* refActor, f32 radius) {
 
     actor = play->actorCtx.actorLists[ACTORCAT_ITEMACTION].head;
     while (actor != NULL) {
-        if (((actor->id != ACTOR_ARMS_HOOK) && (actor->id != ACTOR_EN_ARROW)) || (actor == refActor)) {
+        if (!GameInteractor_Should(VB_BE_INCOMING_PROJECTILE,
+                                   (actor->id == ACTOR_ARMS_HOOK) || (actor->id == ACTOR_EN_ARROW), actor, refActor) ||
+            (actor == refActor)) {
             actor = actor->next;
         } else {
             //! @bug The projectile actor gets unsafely casted to a hookshot to check its timer, even though

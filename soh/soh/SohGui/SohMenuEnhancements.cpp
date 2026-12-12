@@ -2043,20 +2043,28 @@ void SohMenu::AddMenuEnhancements() {
                      .Tooltip("Metroid larvae patrol areas that have other enemies, and outside Ganon's Castle, once "
                               "Samus has the Morph Ball and its bombs to shake them off. Takes effect on the next "
                               "area load."));
-    AddWidget(path, "Enemy Armor and Poise", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_NAME)
+    AddWidget(path, "Tougher Enemies", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_NAME)
         .PreFunc([](WidgetInfo& info) {
             info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
             info.options->disabledTooltip = "This option requires Playable Samus.";
         })
-        .Options(
-            CheckboxOptions()
-                .DefaultValue(CVAR_PLAYABLE_SAMUS_ENEMY_ARMOR_DEFAULT)
-                .Tooltip("Iron Knuckles and Stalfos deflect uncharged shots from the front, Armos deflect every beam "
-                         "shot from the front, and Dodongos' hides halve them; their sides and backs are open. "
-                         "Heavy enemies "
-                         "shrug off a few uncharged shots in a row without flinching, then take all of that "
-                         "damage with the hit that makes them flinch."));
+        .Options(CheckboxOptions()
+                     .DefaultValue(CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_DEFAULT)
+                     .Tooltip("Enemies are reworked to stand up to Samus's range.\n"
+                              "- Iron Knuckles deflect uncharged shots from the front, Armos deflect every beam shot "
+                              "from the front, and Dodongos' hides halve them; their sides and backs are open.\n"
+                              "- Stalfos, Wolfos, Lizalfos, Gerudo fighters and Dark Link block and dodge Samus's "
+                              "shots as they do arrows. Charged shots and missiles knock a Stalfos's shield aside for "
+                              "2 seconds.\n"
+                              "- Heavy enemies shrug off a few uncharged shots in a row without flinching, then take "
+                              "all of that damage with the hit that makes them flinch.\n"
+                              "- Iron Knuckles walk and turn faster, lunge into their swings from farther away, and "
+                              "slam the ground to send shockwaves at Samus from range.\n"
+                              "- Stalfos leap into jump slashes from farther away, steering at Samus, and turn to "
+                              "keep their shields toward her.\n"
+                              "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
+                              "are unchanged."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })
