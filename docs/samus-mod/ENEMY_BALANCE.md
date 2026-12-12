@@ -152,14 +152,14 @@ Bosses are scripted, so these are cadence and window changes, not new AI.
 
 | Boss | Recommended |
 |---|---|
-| **Gohma** | The eye stays open for a shorter time. Only charged shots or missiles to the eye stun her; uncharged shots chip. More larvae, and she climbs faster. |
-| **King Dodongo** | Rolls 1.3x faster and sweeps his fire breath. Bombs and missiles into the mouth stay the method (`SamusBombs.cpp` handles the inhale). |
-| **Barinade** | The Biri orbit is faster, and the body sends electric arcs at range between phases. |
-| **Phantom Ganon** | Painting phase: shorter windows and more fake-outs. Tennis: the ball speeds up with each volley, and later he fires spreads of three. |
-| **Volvagia** | More rock rain, and he moves between holes faster. Missile drops on stun stay. |
-| **Morpha** | More tentacles, and they move faster. The nucleus only takes damage after a grapple pull. |
-| **Bongo Bongo** | Hands slam 1.3x faster. The eye's open window is shorter. |
-| **Twinrova** | Faster attack cadence; the combined phase alternates fire and ice blasts more often. |
+| **Gohma** (built, except more larvae: she tracks exactly three) | The eye stays open for a shorter time. Only charged shots or missiles to the eye stun her; uncharged shots chip. More larvae, and she climbs faster. |
+| **King Dodongo** (built; missiles from the front during the inhale are swallowed like bombs) | Rolls 1.3x faster and sweeps his fire breath. Bombs and missiles into the mouth stay the method (`SamusBombs.cpp` handles the inhale). |
+| **Barinade** (built) | The Biri orbit is faster, and the body sends electric arcs at range between phases. |
+| **Phantom Ganon** (built) | Painting phase: shorter windows and more fake-outs. Tennis: the ball speeds up with each volley, and later he fires spreads of three. |
+| **Volvagia** (built) | More rock rain, and he moves between holes faster. Missile drops on stun stay. |
+| **Morpha** (built; the second tentacle comes after the first hit) | More tentacles, and they move faster. The nucleus only takes damage after a grapple pull. |
+| **Bongo Bongo** (built) | Hands slam 1.3x faster. The eye's open window is shorter. |
+| **Twinrova** (built) | Faster attack cadence; the combined phase alternates fire and ice blasts more often. |
 | **Ganondorf** | The ball volleys speed up, plus a spread attack. |
 | **Ganon** | Already reworked; only cadence. |
 

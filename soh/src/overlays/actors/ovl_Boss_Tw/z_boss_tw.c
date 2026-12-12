@@ -5146,7 +5146,7 @@ void BossTw_TwinrovaChargeBlast(BossTw* this, PlayState* play) {
         if ((s8)this->actor.colChkInfo.health < 10) {
             sTwinrovaBlastType = Rand_ZeroFloat(1.99f);
         } else {
-            if (++sFixedBlatSeq >= 4) {
+            if (GameInteractor_Should(VB_TWINROVA_SWITCH_BLAST_TYPE, ++sFixedBlatSeq >= 4, this, &sFixedBlatSeq)) {
                 sFixedBlatSeq = 1;
                 sFixedBlastType = !sFixedBlastType;
             }

@@ -1683,6 +1683,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // acHitInfo->toucher.dmgFlags & 0x00000005
+    // ```
+    // #### `args`
+    // - `*BossGoma`
+    VB_GOHMA_BE_STUNNED_BY_EYE_HIT,
+
+    // #### `result`
+    // ```c
     // this->timer == 80
     // ```
     // or once the blue warp has spawned
@@ -1692,6 +1700,15 @@ typedef enum {
     // #### `args`
     // - `*BossGoma`
     VB_GOHMA_DEATH_SCENE,
+
+    // #### `result`
+    // ```c
+    // this->actionFunc == BossGoma_CeilingMoveToCenter || this->actionFunc == BossGoma_CeilingIdle ||
+    // this->actionFunc == BossGoma_CeilingPrepareSpawnGohmas
+    // ```
+    // #### `args`
+    // - `*BossGoma`
+    VB_GOHMA_FALL_FROM_CEILING_ON_EYE_HIT,
 
     // #### `result`
     // ```c
@@ -3929,6 +3946,16 @@ typedef enum {
     // #### `args`
     // - `*ObjWood02`
     VB_TREE_DROP_ITEM,
+
+    // #### `result`
+    // ```c
+    // ++sFixedBlatSeq >= 4
+    // ```
+    // Whether Twinrova, above 10 health, switches between fire and ice blasts.
+    // #### `args`
+    // - `*BossTw`
+    // - `*u8` (blasts of the current element so far, counting this one)
+    VB_TWINROVA_SWITCH_BLAST_TYPE,
 
     // #### `result`
     // ```c

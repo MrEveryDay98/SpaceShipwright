@@ -1831,8 +1831,11 @@ void BossGoma_UpdateHit(BossGoma* this, PlayState* play) {
             (this->collider.elements[0].info.bumperFlags & BUMP_HIT)) {
             this->collider.elements[0].info.bumperFlags &= ~BUMP_HIT;
 
-            if (this->actionFunc == BossGoma_CeilingMoveToCenter || this->actionFunc == BossGoma_CeilingIdle ||
-                this->actionFunc == BossGoma_CeilingPrepareSpawnGohmas) {
+            if (GameInteractor_Should(VB_GOHMA_FALL_FROM_CEILING_ON_EYE_HIT,
+                                      this->actionFunc == BossGoma_CeilingMoveToCenter ||
+                                          this->actionFunc == BossGoma_CeilingIdle ||
+                                          this->actionFunc == BossGoma_CeilingPrepareSpawnGohmas,
+                                      this)) {
                 BossGoma_SetupFallStruckDown(this);
                 Audio_PlayActorSound2(&this->actor, NA_SE_EN_GOMA_DAM2);
             } else if (this->actionFunc == BossGoma_FloorStunned &&
@@ -1851,7 +1854,8 @@ void BossGoma_UpdateHit(BossGoma* this, PlayState* play) {
 
                 this->invincibilityFrames = 10;
             } else if (this->actionFunc != BossGoma_FloorStunned && this->patienceTimer != 0 &&
-                       (acHitInfo->toucher.dmgFlags & 0x00000005)) {
+                       GameInteractor_Should(VB_GOHMA_BE_STUNNED_BY_EYE_HIT, acHitInfo->toucher.dmgFlags & 0x00000005,
+                                             this)) {
                 Audio_PlayActorSound2(&this->actor, NA_SE_EN_GOMA_DAM2);
                 Audio_StopSfxById(NA_SE_EN_GOMA_CRY1);
                 this->invincibilityFrames = 10;
