@@ -135,7 +135,6 @@ static const DamageRule sRules[] = {
     { .actorId = ACTOR_EN_MB, .params = CLUB_MOBLIN, .poise = 3, .multipliers = Scale() },
     { .actorId = ACTOR_EN_RD, .poise = 3, .multipliers = Scale() },
     { .actorId = ACTOR_EN_DH, .poise = 3, .multipliers = Scale() },
-    { .actorId = ACTOR_EN_RR, .poise = 2, .multipliers = Scale() },
 };
 
 static std::unordered_map<const Actor*, PoiseState> sPoise;

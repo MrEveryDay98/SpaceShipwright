@@ -12,6 +12,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusMoves.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReDead.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -86,7 +87,8 @@ static f32 sAirSpeed = 0.0f;
 }
 
 [[nodiscard]] static bool IsHeldByMetroid(const Player& player) {
-    return PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (MetroidLarva_LatchedCount(gPlayState) > 0);
+    return PlayableSamus_UsesSamusSkeleton(player.skelAnime) &&
+           ((MetroidLarva_LatchedCount(gPlayState) > 0) || SamusReDead_IsLatched());
 }
 
 [[nodiscard]] static bool CanJump(const Player& player) {

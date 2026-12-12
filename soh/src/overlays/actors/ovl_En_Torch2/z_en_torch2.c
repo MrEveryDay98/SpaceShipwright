@@ -184,7 +184,7 @@ void EnTorch2_Destroy(Actor* thisx, PlayState* play) {
 Actor* EnTorch2_GetAttackItem(PlayState* play, Player* this) {
     Actor* rangedItem = Actor_GetProjectileActor(play, &this->actor, 4000.0f);
 
-    if (rangedItem != NULL) {
+    if (GameInteractor_Should(VB_TORCH2_DODGE_PROJECTILE, rangedItem != NULL, this, rangedItem)) {
         return rangedItem;
     } else {
         return func_80033684(play, &this->actor);
@@ -682,7 +682,9 @@ void EnTorch2_Update(Actor* thisx, PlayState* play2) {
         this->linearVelocity = 0.0f;
     }
 
-    play->playerUpdate(this, play, input);
+    if (GameInteractor_Should(VB_TORCH2_RUN_PLAYER_UPDATE, true, this, input)) {
+        play->playerUpdate(this, play, input);
+    }
 
     /*
      * Handles sword clanks and removes their recoil for both Links. Dark Link staggers

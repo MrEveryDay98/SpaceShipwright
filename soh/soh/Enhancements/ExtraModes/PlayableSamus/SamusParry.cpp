@@ -261,6 +261,10 @@ static void UpdateParry(va_list args, bool* should) {
     Input& input = *va_arg(args, Input*);
     PlayState* play = gPlayState;
 
+    if (player.actor.id != ACTOR_PLAYER) {
+        return;
+    }
+
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
         StopParry();
         sShieldFrames = 0;

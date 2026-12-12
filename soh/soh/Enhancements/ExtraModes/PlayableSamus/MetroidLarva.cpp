@@ -10,6 +10,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamage.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnemyAi.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -65,10 +66,6 @@ static constexpr s16 SWAY_STEP = 0x0380;
 // About 30 feet: the charge starts within this distance and never goes further.
 static constexpr f32 CHARGE_DISTANCE = 300.0f;
 static constexpr f32 CHARGE_SPEED = 22.0f;
-// A bomb blast this close to the morph ball shakes off a latched Metroid.
-static constexpr f32 BLAST_REACH_XZ = 70.0f;
-static constexpr f32 BLAST_REACH_BELOW = -30.0f;
-static constexpr f32 BLAST_REACH_ABOVE = 80.0f;
 static constexpr s16 CHARGE_WINDUP_FRAMES = 6;
 static constexpr f32 CHARGE_ANIM_SPEED = 1.5f;
 static constexpr s16 CHARGE_RECOVER_FRAMES = 15;
@@ -552,22 +549,7 @@ static void UpdateRecover(MetroidLarva& metroid) {
     if (IsSamus(player) && !MorphBall_IsActive()) {
         return false;
     }
-    const Vec3f center = IsSamus(player) ? MorphBall_GetView().center : player.actor.world.pos;
-    if (SamusPowerBomb_BlastReaches(play, center)) {
-        return true;
-    }
-    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr; actor = actor->next) {
-        if ((actor->id != ACTOR_EN_BOM) || (actor->params != BOMB_EXPLOSION)) {
-            continue;
-        }
-        const f32 dx = center.x - actor->world.pos.x;
-        const f32 dz = center.z - actor->world.pos.z;
-        const f32 dy = center.y - actor->world.pos.y;
-        if ((sqrtf(dx * dx + dz * dz) < BLAST_REACH_XZ) && (dy > BLAST_REACH_BELOW) && (dy < BLAST_REACH_ABOVE)) {
-            return true;
-        }
-    }
-    return false;
+    return SamusEnemyAi_BlastReaches(IsSamus(player) ? MorphBall_GetView().center : player.actor.world.pos);
 }
 
 static void UpdateLatched(MetroidLarva& metroid, PlayState* play, Player& player) {

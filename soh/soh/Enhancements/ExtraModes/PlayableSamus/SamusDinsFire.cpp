@@ -114,6 +114,10 @@ static void UpdateDinsFire(va_list args, bool* should) {
     Player& player = *va_arg(args, Player*);
     PlayState* play = gPlayState;
 
+    if (player.actor.id != ACTOR_PLAYER) {
+        return;
+    }
+
     if (!SamusDinsFire_IsActive()) {
         return;
     }

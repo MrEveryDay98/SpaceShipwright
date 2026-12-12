@@ -15,6 +15,9 @@ extern "C" {
 // Samus is busy with another enemy (locked onto it, or facing it) and isn't aiming at this one.
 [[nodiscard]] bool SamusEnemyAi_IsDistracted(const Actor& enemy);
 
+// A bomb explosion or a Power Bomb blast reaches this point, as when Samus bombs herself in the morph ball.
+[[nodiscard]] bool SamusEnemyAi_BlastReaches(const Vec3f& point);
+
 // Advances frame by frameStep and poses the given limbs from that frame of a looping animation, after the enemy's own
 // animation has posed the rest. Lets legs walk while the body holds another pose.
 void SamusEnemyAi_PoseLimbsFromAnimation(SkelAnime& skelAnime, const char* animation, f32& frame, f32 frameStep,

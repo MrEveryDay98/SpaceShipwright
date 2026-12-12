@@ -6,12 +6,14 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnemyAi.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
 extern "C" {
 #include "macros.h"
 #include "functions.h"
+#include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 extern PlayState* gPlayState;
 void SkelAnime_GetFrameData(AnimationHeader* animation, s32 frame, s32 limbCount, Vec3s* frameTable);
 }
@@ -25,6 +27,10 @@ static constexpr f32 DISTRACTED_STEP_BONUS = 0.6f;
 static constexpr f32 MIN_STEP = 0.5f;
 static constexpr f32 STEP_WALL_TEST_HEIGHT = 20.0f;
 static constexpr f32 STEP_MAX_DROP = 40.0f;
+// How close to a bomb's explosion counts as caught in it.
+static constexpr f32 BLAST_REACH_XZ = 70.0f;
+static constexpr f32 BLAST_REACH_BELOW = -30.0f;
+static constexpr f32 BLAST_REACH_ABOVE = 80.0f;
 
 [[nodiscard]] static bool IsActive() {
     return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE;
@@ -80,6 +86,25 @@ bool SamusEnemyAi_SeesChargeAimed(const Actor& enemy, const Player& player, f32 
 bool SamusEnemyAi_IsDistracted(const Actor& enemy) {
     const Actor* engaged = EngagedEnemy();
     return (engaged != nullptr) && (engaged != &enemy) && !SamusEnemyAi_IsAimedAt(enemy, *GET_PLAYER(gPlayState));
+}
+
+bool SamusEnemyAi_BlastReaches(const Vec3f& point) {
+    if (SamusPowerBomb_BlastReaches(gPlayState, point)) {
+        return true;
+    }
+    for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr;
+         actor = actor->next) {
+        if ((actor->id != ACTOR_EN_BOM) || (actor->params != BOMB_EXPLOSION)) {
+            continue;
+        }
+        const f32 dx = point.x - actor->world.pos.x;
+        const f32 dz = point.z - actor->world.pos.z;
+        const f32 dy = point.y - actor->world.pos.y;
+        if ((sqrtf(dx * dx + dz * dz) < BLAST_REACH_XZ) && (dy > BLAST_REACH_BELOW) && (dy < BLAST_REACH_ABOVE)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void SamusEnemyAi_PoseLimbsFromAnimation(SkelAnime& skelAnime, const char* animation, f32& frame, f32 frameStep,

@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBall.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MorphBallActor.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReDead.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDinsFire.h"
@@ -375,7 +376,8 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
 
     if (stickMagnitude > 0.0f) {
         const s16 inputYaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play)) + stickAngle;
-        const f32 targetSpeed = BALL_MAX_SPEED * std::min(stickMagnitude / STICK_MAX, 1.0f);
+        const f32 targetSpeed =
+            BALL_MAX_SPEED * SamusReDead_BallSpeedScale() * std::min(stickMagnitude / STICK_MAX, 1.0f);
         if (grounded) {
             f32 deltaX = targetSpeed * Math_SinS(inputYaw) - sVelocity.x;
             f32 deltaZ = targetSpeed * Math_CosS(inputYaw) - sVelocity.z;
@@ -408,9 +410,10 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
     }
 
     const f32 speed = HorizontalSpeed(sVelocity);
-    if (speed > BALL_SPEED_CAP) {
-        sVelocity.x *= BALL_SPEED_CAP / speed;
-        sVelocity.z *= BALL_SPEED_CAP / speed;
+    const f32 speedCap = BALL_SPEED_CAP * SamusReDead_BallSpeedScale();
+    if (speed > speedCap) {
+        sVelocity.x *= speedCap / speed;
+        sVelocity.z *= speedCap / speed;
     }
 
     ApplyVelocity(player);
@@ -497,6 +500,10 @@ static void UpdateMorphBall(va_list args, bool* should) {
     Player& player = *va_arg(args, Player*);
     const Input& input = *va_arg(args, Input*);
     PlayState* play = gPlayState;
+
+    if (player.actor.id != ACTOR_PLAYER) {
+        return;
+    }
 
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
         if (MorphBall_IsActive()) {

@@ -331,7 +331,8 @@ void EnRd_WalkToPlayer(EnRd* this, PlayState* play) {
     this->actor.world.rot.y = this->actor.shape.rot.y;
     SkelAnime_Update(&this->skelAnime);
 
-    if (Actor_WorldDistXYZToPoint(&player->actor, &this->actor.home.pos) >= 150.0f) {
+    if (GameInteractor_Should(VB_REDEAD_GIBDO_WALK_HOME,
+                              Actor_WorldDistXYZToPoint(&player->actor, &this->actor.home.pos) >= 150.0f, this)) {
         EnRd_SetupWalkToHome(this, play);
     }
 
@@ -363,7 +364,7 @@ void EnRd_WalkToPlayer(EnRd* this, PlayState* play) {
     if (!this->grabWaitTimer && (Actor_WorldDistXYZToActor(&this->actor, &player->actor) <= 45.0f) &&
         Actor_IsFacingPlayer(&this->actor, 0x38E3)) {
         player->actor.freezeTimer = 0;
-        if (play->grabPlayer(play, player)) {
+        if (GameInteractor_Should(VB_REDEAD_GIBDO_GRAB_PLAYER, true, this) && play->grabPlayer(play, player)) {
             this->actor.flags &= ~ACTOR_FLAG_ATTENTION_ENABLED;
             EnRd_SetupGrab(this);
         }
@@ -653,7 +654,9 @@ void EnRd_Damaged(EnRd* this, PlayState* play) {
 
         if (this->actor.parent != NULL) {
             EnRd_SetupWalkToParent(this);
-        } else if (Actor_WorldDistXYZToPoint(&player->actor, &this->actor.home.pos) >= 150.0f) {
+        } else if (GameInteractor_Should(VB_REDEAD_GIBDO_WALK_HOME,
+                                         Actor_WorldDistXYZToPoint(&player->actor, &this->actor.home.pos) >= 150.0f,
+                                         this)) {
             EnRd_SetupWalkToHome(this, play);
         } else {
             EnRd_SetupWalkToPlayer(this, play);

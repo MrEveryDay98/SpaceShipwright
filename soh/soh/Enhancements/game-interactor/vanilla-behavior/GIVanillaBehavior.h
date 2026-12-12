@@ -3145,6 +3145,24 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // Whether a ReDead or Gibdo that has reached the player tries to grab them.
+    // #### `args`
+    // - `*EnRd`
+    VB_REDEAD_GIBDO_GRAB_PLAYER,
+
+    // #### `result`
+    // ```c
+    // Actor_WorldDistXYZToPoint(&player->actor, &this->actor.home.pos) >= 150.0f
+    // ```
+    // Whether a ReDead or Gibdo chasing the player, or recovering from a hit, gives up and walks home.
+    // #### `args`
+    // - `*EnRd`
+    VB_REDEAD_GIBDO_WALK_HOME,
+
+    // #### `result`
+    // ```c
     // this->alpha <= 0
     // ```
     // #### `args`
@@ -3767,6 +3785,26 @@ typedef enum {
     // #### `args`
     // - `*Actor`
     VB_ON_ACTOR_THROW_ONLY_CHECK,
+
+    // #### `result`
+    // ```c
+    // rangedItem != NULL
+    // ```
+    // Whether Dark Link rolls to dodge the incoming arrow or hookshot.
+    // #### `args`
+    // - `*Player` (Dark Link)
+    // - `*Actor` (the projectile, or `NULL`)
+    VB_TORCH2_DODGE_PROJECTILE,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // Whether Dark Link runs the player update with his controller input. The input can be changed.
+    // #### `args`
+    // - `*Player` (Dark Link)
+    // - `*Input`
+    VB_TORCH2_RUN_PLAYER_UPDATE,
 
     // #### `result`
     // ```c
