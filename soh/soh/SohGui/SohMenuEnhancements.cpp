@@ -2093,6 +2093,9 @@ void SohMenu::AddMenuEnhancements() {
                          "trailing red scratches, and its whole body hits for double damage. They leap at Samus when "
                          "she's in the air nearby, and when shot at they push in behind their guard instead of "
                          "standing still.\n"
+                         "- Gerudo fighters walk in behind their crossed blades when shot at and slash once Samus is "
+                         "in reach; charged shots and missiles knock their guard down for 2 seconds. They dash-flip "
+                         "in from farther away, cartwheel aside from charged shots, and don't roll away from shots.\n"
                          "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
                          "are unchanged."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)

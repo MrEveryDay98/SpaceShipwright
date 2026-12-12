@@ -1,5 +1,7 @@
 #pragma once
 
+#include <initializer_list>
+
 extern "C" {
 #include "z64.h"
 }
@@ -12,3 +14,8 @@ extern "C" {
 
 // Samus is busy with another enemy (locked onto it, or facing it) and isn't aiming at this one.
 [[nodiscard]] bool SamusEnemyAi_IsDistracted(const Actor& enemy);
+
+// Advances frame by frameStep and poses the given limbs from that frame of a looping animation, after the enemy's own
+// animation has posed the rest. Lets legs walk while the body holds another pose.
+void SamusEnemyAi_PoseLimbsFromAnimation(SkelAnime& skelAnime, const char* animation, f32& frame, f32 frameStep,
+                                         std::initializer_list<s32> limbs);

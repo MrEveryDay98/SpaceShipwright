@@ -62,6 +62,9 @@ static constexpr s16 GUARD_ADVANCE_TURN = 0x800;
 static constexpr f32 GUARD_SLASH_REACH = 100.0f;
 static constexpr f32 GUARD_ADVANCE_FLOOR_CHECK = 60.0f;
 static constexpr f32 KEEP_BACKFLIP_DISTANCE = 150.0f;
+// Its legs run while its head and paws hold the guard, at the pace its own run plays (speed * 0.175 frames a frame).
+static constexpr const char* RUN_ANIM = "__OTR__objects/object_wf/gWolfosRunningAnim";
+static constexpr f32 RUN_FRAMES_PER_SPEED = 0.175f;
 // Packmates circling her within this range go around opposite ways.
 static constexpr f32 PACK_RANGE = 400.0f;
 // Vanilla claws are 15-unit spheres on the paws; while it slashes they grow and reach forward, and it lunges in.
@@ -93,6 +96,7 @@ struct WolfosState {
     s16 dodgeCooldown = 0;
     bool steeringPounce = false;
     bool antiAir = false;
+    f32 runFrame = 0.0f;
     std::array<s32, RIBBON_COUNT> ribbons{};
     bool hasRibbons = false;
     bool wasSwiping = false;
@@ -328,7 +332,7 @@ static void SteerPounce(EnWf& wolfos, WolfosState& state, Player& player) {
     actor.speedXZ = std::clamp(distance / framesToReach, state.antiAir ? 0.0f : MIN_POUNCE_SPEED, MAX_POUNCE_SPEED);
 }
 
-static void AdvanceBehindGuard(EnWf& wolfos, Player& player) {
+static void AdvanceBehindGuard(EnWf& wolfos, WolfosState& state, Player& player) {
     Actor& actor = wolfos.actor;
     const s16 yaw = Actor_WorldYawTowardActor(&actor, &player.actor);
     Math_SmoothStepToS(&actor.shape.rot.y, yaw, 1, GUARD_ADVANCE_TURN, 0);
@@ -339,6 +343,13 @@ static void AdvanceBehindGuard(EnWf& wolfos, Player& player) {
         return;
     }
     actor.speedXZ = HasFloorToward(actor, actor.world.rot.y, GUARD_ADVANCE_FLOOR_CHECK) ? GUARD_ADVANCE_SPEED : 0.0f;
+    if (actor.speedXZ > 0.0f) {
+        SamusEnemyAi_PoseLimbsFromAnimation(
+            wolfos.skelAnime, RUN_ANIM, state.runFrame, actor.speedXZ * RUN_FRAMES_PER_SPEED,
+            { WOLFOS_LIMB_BACK_LEFT_THIGH, WOLFOS_LIMB_BACK_LEFT_SHIN, WOLFOS_LIMB_BACK_LEFT_PASTERN,
+              WOLFOS_LIMB_BACK_LEFT_PAW, WOLFOS_LIMB_BACK_RIGHT_THIGH, WOLFOS_LIMB_BACK_RIGHT_SHIN,
+              WOLFOS_LIMB_BACK_RIGHT_PASTERN, WOLFOS_LIMB_BACK_RIGHT_PAW });
+    }
 }
 
 // Circles 1.5x faster, the other way round from any packmate already circling her.
@@ -412,7 +423,7 @@ static void UpdateWolfos(void* actorPtr) {
         case WOLFOS_ACTION_SEARCH_FOR_PLAYER:
             break;
         case WOLFOS_ACTION_BLOCKING:
-            AdvanceBehindGuard(wolfos, player);
+            AdvanceBehindGuard(wolfos, state, player);
             if (wolfos.action != WOLFOS_ACTION_BLOCKING) {
                 state.previousAction = wolfos.action;
                 state.steeringPounce = false;

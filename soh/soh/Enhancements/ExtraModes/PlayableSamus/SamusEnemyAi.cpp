@@ -1,3 +1,6 @@
+#include <array>
+#include <cmath>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
@@ -10,6 +13,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 extern PlayState* gPlayState;
+void SkelAnime_GetFrameData(AnimationHeader* animation, s32 frame, s32 limbCount, Vec3s* frameTable);
 }
 
 static constexpr s16 AIM_HALF_ARC = 0x1800;
@@ -76,6 +80,32 @@ bool SamusEnemyAi_SeesChargeAimed(const Actor& enemy, const Player& player, f32 
 bool SamusEnemyAi_IsDistracted(const Actor& enemy) {
     const Actor* engaged = EngagedEnemy();
     return (engaged != nullptr) && (engaged != &enemy) && !SamusEnemyAi_IsAimedAt(enemy, *GET_PLAYER(gPlayState));
+}
+
+void SamusEnemyAi_PoseLimbsFromAnimation(SkelAnime& skelAnime, const char* animation, f32& frame, f32 frameStep,
+                                         std::initializer_list<s32> limbs) {
+    static constexpr s32 MAX_LIMBS = 100;
+    auto* anim = reinterpret_cast<AnimationHeader*>(const_cast<char*>(animation));
+    const s32 length = Animation_GetLength(anim);
+    if (length <= 0) {
+        return;
+    }
+    frame = fmodf(frame + frameStep, static_cast<f32>(length));
+    if (frame < 0.0f) {
+        frame += length;
+    }
+    const s32 whole = static_cast<s32>(frame);
+    const s32 limbCount = std::min<s32>(skelAnime.limbCount, MAX_LIMBS);
+    std::array<Vec3s, MAX_LIMBS> pose;
+    std::array<Vec3s, MAX_LIMBS> next;
+    SkelAnime_GetFrameData(anim, whole, limbCount, pose.data());
+    SkelAnime_GetFrameData(anim, (whole + 1) % length, limbCount, next.data());
+    SkelAnime_InterpFrameTable(limbCount, pose.data(), pose.data(), next.data(), frame - whole);
+    for (const s32 limb : limbs) {
+        if ((limb >= 0) && (limb < limbCount)) {
+            skelAnime.jointTable[limb] = pose[limb];
+        }
+    }
 }
 
 // Fire rocks and their spawner break when moved off-cycle, and mods' own actors aren't built for it.
