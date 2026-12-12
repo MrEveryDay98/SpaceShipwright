@@ -4095,7 +4095,8 @@ s32 Actor_IsTargeted(PlayState* play, Actor* actor) {
 s32 Actor_OtherIsTargeted(PlayState* play, Actor* actor) {
     Player* player = GET_PLAYER(play);
 
-    if ((player->stateFlags1 & PLAYER_STATE1_HOSTILE_LOCK_ON) && !actor->isTargeted) {
+    if (GameInteractor_Should(VB_HOLD_BACK_WHILE_ANOTHER_IS_TARGETED,
+                              (player->stateFlags1 & PLAYER_STATE1_HOSTILE_LOCK_ON) && !actor->isTargeted, actor)) {
         return true;
     } else {
         return false;

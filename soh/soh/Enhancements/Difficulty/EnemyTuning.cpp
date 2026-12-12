@@ -21,6 +21,7 @@ extern PlayState* gPlayState;
 #define CVAR_ENEMY_TUNING_FALLBACK_DAMAGE_NAME CVAR_ENHANCEMENT("EnemyTuning.Fallback.Damage")
 #define CVAR_ENEMY_TUNING_FALLBACK_TURN_SPEED_NAME CVAR_ENHANCEMENT("EnemyTuning.Fallback.TurnSpeed")
 #define CVAR_ENEMY_TUNING_FALLBACK_NOTICE_RANGE_NAME CVAR_ENHANCEMENT("EnemyTuning.Fallback.NoticeRange")
+#define CVAR_ENEMY_TUNING_FALLBACK_HEALTH_NAME CVAR_ENHANCEMENT("EnemyTuning.Fallback.Health")
 #define CVAR_ENEMY_TUNING_CHASE_WHEN_HIT_NAME CVAR_ENHANCEMENT("EnemyTuning.ChaseWhenHit")
 
 // Extra movement steps look for walls this far above the enemy's origin, so a slope doesn't read as one.
@@ -93,6 +94,23 @@ static std::unordered_map<const Actor*, u32> sChaseUntilFrame;
         range = std::max(range, CHASE_NOTICE_RANGE);
     }
     return range;
+}
+
+[[nodiscard]] static f32 GetHealth(const Actor& actor) {
+    if (const EnemyTuningEntry* entry = FindEnemyTuningEntry(actor.id)) {
+        return CVarGetFloat(entry->healthCvarName.c_str(), 1.0f);
+    }
+    return CVarGetFloat(CVAR_ENEMY_TUNING_FALLBACK_HEALTH_NAME, 1.0f);
+}
+
+// Scales the health the enemy set itself up with. An enemy that can be hurt always keeps at least 1.
+static void TuneHealth(void* refActor) {
+    Actor& actor = *static_cast<Actor*>(refActor);
+    if ((actor.colChkInfo.health == 0) || !IsTunedEnemy(actor)) {
+        return;
+    }
+    const f32 health = std::round(actor.colChkInfo.health * GetHealth(actor));
+    actor.colChkInfo.health = static_cast<u8>(std::clamp(health, 1.0f, 255.0f));
 }
 
 // A multiplier of 2.4 is 1 extra step, plus a second 40% of the time.
@@ -255,6 +273,15 @@ template <typename GetCvarName>
     return CVarGetFloat(fallbackCvarName, 1.0f) > 1.0f;
 }
 
+[[nodiscard]] static bool AnyHealthChanged() {
+    for (const EnemyTuningEntry& entry : GetEnemyTuningTable()) {
+        if (CVarGetFloat(entry.healthCvarName.c_str(), 1.0f) != 1.0f) {
+            return true;
+        }
+    }
+    return CVarGetFloat(CVAR_ENEMY_TUNING_FALLBACK_HEALTH_NAME, 1.0f) != 1.0f;
+}
+
 static void RegisterEnemyTuning() {
     sPending = {};
     sChaseUntilFrame.clear();
@@ -268,6 +295,7 @@ static void RegisterEnemyTuning() {
                                     CVAR_ENEMY_TUNING_FALLBACK_TURN_SPEED_NAME) ||
                         AnyAboveOne([](const EnemyTuningEntry& entry) { return entry.noticeRangeCvarName; },
                                     CVAR_ENEMY_TUNING_FALLBACK_NOTICE_RANGE_NAME);
+    COND_HOOK(OnActorInit, AnyHealthChanged(), TuneHealth);
     COND_HOOK(ShouldActorUpdate, active, BeforeEnemyUpdate);
     COND_HOOK(OnActorUpdate, active, AfterEnemyUpdate);
     COND_HOOK(OnActorDestroy, chaseWhenHit, [](void* actor) { sChaseUntilFrame.erase(static_cast<Actor*>(actor)); });
@@ -288,15 +316,17 @@ static void RegisterEnemyTuning() {
 }
 
 [[nodiscard]] static std::set<std::string> WatchedCvars() {
-    std::set<std::string> cvars = { CVAR_ENEMY_TUNING_FALLBACK_SPEED_NAME, CVAR_ENEMY_TUNING_FALLBACK_ATTACK_SPEED_NAME,
-                                    CVAR_ENEMY_TUNING_FALLBACK_TURN_SPEED_NAME,
-                                    CVAR_ENEMY_TUNING_FALLBACK_NOTICE_RANGE_NAME,
-                                    CVAR_ENEMY_TUNING_CHASE_WHEN_HIT_NAME };
+    std::set<std::string> cvars = {
+        CVAR_ENEMY_TUNING_FALLBACK_SPEED_NAME,      CVAR_ENEMY_TUNING_FALLBACK_ATTACK_SPEED_NAME,
+        CVAR_ENEMY_TUNING_FALLBACK_TURN_SPEED_NAME, CVAR_ENEMY_TUNING_FALLBACK_NOTICE_RANGE_NAME,
+        CVAR_ENEMY_TUNING_FALLBACK_HEALTH_NAME,     CVAR_ENEMY_TUNING_CHASE_WHEN_HIT_NAME
+    };
     for (const EnemyTuningEntry& entry : GetEnemyTuningTable()) {
         cvars.insert(entry.speedCvarName);
         cvars.insert(entry.attackSpeedCvarName);
         cvars.insert(entry.turnSpeedCvarName);
         cvars.insert(entry.noticeRangeCvarName);
+        cvars.insert(entry.healthCvarName);
     }
     return cvars;
 }

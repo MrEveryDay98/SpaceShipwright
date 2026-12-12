@@ -4,8 +4,8 @@
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
-#include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnemyAi.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -36,10 +36,8 @@ static constexpr f32 MIN_JUMP_SPEED = 6.0f;
 static constexpr f32 MAX_JUMP_SPEED = 18.0f;
 static constexpr s16 JUMP_STEER = 0x600;
 static constexpr f32 LANDING_SLASH_DISTANCE = 110.0f;
-// A charge this far along, aimed its way, makes it sidestep out of the line of fire.
-static constexpr f32 CHARGE_DODGE_PROGRESS = 0.3f;
+// A charge aimed its way makes it sidestep out of the line of fire.
 static constexpr f32 CHARGE_DODGE_DISTANCE = 500.0f;
-static constexpr s16 CHARGE_DODGE_AIM = 0x1800;
 static constexpr f32 CHARGE_DODGE_CHANCE = 0.06f;
 static constexpr f32 CHARGE_DODGE_SPEED = 8.0f;
 static constexpr f32 CHARGE_DODGE_FLOOR_CHECK = 70.0f;
@@ -102,19 +100,9 @@ static std::unordered_map<const Actor*, LizalfosState> sStates;
     return true;
 }
 
-[[nodiscard]] static bool IsAimedAt(const EnZf& lizalfos, Player& player) {
-    if (player.focusActor == &lizalfos.actor) {
-        return true;
-    }
-    Actor& playerActor = player.actor;
-    const s16 yawToLizalfos = Actor_WorldYawTowardActor(&playerActor, const_cast<Actor*>(&lizalfos.actor));
-    return ABS(static_cast<s16>(yawToLizalfos - playerActor.shape.rot.y)) < CHARGE_DODGE_AIM;
-}
-
 [[nodiscard]] static bool TryDodgeCharge(EnZf& lizalfos, Player& player) {
     Actor& actor = lizalfos.actor;
-    if (!ArmCannon_IsCharging() || (ArmCannon_GetChargeProgress() < CHARGE_DODGE_PROGRESS) ||
-        (Actor_WorldDistXZToActor(&actor, &player.actor) > CHARGE_DODGE_DISTANCE) || !IsAimedAt(lizalfos, player) ||
+    if (!SamusEnemyAi_SeesChargeAimed(actor, player, CHARGE_DODGE_DISTANCE) ||
         (Rand_ZeroOne() >= CHARGE_DODGE_CHANCE)) {
         return false;
     }

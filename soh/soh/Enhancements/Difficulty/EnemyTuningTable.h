@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
-// An enemy with its own Speed, Attack Speed, Turn Speed, Notice Range and Damage settings; other enemies use the global
-// fallback ones.
+// An enemy with its own Speed, Attack Speed, Turn Speed, Notice Range, Health and Damage settings; other enemies use
+// the global fallback ones.
 struct EnemyTuningEntry {
     int16_t actorId;
     // Used in the CVar names, so it must never change once shipped.
@@ -19,6 +19,7 @@ struct EnemyTuningEntry {
     std::string baseDamageCvarName;
     std::string turnSpeedCvarName;
     std::string noticeRangeCvarName;
+    std::string healthCvarName;
 };
 
 const std::vector<EnemyTuningEntry>& GetEnemyTuningTable();

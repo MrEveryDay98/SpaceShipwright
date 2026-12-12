@@ -1263,9 +1263,11 @@ void EnWf_UpdateDamage(EnWf* this, PlayState* play) {
         if (this->action >= WOLFOS_ACTION_WAIT) {
             s16 yawDiff = this->actor.yawTowardsPlayer - this->actor.shape.rot.y;
 
-            if ((!(this->colliderCylinderBody.base.acFlags & AC_HIT) &&
-                 (this->colliderCylinderTail.base.acFlags & AC_HIT)) ||
-                (ABS(yawDiff) > 19000)) {
+            if (GameInteractor_Should(VB_WOLFOS_TAKE_QUADRUPLE_DAMAGE_FROM_BEHIND,
+                                      (!(this->colliderCylinderBody.base.acFlags & AC_HIT) &&
+                                       (this->colliderCylinderTail.base.acFlags & AC_HIT)) ||
+                                          (ABS(yawDiff) > 19000),
+                                      this)) {
                 this->actor.colChkInfo.damage *= 4;
             }
 

@@ -1844,6 +1844,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // (player->stateFlags1 & PLAYER_STATE1_HOSTILE_LOCK_ON) && !actor->isTargeted
+    // ```
+    // Whether the player is locked onto another actor, which makes many enemies keep their distance and wait.
+    // #### `args`
+    // - `*Actor` (the actor asking)
+    VB_HOLD_BACK_WHILE_ANOTHER_IS_TARGETED,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`
@@ -3911,6 +3920,14 @@ typedef enum {
     // #### `args`
     // - None
     VB_WIN_GORON_POT,
+
+    // #### `result`
+    // ```c
+    // (tail hit and body not) || (ABS(yawDiff) > 19000)
+    // ```
+    // #### `args`
+    // - `*EnWf`
+    VB_WOLFOS_TAKE_QUADRUPLE_DAMAGE_FROM_BEHIND,
 
     // #### `result`
     // ```c

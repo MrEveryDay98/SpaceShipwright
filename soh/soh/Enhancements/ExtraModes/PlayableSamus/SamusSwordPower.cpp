@@ -92,9 +92,15 @@ static void AbsorbNewSwordPower() {
     Player& player = *GET_PLAYER(gPlayState);
     UpdateBreakText(player);
 
+    // A sword taken away (the save editor, or anything else) takes its power with it at once.
+    const SamusSwordPower owned = SamusAbilities_GetOwnedSwordPower();
+    if (owned < SamusAbilities_GetSwordPower()) {
+        SamusAbilities_SetSwordPower(owned);
+    }
+
     const SamusSwordPower current = SamusAbilities_GetSwordPower();
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime) || (sBreakText != BreakTextStep::None) ||
-        (SamusAbilities_GetOwnedSwordPower() <= current) || !IsFree(player, gPlayState)) {
+        (owned <= current) || !IsFree(player, gPlayState)) {
         sFreeFrames = 0;
         return;
     }

@@ -206,6 +206,22 @@ static void Ricochet(Actor& actor, std::span<Collider* const> hurtboxes, Vec3f h
     }
 }
 
+bool SamusDamageRules_BreaksGuard(const Actor* attacker) {
+    if ((attacker == nullptr) || (attacker->id != SamusBeam_GetActorId())) {
+        return false;
+    }
+    switch (attacker->params) {
+        case SAMUS_SHOT_CHARGED_BEAM:
+        case SAMUS_SHOT_CHARGED_ICE_BEAM:
+        case SAMUS_SHOT_CHARGED_FIRE_BEAM:
+        case SAMUS_SHOT_MISSILE:
+        case SAMUS_SHOT_SUPER_MISSILE:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // The hookshot and boomerang only stun most enemies, through a damage table entry that does no damage. Those hits are
 // dropped, so they do nothing; hits that do damage stay. Bosses keep theirs, since some fights are built on them.
 [[nodiscard]] static bool IsStunOnlyHit(const Actor& actor, const ColliderInfo& info) {

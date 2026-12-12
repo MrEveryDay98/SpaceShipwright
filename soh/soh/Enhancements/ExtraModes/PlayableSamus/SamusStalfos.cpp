@@ -5,7 +5,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
-#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamageRules.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -41,22 +41,6 @@ static constexpr s16 GUARD_BREAK_FRAMES = 40;
     return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE;
 }
 
-[[nodiscard]] static bool BreaksGuard(const Actor* attacker) {
-    if ((attacker == nullptr) || (attacker->id != SamusBeam_GetActorId())) {
-        return false;
-    }
-    switch (attacker->params) {
-        case SAMUS_SHOT_CHARGED_BEAM:
-        case SAMUS_SHOT_CHARGED_ICE_BEAM:
-        case SAMUS_SHOT_CHARGED_FIRE_BEAM:
-        case SAMUS_SHOT_MISSILE:
-        case SAMUS_SHOT_SUPER_MISSILE:
-            return true;
-        default:
-            return false;
-    }
-}
-
 static void TurnToward(EnTest& stalfos, s16 yaw, s16 step) {
     Math_SmoothStepToS(&stalfos.actor.shape.rot.y, yaw, 1, step, 0);
 }
@@ -68,7 +52,7 @@ static std::unordered_map<const Actor*, s16> sGuardBroken;
 static void BreakGuard(void* actorPtr, bool* result) {
     EnTest& stalfos = *static_cast<EnTest*>(actorPtr);
     if (!*result || !IsActive() || !(stalfos.shieldCollider.base.acFlags & AC_BOUNCED) ||
-        !BreaksGuard(stalfos.shieldCollider.base.ac) || (stalfos.actor.colChkInfo.health == 0)) {
+        !SamusDamageRules_BreaksGuard(stalfos.shieldCollider.base.ac) || (stalfos.actor.colChkInfo.health == 0)) {
         return;
     }
     stalfos.shieldCollider.base.acFlags &= ~AC_ON;

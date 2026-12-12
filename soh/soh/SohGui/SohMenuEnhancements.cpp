@@ -207,6 +207,7 @@ static void DrawEnemyTuningEntry(const EnemyTuningEntry& entry) {
                          (CVarGetFloat(entry.damageCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetFloat(entry.turnSpeedCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetFloat(entry.noticeRangeCvarName.c_str(), 1.0f) != 1.0f) ||
+                         (CVarGetFloat(entry.healthCvarName.c_str(), 1.0f) != 1.0f) ||
                          (CVarGetInteger(entry.baseDamageCvarName.c_str(), entry.defaultDamage) != entry.defaultDamage);
     // "###<key>" keeps the header's ID the same whether or not it's marked.
     const std::string header = std::string(entry.displayName) + (changed ? " (changed)" : "") + "###" + entry.key;
@@ -248,6 +249,15 @@ static void DrawEnemyTuningEntry(const EnemyTuningEntry& entry) {
                                    .Color(THEME_COLOR)
                                    .Tooltip("How far away this enemy notices you. Only far distances are stretched, "
                                             "so the range it attacks from stays the same."));
+    UIWidgets::CVarSliderFloat("Health: %.2fx", entry.healthCvarName.c_str(),
+                               UIWidgets::FloatSliderOptions()
+                                   .Min(0.25f)
+                                   .Max(5.0f)
+                                   .DefaultValue(1.0f)
+                                   .Format("%.2fx")
+                                   .Color(THEME_COLOR)
+                                   .Tooltip("Multiplies this enemy's health when it appears, so it takes effect on "
+                                            "enemies that appear after the change. It never drops below 1."));
     UIWidgets::CVarSliderInt("Base Damage: %d", entry.baseDamageCvarName.c_str(),
                              UIWidgets::IntSliderOptions()
                                  .Min(1)
@@ -1677,6 +1687,11 @@ void SohMenu::AddMenuEnhancements() {
         .Options(FloatSliderOptions().Min(1.0f).Max(3.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
             "How far away enemies and mini-bosses notice you. Only far distances are stretched, so the range they "
             "attack from stays the same."));
+    AddWidget(path, "Health: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.Health"))
+        .Options(FloatSliderOptions().Min(0.25f).Max(5.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
+            "Multiplies enemies' and mini-bosses' health when they appear, so it takes effect on enemies that "
+            "appear after the change. Bosses aren't affected."));
     AddWidget(path, "Damage: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_ENHANCEMENT("EnemyTuning.Fallback.Damage"))
         .Options(FloatSliderOptions().Min(0.25f).Max(4.0f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
@@ -2049,26 +2064,37 @@ void SohMenu::AddMenuEnhancements() {
             info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
             info.options->disabledTooltip = "This option requires Playable Samus.";
         })
-        .Options(CheckboxOptions()
-                     .DefaultValue(CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_DEFAULT)
-                     .Tooltip("Enemies are reworked to stand up to Samus's range.\n"
-                              "- Iron Knuckles deflect uncharged shots from the front, Armos deflect every beam shot "
-                              "from the front, and Dodongos' hides halve them; their sides and backs are open.\n"
-                              "- Stalfos, Wolfos, Lizalfos, Gerudo fighters and Dark Link block and dodge Samus's "
-                              "shots as they do arrows. Charged shots and missiles knock a Stalfos's shield aside for "
-                              "2 seconds.\n"
-                              "- Heavy enemies shrug off a few uncharged shots in a row without flinching, then take "
-                              "all of that damage with the hit that makes them flinch.\n"
-                              "- Iron Knuckles walk and turn faster, lunge into their swings from farther away, and "
-                              "slam the ground to send shockwaves at Samus from range.\n"
-                              "- Stalfos leap into jump slashes from farther away, steering at Samus, and turn to "
-                              "keep their shields toward her.\n"
-                              "- Lizalfos and Dinolfos guard against uncharged shots from the front, except while "
-                              "attacking. They leap in from farther away, steering at Samus and slashing as they "
-                              "land, and sidestep when she charges a shot at them. Dinolfos also roar out sweeps of "
-                              "fireballs.\n"
-                              "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
-                              "are unchanged."));
+        .Options(
+            CheckboxOptions()
+                .DefaultValue(CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_DEFAULT)
+                .Tooltip("Enemies are reworked to stand up to Samus's range.\n"
+                         "- Iron Knuckles deflect uncharged shots from the front, Armos deflect every beam shot "
+                         "from the front, and Dodongos' hides halve them; their sides and backs are open.\n"
+                         "- Stalfos, Wolfos, Lizalfos, Gerudo fighters and Dark Link block and dodge Samus's "
+                         "shots as they do arrows. Charged shots and missiles knock a Stalfos's shield aside for "
+                         "2 seconds.\n"
+                         "- Heavy enemies shrug off a few uncharged shots in a row without flinching, then take "
+                         "all of that damage with the hit that makes them flinch.\n"
+                         "- Iron Knuckles walk and turn faster, lunge into their swings from farther away, and "
+                         "slam the ground to send shockwaves at Samus from range.\n"
+                         "- Stalfos leap into jump slashes from farther away, steering at Samus, and turn to "
+                         "keep their shields toward her.\n"
+                         "- Lizalfos and Dinolfos guard against uncharged shots from the front, except while "
+                         "attacking. They leap in from farther away, steering at Samus and slashing as they "
+                         "land, and sidestep when she charges a shot at them. Dinolfos also roar out sweeps of "
+                         "fireballs.\n"
+                         "- Enemies don't wait their turn while Samus is locked onto another, and while she's busy "
+                         "with one enemy, the others close in faster.\n"
+                         "- Charged shots and missiles get through a Wolfos's guard and keep it down for 2 "
+                         "seconds. Wolfos pounce from farther away at where Samus is heading, circle faster, and "
+                         "packmates circle opposite ways. They keep pressing in, dart aside from charged shots, "
+                         "and have no weak spot on their backs. Their claw swipes lunge in and reach about four times "
+                         "as far, trailing red scratches. Their pouncing somersault spins like a Screw Attack, "
+                         "trailing red scratches, and its whole body hits for double damage. They leap at Samus when "
+                         "she's in the air nearby, and when shot at they push in behind their guard instead of "
+                         "standing still.\n"
+                         "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
+                         "are unchanged."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })
