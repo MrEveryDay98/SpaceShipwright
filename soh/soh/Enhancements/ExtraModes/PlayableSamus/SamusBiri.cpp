@@ -12,6 +12,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusDamageRules.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusLightningArc.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -64,17 +65,18 @@ static constexpr s16 WIND_UP_FRAMES = 12;
 static constexpr s16 MIN_CALM_FRAMES = 20;
 // Vanilla's touch shock: half a heart, through the player's electrified hit.
 static constexpr u8 ZAP_DAMAGE = 8;
-static constexpr f32 ARC_SEGMENT_LENGTH = 22.0f;
-static constexpr f32 ARC_JITTER = 10.0f;
-static constexpr s32 MAX_ARC_SEGMENTS = 10;
-static constexpr s16 ARC_LIFE = 7;
+static constexpr SamusLightningArcStyle ARC_STYLE = {
+    .segmentLength = 22.0f,
+    .jitter = 10.0f,
+    .maxSegments = 10,
+    .life = 7,
+    .endSparks = 3,
+    .endSparkScale = 12,
+};
 // A Bari dies and splits into its Biri this much faster, and they fly apart as much faster.
 static constexpr f32 SPLIT_SPEED_SCALE = 1.5f;
 static constexpr s16 VANILLA_FLY_APART_FRAMES = 25;
 static constexpr s32 EXPLOSIVE_DAMAGE_INDEX = 3;
-
-static constexpr Color_RGBA8 SPARK_PRIM = { 255, 255, 255, 255 };
-static constexpr Color_RGBA8 SPARK_ENV = { 200, 255, 255, 255 };
 
 static std::unordered_map<const Actor*, JellyState> sJellies;
 
@@ -143,17 +145,6 @@ static size_t sZapsThisFrame = 0;
     return (Math_Vec3f_DistXYZ(&from, &target) <= reach) && HasLineOfSight(from, target);
 }
 
-[[nodiscard]] static s16 RandomYaw() {
-    return static_cast<s16>(static_cast<s32>(Rand_ZeroOne() * 0x10000));
-}
-
-static void SpawnSpark(const Vec3f& pos, s16 yaw, s16 scale, s16 life, s16 bolts) {
-    Vec3f sparkPos = pos;
-    Color_RGBA8 prim = SPARK_PRIM;
-    Color_RGBA8 env = SPARK_ENV;
-    EffectSsLightning_Spawn(gPlayState, &sparkPos, &prim, &env, scale, yaw, life, bolts);
-}
-
 // Vanilla's discharge sparks, around its body.
 static void Crackle(const Actor& actor, s16 scale, s16 bolts) {
     const ChargeCycle& cycle = CycleFor(actor);
@@ -161,41 +152,7 @@ static void Crackle(const Actor& actor, s16 scale, s16 bolts) {
     pos.x += Rand_CenteredFloat(cycle.sparkSpread * 2.0f);
     pos.y += cycle.sparkRise + Rand_CenteredFloat(5.0f);
     pos.z += Rand_CenteredFloat(cycle.sparkSpread * 2.0f);
-    SpawnSpark(pos, RandomYaw(), scale, 6, bolts);
-}
-
-// A chain of lightning bolts along the line, each turned on screen to meet the next, as vanilla's branching bolts do.
-static void DrawArc(const Vec3f& from, const Vec3f& to) {
-    const s16 camYaw = Camera_GetInputDirYaw(GET_ACTIVE_CAM(gPlayState));
-    const f32 rightX = -Math_CosS(camYaw);
-    const f32 rightZ = Math_SinS(camYaw);
-    Vec3f start = from;
-    Vec3f end = to;
-    const f32 length = Math_Vec3f_DistXYZ(&start, &end);
-    const s32 segments = std::clamp(static_cast<s32>(std::ceil(length / ARC_SEGMENT_LENGTH)), 2, MAX_ARC_SEGMENTS);
-
-    Vec3f point = from;
-    for (s32 i = 1; i <= segments; i++) {
-        const f32 t = static_cast<f32>(i) / segments;
-        Vec3f next = { from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t };
-        if (i < segments) {
-            next.x += Rand_CenteredFloat(ARC_JITTER);
-            next.y += Rand_CenteredFloat(ARC_JITTER);
-            next.z += Rand_CenteredFloat(ARC_JITTER);
-        }
-        const f32 across = (next.x - point.x) * rightX + (next.z - point.z) * rightZ;
-        const f32 up = next.y - point.y;
-        const f32 screenLength = std::sqrt(across * across + up * up);
-        if (screenLength >= 1.0f) {
-            const s16 angle = static_cast<s16>(static_cast<s32>(std::atan2(up, across) * (0x8000 / M_PI)));
-            const s16 scale = static_cast<s16>(std::max(1.0f, screenLength / 0.8f));
-            SpawnSpark(point, static_cast<s16>(angle + 0x4000), scale, ARC_LIFE, 0);
-        }
-        point = next;
-    }
-    for (s32 i = 0; i < 3; i++) {
-        SpawnSpark(to, RandomYaw(), 12, 6, 1);
-    }
+    SamusLightningArc_Spark(gPlayState, pos, SamusLightningArc_RandomYaw(), scale, 6, bolts);
 }
 
 // Strikes her with vanilla's touch shock: a hitbox on her that carries the electric effect, so the player's own hit
@@ -207,7 +164,7 @@ static void Zap(Actor& actor) {
         sZapsThisFrame = 0;
     }
     const Player& player = *GET_PLAYER(gPlayState);
-    DrawArc(actor.world.pos, HurtboxCenter(player));
+    SamusLightningArc_Draw(gPlayState, actor.world.pos, HurtboxCenter(player), ARC_STYLE);
     Audio_PlayActorSound2(&actor, NA_SE_EN_BALINADE_THUNDER);
     if (sZapsThisFrame >= sZapColliders.size()) {
         return;
@@ -278,7 +235,7 @@ static void Fizzle(Actor& actor, const ColliderInfo& info) {
     const Vec3f hitPos = { static_cast<f32>(info.bumper.hitPos.x), static_cast<f32>(info.bumper.hitPos.y),
                            static_cast<f32>(info.bumper.hitPos.z) };
     for (s32 i = 0; i < 3; i++) {
-        SpawnSpark(hitPos, RandomYaw(), 10, 5, 1);
+        SamusLightningArc_Spark(gPlayState, hitPos, SamusLightningArc_RandomYaw(), 10, 5, 1);
     }
     if (!SamusAudio_Play(SamusSfx::DudShot)) {
         Audio_PlayActorSound2(&actor, NA_SE_EN_BALINADE_BL_SPARK);
