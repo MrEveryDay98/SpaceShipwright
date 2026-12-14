@@ -16,15 +16,12 @@ static constexpr f32 EMBER_EXTRA_RISE = 2.0f;
 static constexpr s16 EMBER_SCALE = 250;
 static constexpr s16 EMBER_SCALE_STEP = 10;
 static constexpr s16 EMBER_LIFE = 12;
-static constexpr f32 SHADOW_START_SIZE = 0.3f;
-static constexpr f32 SHADOW_SOFT_EDGE = 0.35f;
-static constexpr u8 SHADOW_START_ALPHA = 70;
-static constexpr u8 SHADOW_END_ALPHA = 210;
-static constexpr f32 RIM_HALF_WIDTH = 10.0f;
-static constexpr u8 RIM_MIN_ALPHA = 110;
-static constexpr u8 RIM_MAX_ALPHA = 230;
-static constexpr s16 RIM_PULSE_STEP = 0x1800;
-static constexpr Color_RGB8 RIM_COLOR = { 255, 110, 20 };
+// Its shadow is fullest and darkest on the floor, and at its smallest and faintest this high above it or more.
+static constexpr f32 SHADOW_FADE_HEIGHT = 350.0f;
+static constexpr f32 SHADOW_HIGH_SIZE = 0.6f;
+static constexpr f32 SHADOW_SOFT_EDGE = 0.2f;
+static constexpr u8 SHADOW_HIGH_ALPHA = 100;
+static constexpr u8 SHADOW_LOW_ALPHA = 230;
 
 static void MarkLandingSpot(const Vec3f& target, PlayState* play) {
     static Color_RGBA8 emberPrim = { 255, 255, 0, 255 };
@@ -35,12 +32,16 @@ static void MarkLandingSpot(const Vec3f& target, PlayState* play) {
     func_8002836C(play, &pos, &velocity, &accel, &emberPrim, &emberEnv, EMBER_SCALE, EMBER_SCALE_STEP, EMBER_LIFE);
 }
 
+[[nodiscard]] static Vec3f ArcPosition(const SamusArcShot& shot) {
+    const f32 t = std::fmin(static_cast<f32>(shot.frame) / shot.duration, 1.0f);
+    return { shot.start.x + (shot.target.x - shot.start.x) * t,
+             shot.start.y + (shot.target.y - shot.start.y) * t + 4.0f * shot.arcHeight * t * (1.0f - t),
+             shot.start.z + (shot.target.z - shot.start.z) * t };
+}
+
 bool SamusArcShot_Update(SamusArcShot& shot, Actor& projectile, PlayState* play) {
     shot.frame++;
-    const f32 t = static_cast<f32>(shot.frame) / shot.duration;
-    projectile.world.pos.x = shot.start.x + (shot.target.x - shot.start.x) * t;
-    projectile.world.pos.z = shot.start.z + (shot.target.z - shot.start.z) * t;
-    projectile.world.pos.y = shot.start.y + (shot.target.y - shot.start.y) * t + 4.0f * shot.arcHeight * t * (1.0f - t);
+    projectile.world.pos = ArcPosition(shot);
     projectile.velocity = { 0.0f, 0.0f, 0.0f };
     projectile.speedXZ = 0.0f;
     projectile.gravity = 0.0f;
@@ -54,24 +55,21 @@ bool SamusArcShot_Update(SamusArcShot& shot, Actor& projectile, PlayState* play)
     return true;
 }
 
-void SamusArcShot_DrawMark(const SamusArcShot& shot, PlayState* play) {
-    const f32 t = std::fmin(static_cast<f32>(shot.frame) / shot.duration, 1.0f);
-    const f32 shadowSize = shot.markRadius * (SHADOW_START_SIZE + (1.0f - SHADOW_START_SIZE) * t);
+void SamusArcShot_DrawShadow(const SamusArcShot& shot, PlayState* play) {
+    Vec3f pos = ArcPosition(shot);
+    CollisionPoly* floorPoly = nullptr;
+    const f32 floorY = BgCheck_EntityRaycastFloor1(&play->colCtx, &floorPoly, &pos);
+    if (floorPoly == nullptr) {
+        return;
+    }
+    const f32 nearness = 1.0f - std::fmin(std::fmax(pos.y - floorY, 0.0f) / SHADOW_FADE_HEIGHT, 1.0f);
+    const f32 size = shot.shadowRadius * (SHADOW_HIGH_SIZE + (1.0f - SHADOW_HIGH_SIZE) * nearness);
     const SamusFloorRing shadow = {
         .inner = 0.0f,
-        .peak = shadowSize * (1.0f - SHADOW_SOFT_EDGE),
-        .outer = shadowSize,
-        .color = { 0, 0, 0, static_cast<u8>(SHADOW_START_ALPHA + (SHADOW_END_ALPHA - SHADOW_START_ALPHA) * t) },
+        .peak = size * (1.0f - SHADOW_SOFT_EDGE),
+        .outer = size,
+        .color = { 0, 0, 0, static_cast<u8>(SHADOW_HIGH_ALPHA + (SHADOW_LOW_ALPHA - SHADOW_HIGH_ALPHA) * nearness) },
         .filled = true,
     };
-    SamusFloorRing_Draw(play, shot.target, shadow);
-    const f32 pulse = 0.5f + 0.5f * Math_SinS(static_cast<s16>(play->gameplayFrames * RIM_PULSE_STEP));
-    const SamusFloorRing rim = {
-        .inner = shot.markRadius - RIM_HALF_WIDTH,
-        .peak = shot.markRadius,
-        .outer = shot.markRadius + RIM_HALF_WIDTH,
-        .color = { RIM_COLOR.r, RIM_COLOR.g, RIM_COLOR.b,
-                   static_cast<u8>(RIM_MIN_ALPHA + (RIM_MAX_ALPHA - RIM_MIN_ALPHA) * pulse) },
-    };
-    SamusFloorRing_Draw(play, shot.target, rim);
+    SamusFloorRing_Draw(play, { pos.x, floorY, pos.z }, shadow);
 }

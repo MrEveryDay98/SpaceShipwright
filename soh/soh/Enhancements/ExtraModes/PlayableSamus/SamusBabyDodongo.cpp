@@ -5,6 +5,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusContactDamage.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -21,23 +22,26 @@ void EnDodojr_DropItem(EnDodojr* babyDodongo, PlayState* play);
 void EnDodojr_SetupJumpAttackBounce(EnDodojr* babyDodongo);
 }
 
-// It crawls twice as fast (vanilla 2.6, legs at 1.8) and turns twice as fast.
-static constexpr f32 CRAWL_SPEED = 5.2f;
-static constexpr f32 CRAWL_ANIM_SPEED = 3.6f;
-// From about 150 units it stops with a cry, then lunges in a low arc onto where she's heading. Vanilla only hops at 40.
+// It crawls 1.5x as fast (vanilla 2.6, legs at 1.8) and turns 1.5x as fast.
+static constexpr f32 CRAWL_SPEED = 3.9f;
+static constexpr f32 CRAWL_ANIM_SPEED = 2.7f;
+static constexpr f32 EXTRA_TURN_SHARE = 0.5f;
+// From about 110 units it stops with a cry, then lunges in a low arc onto where she's heading. Vanilla only hops at 40.
 static constexpr f32 LUNGE_MIN_DISTANCE = 40.0f;
-static constexpr f32 LUNGE_MAX_DISTANCE = 150.0f;
+static constexpr f32 LUNGE_MAX_DISTANCE = 110.0f;
 static constexpr f32 LUNGE_MAX_HEIGHT_DIFF = 40.0f;
 static constexpr s16 LUNGE_FACING = 0x1800;
-static constexpr s16 WINDUP_FRAMES = 6;
+static constexpr s16 WINDUP_FRAMES = 12;
 static constexpr s16 WINDUP_TURN = 0x800;
-static constexpr s16 LUNGE_COOLDOWN_FRAMES = 30;
+static constexpr s16 LUNGE_COOLDOWN_FRAMES = 75;
 static constexpr f32 LUNGE_VELOCITY = 9.0f;
 static constexpr f32 MIN_LUNGE_SPEED = 4.0f;
-static constexpr f32 MAX_LUNGE_SPEED = 14.0f;
-static constexpr f32 MAX_LEAD_DISTANCE = 80.0f;
+static constexpr f32 MAX_LUNGE_SPEED = 11.0f;
+static constexpr f32 MAX_LEAD_DISTANCE = 50.0f;
 // Its hop bounces start at 3; the first landing ends the lunge.
 static constexpr s16 LUNGE_BOUNCES = 3;
+// A quarter heart for its bite and lunge (vanilla half). Touching it otherwise does nothing more.
+static constexpr u8 BITE_DAMAGE = 4;
 // Its death blast grows 12 a frame instead of 8 (to 120 instead of 80): EnBom adds shape.rot.z to the growth.
 static constexpr s16 BLAST_GROWTH_BONUS = 4;
 static constexpr f32 SPAWN_MATCH_DISTANCE = 1.0f;
@@ -113,9 +117,9 @@ static void UpdateCrawl(EnDodojr& babyDodongo, BabyDodongoState& state, const Pl
         }
         return;
     }
-    // Vanilla steers by a fixed step each frame; taking that step again doubles it.
+    // Vanilla steers by a fixed step each frame; this takes half of it again.
     if (state.wasCrawling) {
-        actor.world.rot.y += static_cast<s16>(actor.world.rot.y - state.yawBefore);
+        actor.world.rot.y += static_cast<s16>((actor.world.rot.y - state.yawBefore) * EXTRA_TURN_SHARE);
         actor.shape.rot.y = actor.world.rot.y;
     }
     actor.speedXZ = CRAWL_SPEED;
@@ -170,9 +174,16 @@ static void UpdateBabyDodongo(void* actorPtr) {
     }
 }
 
+[[nodiscard]] static bool HurtsOnlyByBiting(const Actor&) {
+    return true;
+}
+
 static void RegisterSamusBabyDodongo() {
     const bool active = IsActive();
     sStates.clear();
+    COND_ID_HOOK(OnActorInit, ACTOR_EN_DODOJR, active,
+                 [](void* actor) { static_cast<EnDodojr*>(actor)->collider.info.toucher.damage = BITE_DAMAGE; });
+    SamusContactDamage_SetHarmlessCheck(ACTOR_EN_DODOJR, active ? HurtsOnlyByBiting : nullptr);
     COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_DODOJR, active, BeforeBabyDodongoUpdate);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_DODOJR, active, UpdateBabyDodongo);
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_DODOJR, active,

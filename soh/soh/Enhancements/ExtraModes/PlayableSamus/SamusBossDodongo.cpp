@@ -155,7 +155,7 @@ static constexpr f32 TRAIL_PATCH_SCALE = 1.8f;
 static constexpr s16 FIRE_PATCH_PARAMS = 1;
 
 // Summon: while he walks, with no Baby Dodongos of his out and no lava rain falling, he rears up and roars, and Baby
-// Dodongos leap out of the lava onto marked spots around Samus, then crawl at her.
+// Dodongos leap out of the lava onto spots around Samus, then crawl at her.
 static constexpr s16 SUMMON_FIRST_WAIT = 300;
 static constexpr s16 SUMMON_COOLDOWN = 600;
 static constexpr s32 SUMMON_COUNT = 2;
@@ -166,7 +166,7 @@ static constexpr s16 SUMMON_FLIGHT_FRAMES = 40;
 static constexpr f32 SUMMON_ARC_HEIGHT = 260.0f;
 static constexpr f32 SUMMON_MIN_SPREAD = 120.0f;
 static constexpr f32 SUMMON_MAX_SPREAD = 200.0f;
-static constexpr f32 SUMMON_MARK_RADIUS = 40.0f;
+static constexpr f32 SUMMON_SHADOW_RADIUS = 30.0f;
 // A Baby Dodongo that crawls off the walkway and drops this far is gone.
 static constexpr f32 MINION_FALL_LIMIT = 100.0f;
 
@@ -538,7 +538,7 @@ static void LaunchMinion(Minion& minion, s32 index, s32 count, PlayState* play) 
         return;
     }
     reinterpret_cast<EnDodojr*>(minion.baby)->actionFunc = HeldByArc;
-    minion.arc = { start, target, SUMMON_ARC_HEIGHT, SUMMON_FLIGHT_FRAMES, SUMMON_MARK_RADIUS };
+    minion.arc = { start, target, SUMMON_ARC_HEIGHT, SUMMON_FLIGHT_FRAMES, SUMMON_SHADOW_RADIUS };
     EffectSsGMagma_Spawn(play, &start);
     Audio_PlayActorSound2(minion.baby, NA_SE_EN_DODO_M_CRY);
 }
@@ -870,7 +870,7 @@ static void UpdateDodongo(void* actorPtr) {
     state.previousFunc = dodongo.actionFunc;
 }
 
-static void DrawDodongoMarks(void* actorPtr) {
+static void DrawGroundEffects(void* actorPtr) {
     const auto found = sStates.find(static_cast<const Actor*>(actorPtr));
     if (found == sStates.end()) {
         return;
@@ -879,12 +879,12 @@ static void DrawDodongoMarks(void* actorPtr) {
     SamusShockwave_Draw(state.wave, gPlayState, STOMP_WAVE_STYLE);
     for (const Fireball& fireball : state.fireballs) {
         if (fireball.launched && (fireball.fire != nullptr)) {
-            SamusArcShot_DrawMark(fireball.arc, gPlayState);
+            SamusArcShot_DrawShadow(fireball.arc, gPlayState);
         }
     }
     for (const Minion& minion : state.minions) {
         if (minion.launched && !minion.landed && (minion.baby != nullptr)) {
-            SamusArcShot_DrawMark(minion.arc, gPlayState);
+            SamusArcShot_DrawShadow(minion.arc, gPlayState);
         }
     }
 }
@@ -894,7 +894,7 @@ static void RegisterSamusBossDodongo() {
     sStates.clear();
     COND_ID_HOOK(ShouldActorUpdate, ACTOR_BOSS_DODONGO, active, BeforeDodongoUpdate);
     COND_ID_HOOK(OnActorUpdate, ACTOR_BOSS_DODONGO, active, UpdateDodongo);
-    COND_ID_HOOK(OnActorDraw, ACTOR_BOSS_DODONGO, active, DrawDodongoMarks);
+    COND_ID_HOOK(OnActorDraw, ACTOR_BOSS_DODONGO, active, DrawGroundEffects);
     COND_ID_HOOK(OnActorInit, ACTOR_BOSS_DODONGO, active, LoadBabyObject);
     COND_ID_HOOK(OnActorDestroy, ACTOR_BOSS_DODONGO, active,
                  [](void* actor) { sStates.erase(static_cast<const Actor*>(actor)); });
