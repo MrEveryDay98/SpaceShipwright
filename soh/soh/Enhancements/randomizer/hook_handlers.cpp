@@ -12,6 +12,7 @@
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSaveStations.h"
 #include "soh/SohGui/ImGuiUtils.h"
 #include "soh/Notification/Notification.h"
 #include "soh/SaveManager.h"
@@ -2919,6 +2920,7 @@ static void RandomizerRegisterHooks() {
         // Handle randomized spawn positions after the save context has been setup from load
         if (RAND_GET_OPTION(RSK_SHUFFLE_ENTRANCES)) {
             Entrance_SetSavewarpEntrance();
+            SamusSaveStations_ApplyLoadSpawn();
         }
 
         onFlagSetHook =

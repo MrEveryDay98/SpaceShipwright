@@ -516,6 +516,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // true
+    // ```
+    // KaleidoScope_Update: the in-place respawn when "Continue?" is chosen on the game over screen
+    // #### `args`
+    // - `*PlayState`
+    VB_CONTINUE_RESPAWNS_IN_PLACE,
+
+    // #### `result`
+    // ```c
     // itemDropped >= 0 && itemDropped < 0x1A
     // ```
     // #### `args`
@@ -2373,6 +2382,15 @@ typedef enum {
     VB_OPEN_KOKIRI_FOREST,
 
     // #### `result`
+    // ```c
+    // true
+    // ```
+    // KaleidoScope_Update: B on a pause page opens the "Save?" prompt
+    // #### `args`
+    // - None
+    VB_OPEN_PAUSE_SAVE_PROMPT,
+
+    // #### `result`
     // In `Interface_DrawAmmoCount` and `KaleidoScope_DrawAmmoCount`:
     // ```c
     // true
@@ -2405,6 +2423,15 @@ typedef enum {
     // #### `args`
     // - `*EnOwl`
     VB_OWL_INTERACTION,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // Save_SaveFile: writes the save file (every save path ends here)
+    // #### `args`
+    // - None
+    VB_PERFORM_SAVE,
 
     // #### `result`
     // ```c

@@ -2177,6 +2177,17 @@ void SohMenu::AddMenuEnhancements() {
                     "shoots, it always retreats underground at the same points in its health.\n"
                     "- The hookshot and boomerang no longer stun enemies; bosses and the damage they do "
                     "are unchanged."));
+    AddWidget(path, "Save Stations", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_PLAYABLE_SAMUS_SAVE_STATIONS_NAME)
+        .PreFunc([](WidgetInfo& info) {
+            info.options->disabled = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabledTooltip = "This option requires Playable Samus.";
+        })
+        .Options(CheckboxOptions()
+                     .DefaultValue(CVAR_PLAYABLE_SAMUS_SAVE_STATIONS_DEFAULT)
+                     .Tooltip("Samus saves only at Gossip Stones: checking one asks to save first, and loading puts "
+                              "her back there. Pause and game over saves are off, and a game over reloads the last "
+                              "save. With the Mask of Truth unlocked, saving also restores energy and ammo."));
     AddWidget(path, "Extract Samus Sounds from Super Metroid ROM", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE; })
         .Callback([](WidgetInfo& info) { SamusSfxSetup_ExtractFromMenu(); })
