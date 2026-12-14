@@ -11,6 +11,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusShockwave.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -90,15 +91,16 @@ static constexpr f32 SLAM_IMPACT_RADIUS = 110.0f;
 static constexpr u8 SLAM_IMPACT_DAMAGE = 16;
 static constexpr f32 SLAM_KNOCKBACK_SPEED = 10.0f;
 static constexpr f32 SLAM_KNOCKBACK_Y_VELOCITY = 8.0f;
-static constexpr f32 WAVE_SPEED = 10.0f;
-static constexpr f32 WAVE_MAX_RADIUS = 450.0f;
-static constexpr f32 WAVE_HALF_WIDTH = 25.0f;
-static constexpr f32 WAVE_HIT_HEIGHT = 30.0f;
-static constexpr u8 WAVE_DAMAGE = 8;
-static constexpr f32 WAVE_KNOCKBACK_SPEED = 8.0f;
-static constexpr f32 WAVE_KNOCKBACK_Y_VELOCITY = 8.0f;
-static constexpr s32 WAVE_DUST_EVERY = 2;
-static constexpr s32 WAVE_DUST_COUNT = 12;
+static constexpr SamusShockwaveStyle WAVE_STYLE = {
+    .speed = 10.0f,
+    .maxRadius = 450.0f,
+    .halfWidth = 25.0f,
+    .hitHeight = 30.0f,
+    .damage = 8,
+    .knockbackSpeed = 8.0f,
+    .knockbackYVelocity = 8.0f,
+    .color = { 255, 230, 170 },
+};
 
 // Egg drops: on the ceiling, an egg every 75 frames over where Samus stands, hanging a moment before it falls.
 static constexpr s16 EGG_DROP_INTERVAL = 75;
@@ -131,12 +133,6 @@ struct PendingEgg {
     s16 framesLeft;
 };
 
-struct Shockwave {
-    Vec3f center;
-    f32 radius;
-    bool hit;
-};
-
 struct AttackState {
     Move move = Move::None;
     s16 moveFrames = 0;
@@ -159,7 +155,7 @@ struct AttackState {
     std::array<u8, BODY_ELEMENTS> savedToucherFlags{};
     std::array<u8, BODY_ELEMENTS> savedOcFlags{};
     BossGomaActionFunc previousFunc = nullptr;
-    std::optional<Shockwave> wave;
+    std::optional<SamusShockwave> wave;
     std::vector<PendingEgg> eggs;
 };
 
@@ -343,10 +339,6 @@ static void EndMove(BossGoma& gohma, AttackState& state) {
     state.attackGap = ATTACK_GAP_FRAMES;
 }
 
-[[nodiscard]] static bool PlayerGrounded(const Player& player) {
-    return (player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0;
-}
-
 static void UpdateLungeWindup(BossGoma& gohma, AttackState& state) {
     Math_ApproachZeroF(&gohma.actor.speedXZ, 0.5f, 2.0f);
     Math_ApproachS(&gohma.actor.world.rot.y, gohma.actor.yawTowardsPlayer, 3, 0xBB8);
@@ -468,7 +460,7 @@ static void UpdateSlamDrop(BossGoma& gohma, AttackState& state, PlayState* play)
         Actor_SetPlayerKnockbackLarge(play, &gohma.actor, SLAM_KNOCKBACK_SPEED, gohma.actor.yawTowardsPlayer,
                                       SLAM_KNOCKBACK_Y_VELOCITY, SLAM_IMPACT_DAMAGE);
     }
-    state.wave = Shockwave{ gohma.actor.world.pos, 0.0f, false };
+    state.wave = SamusShockwave{ gohma.actor.world.pos };
     EndMove(gohma, state);
     BossGoma_SetupFloorLand(&gohma);
 }
@@ -590,32 +582,6 @@ static void ChooseMove(BossGoma& gohma, AttackState& state) {
     }
 }
 
-static void UpdateShockwave(BossGoma& gohma, AttackState& state, PlayState* play) {
-    if (!state.wave.has_value()) {
-        return;
-    }
-    Shockwave& wave = *state.wave;
-    wave.radius += WAVE_SPEED;
-    if (wave.radius > WAVE_MAX_RADIUS) {
-        state.wave.reset();
-        return;
-    }
-    if ((play->gameplayFrames % WAVE_DUST_EVERY) == 0) {
-        Actor_SpawnFloorDustRing(play, &gohma.actor, &wave.center, wave.radius, WAVE_DUST_COUNT - 1, 4.0f, 300, 10,
-                                 true);
-    }
-    Player& player = *GET_PLAYER(play);
-    Vec3f center = wave.center;
-    Vec3f playerPos = player.actor.world.pos;
-    const f32 distance = Math_Vec3f_DistXZ(&center, &playerPos);
-    if (!wave.hit && PlayerGrounded(player) && (std::fabs(distance - wave.radius) < WAVE_HALF_WIDTH) &&
-        (std::fabs(playerPos.y - center.y) < WAVE_HIT_HEIGHT)) {
-        wave.hit = true;
-        Actor_SetPlayerKnockbackLarge(play, &gohma.actor, WAVE_KNOCKBACK_SPEED, Math_Vec3f_Yaw(&center, &playerPos),
-                                      WAVE_KNOCKBACK_Y_VELOCITY, WAVE_DAMAGE);
-    }
-}
-
 [[nodiscard]] static bool IsCeilingEgg(const Actor& actor) {
     return (actor.id == ACTOR_EN_GOMA) && (actor.params == CEILING_EGG_PARAMS);
 }
@@ -692,7 +658,7 @@ static void UpdateAttacks(void* actorPtr) {
     if ((state.move != Move::None) && (gohma.actionFunc != AttackAction)) {
         EndMove(gohma, state);
     }
-    UpdateShockwave(gohma, state, gPlayState);
+    SamusShockwave_Update(state.wave, gohma.actor, gPlayState, WAVE_STYLE);
     UpdateEggDrops(gohma, state, gPlayState);
     CountDown(state.lungeCooldown);
     CountDown(state.sweepCooldown);
@@ -709,10 +675,18 @@ bool SamusBossGohmaAttacks_IsStalkingOnCeiling(const BossGoma& gohma) {
            ((found->second.move == Move::SlamTrack) || (found->second.move == Move::SlamHold));
 }
 
+static void DrawWave(void* actorPtr) {
+    const auto found = sStates.find(static_cast<const Actor*>(actorPtr));
+    if (found != sStates.end()) {
+        SamusShockwave_Draw(found->second.wave, gPlayState, WAVE_STYLE);
+    }
+}
+
 static void RegisterSamusBossGohmaAttacks() {
     const bool active = IsActive();
     sStates.clear();
     COND_ID_HOOK(OnActorUpdate, ACTOR_BOSS_GOMA, active, UpdateAttacks);
+    COND_ID_HOOK(OnActorDraw, ACTOR_BOSS_GOMA, active, DrawWave);
     COND_ID_HOOK(OnActorDestroy, ACTOR_BOSS_GOMA, active,
                  [](void* actor) { sStates.erase(static_cast<const Actor*>(actor)); });
     COND_HOOK(OnSceneInit, active, [](int16_t) { sStates.clear(); });
