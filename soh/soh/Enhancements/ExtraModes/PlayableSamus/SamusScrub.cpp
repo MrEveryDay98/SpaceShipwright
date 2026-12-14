@@ -15,6 +15,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "overlays/actors/ovl_En_Dekunuts/z_en_dekunuts.h"
+#include "overlays/actors/ovl_En_Nutsball/z_en_nutsball.h"
 #include "overlays/effects/ovl_Effect_Ss_HitMark/z_eff_ss_hitmark.h"
 extern PlayState* gPlayState;
 void EnDekunuts_SetupBurrow(EnDekunuts* scrub);
@@ -28,7 +29,7 @@ void EnDekunuts_Burrow(EnDekunuts* scrub, PlayState* play);
 // Mad Scrubs only; their nuts' speed and lead are in SamusProjectileLead.cpp, where the shop and hint scrubs' are too.
 static constexpr s16 FLOWER_PARAMS = 10;
 static constexpr s16 VOLLEY_SHOTS = 2;
-// It ducks while she's locked onto it, or aims at it in first person within this angle and range.
+// It ducks while she aims at it in first person within this angle and range (not while she's only locked on).
 static constexpr s16 AIM_HALF_ARC = 0x1000;
 static constexpr f32 AIM_RANGE = 800.0f;
 // Kept down this long, it rises anyway and doesn't duck again until its volley is out.
@@ -57,9 +58,6 @@ static std::unordered_map<const Actor*, ScrubState> sStates;
 }
 
 [[nodiscard]] static bool IsAimedAt(const Actor& scrub, const Player& player) {
-    if (player.focusActor == &scrub) {
-        return true;
-    }
     s16 lookYaw;
     if (SamusFirstPerson_IsEngaged()) {
         lookYaw = SamusFirstPerson_GetLookYaw();
@@ -210,3 +208,42 @@ static void RegisterSamusScrub() {
 
 static RegisterShipInitFunc initFunc(RegisterSamusScrub,
                                      { CVAR_PLAYABLE_SAMUS_NAME, CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_NAME });
+
+// Vanilla sends a reflected nut off the way the shield faces; hers goes straight back along the path it came in on.
+static struct {
+    const Actor* nut = nullptr;
+    Vec3f pos;
+    s16 yaw;
+    f32 riseSpeed;
+    bool hostile;
+} sIncomingNut;
+
+static void BeforeNutUpdate(void* actorPtr, [[maybe_unused]] bool* result) {
+    const EnNutsball& nut = *static_cast<EnNutsball*>(actorPtr);
+    sIncomingNut = { &nut.actor, nut.actor.world.pos, nut.actor.world.rot.y, nut.actor.velocity.y,
+                     (nut.collider.base.atFlags & AT_TYPE_ENEMY) != 0 };
+}
+
+static void SendNutBack(void* actorPtr) {
+    EnNutsball& nut = *static_cast<EnNutsball*>(actorPtr);
+    Actor& actor = nut.actor;
+    if ((sIncomingNut.nut != &actor) || !sIncomingNut.hostile || !(nut.collider.base.atFlags & AT_TYPE_PLAYER)) {
+        return;
+    }
+    sIncomingNut.nut = nullptr;
+    actor.world.rot.y = static_cast<s16>(sIncomingNut.yaw + 0x8000);
+    actor.gravity = 0.0f;
+    actor.velocity = { Math_SinS(actor.world.rot.y) * actor.speedXZ, -sIncomingNut.riseSpeed,
+                       Math_CosS(actor.world.rot.y) * actor.speedXZ };
+    actor.world.pos = { sIncomingNut.pos.x + actor.velocity.x, sIncomingNut.pos.y + actor.velocity.y,
+                        sIncomingNut.pos.z + actor.velocity.z };
+    Collider_UpdateCylinder(&actor, &nut.collider);
+}
+
+static void RegisterNutReflection() {
+    const bool active = CVAR_PLAYABLE_SAMUS_VALUE;
+    COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_NUTSBALL, active, BeforeNutUpdate);
+    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_NUTSBALL, active, SendNutBack);
+}
+
+static RegisterShipInitFunc nutReflectionInit(RegisterNutReflection, { CVAR_PLAYABLE_SAMUS_NAME });

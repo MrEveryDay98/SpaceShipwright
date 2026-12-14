@@ -3,6 +3,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnemyBlast.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -11,6 +13,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "overlays/actors/ovl_En_Am/z_en_am.h"
+#include "overlays/effects/ovl_Effect_Ss_HitMark/z_eff_ss_hitmark.h"
 extern PlayState* gPlayState;
 void EnAm_Sleep(EnAm* armos, PlayState* play);
 void EnAm_Lunge(EnAm* armos, PlayState* play);
@@ -27,7 +30,6 @@ static constexpr f32 STEER_LOOKAHEAD = 60.0f;
 static constexpr f32 WALL_TEST_HEIGHT = 20.0f;
 // Vanilla's limit on hopping down below its home (EnAm_CanMove).
 static constexpr f32 MAX_DROP_BELOW_HOME = 20.0f;
-
 [[nodiscard]] static bool IsActive() {
     return CVAR_PLAYABLE_SAMUS_VALUE && CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE;
 }
@@ -68,11 +70,37 @@ static void SetBlockBouncesBeams(EnAm& armos, bool bounces) {
            ((actor.xzDistToPlayer < WAKE_DISTANCE) && (fabsf(actor.yDistToPlayer) < WAKE_HEIGHT));
 }
 
+// Only blasts hurt it: bombs, missiles, power bombs and Armos death blasts. Everything else glances off.
+static void ShrugOffHits(EnAm& armos) {
+    ColliderCylinder& hurt = armos.hurtCollider;
+    if (!(hurt.base.acFlags & AC_HIT)) {
+        return;
+    }
+    const ColliderInfo* attacker = hurt.info.acHitInfo;
+    if ((attacker != nullptr) && (attacker->toucher.dmgFlags & DMG_EXPLOSIVE)) {
+        return;
+    }
+    Vec3f hitPos = { static_cast<f32>(hurt.info.bumper.hitPos.x), static_cast<f32>(hurt.info.bumper.hitPos.y),
+                     static_cast<f32>(hurt.info.bumper.hitPos.z) };
+    hurt.base.acFlags &= ~AC_HIT;
+    hurt.info.bumperFlags &= ~BUMP_HIT;
+    armos.dyna.actor.colChkInfo.damage = 0;
+    armos.dyna.actor.colChkInfo.damageEffect = 0;
+    EffectSsHitMark_SpawnFixedScale(gPlayState, EFFECT_HITMARK_METAL, &hitPos);
+    if (!SamusAudio_Play(SamusSfx::DudShot)) {
+        Audio_PlayActorSound2(&armos.dyna.actor, NA_SE_IT_SHIELD_REFLECT_SW);
+    }
+}
+
 static void BeforeArmosUpdate(void* actorPtr, bool* result) {
     EnAm& armos = *static_cast<EnAm*>(actorPtr);
-    if (*result && IsEnemyArmos(armos) && (armos.actionFunc == EnAm_Sleep) && ShouldWake(armos)) {
+    if (!*result || !IsEnemyArmos(armos)) {
+        return;
+    }
+    if ((armos.actionFunc == EnAm_Sleep) && ShouldWake(armos)) {
         armos.unk_258 = 1;
     }
+    ShrugOffHits(armos);
 }
 
 static void UpdateHop(EnAm& armos) {
@@ -115,6 +143,11 @@ static void RegisterSamusArmos() {
                  [](void* actor) { SetBlockBouncesBeams(*static_cast<EnAm*>(actor), false); });
     COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_AM, active, BeforeArmosUpdate);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_AM, active, AfterArmosUpdate);
+    COND_VB_SHOULD(VB_SPAWN_ARMOS_DEATH_BOMB, active, {
+        // Replaces vanilla's bomb (half a heart, out to about 80): six hearts out to 180.
+        SamusEnemyBlast_Spawn(gPlayState, va_arg(args, EnAm*)->dyna.actor.world.pos, SamusEnemyBlastKind::Armos);
+        *should = false;
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusArmos,

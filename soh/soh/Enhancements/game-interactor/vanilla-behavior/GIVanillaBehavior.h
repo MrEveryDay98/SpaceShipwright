@@ -838,6 +838,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // Object_GetIndex(&play->objectCtx, OBJECT_DODONGO) > -1 || CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"),
+    // false)
+    // ```
+    // #### `args`
+    // - `*EffectSs`
+    VB_DRAW_DODONGO_FIRE,
+
+    // #### `result`
+    // ```c
     // gSaveContext.equips.buttonItems[button] < 0xF0
     // ```
     // #### `args`
@@ -3594,6 +3603,14 @@ typedef enum {
     // true
     // ```
     // #### `args`
+    // - `*EnSt`
+    VB_SKULLTULA_SWAY,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
     // - None
     VB_SLAY_GANON,
 
@@ -3628,6 +3645,22 @@ typedef enum {
     // #### `args`
     // - `s16` (actorId)
     VB_SPAWN_ACTOR_WITHOUT_OBJECT,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnAm`
+    VB_SPAWN_ARMOS_DEATH_BOMB,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnDodojr`
+    VB_SPAWN_BABY_DODONGO_DEATH_BOMB,
 
     // #### `result`
     // ```c
@@ -3706,6 +3739,22 @@ typedef enum {
     // #### `args`
     // - `*EnButte`
     VB_SPAWN_BUTTERFLY_FAIRY_EASY,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*EnDodongo`
+    VB_SPAWN_DODONGO_DEATH_BOMB,
+
+    // #### `result`
+    // ```c
+    // objBankIndex >= 0 || CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), false)
+    // ```
+    // #### `args`
+    // - `*EffectSs`
+    VB_SPAWN_DODONGO_FIRE,
 
     // #### `result`
     // ```c

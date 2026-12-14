@@ -581,11 +581,13 @@ void EnDodojr_DeathSequence(EnDodojr* this, PlayState* play) {
             this->counter--;
         }
     } else {
-        bomb = (EnBom*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_BOM, this->actor.world.pos.x,
-                                   this->actor.world.pos.y, this->actor.world.pos.z, 0, 0, 0, BOMB_BODY);
+        if (GameInteractor_Should(VB_SPAWN_BABY_DODONGO_DEATH_BOMB, true, this)) {
+            bomb = (EnBom*)Actor_Spawn(&play->actorCtx, play, ACTOR_EN_BOM, this->actor.world.pos.x,
+                                       this->actor.world.pos.y, this->actor.world.pos.z, 0, 0, 0, BOMB_BODY);
 
-        if (bomb != NULL) {
-            bomb->timer = 0;
+            if (bomb != NULL) {
+                bomb->timer = 0;
+            }
         }
 
         this->timer3 = 8;

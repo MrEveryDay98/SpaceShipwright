@@ -47,10 +47,14 @@ struct FrozenEnemy {
     std::vector<Collider*> hurtboxes;
 };
 
+namespace {
+
 struct HurtboxRecord {
     Collider* collider;
     Actor* actor;
 };
+
+} // namespace
 
 struct PendingFreeze {
     Actor* actor;
@@ -86,7 +90,6 @@ static const SizeOverride sSizeOverrides[] = {
     { ACTOR_EN_PEEHAT, PEAHAT_TYPE_FLYING, FreezeSize::Heavy },
     { ACTOR_EN_DODONGO, std::nullopt, FreezeSize::Medium },
     { ACTOR_EN_ST, std::nullopt, FreezeSize::Medium },
-    { ACTOR_EN_AM, std::nullopt, FreezeSize::Medium },
 };
 
 static std::vector<FrozenEnemy> sFrozen;
@@ -124,6 +127,7 @@ static std::unordered_map<const Actor*, u8> sSpawnHealth;
         case ACTOR_EN_FD:
         case ACTOR_EN_FW:
         case ACTOR_EN_FZ:
+        case ACTOR_EN_AM:
         case ACTOR_EN_GELDB:
         case ACTOR_EN_GOMA:
         case ACTOR_EN_IK:

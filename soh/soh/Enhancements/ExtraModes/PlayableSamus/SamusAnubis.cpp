@@ -37,6 +37,7 @@ static bool sShotFired = false;
 static void NoteShot(void* actorPtr) {
     Actor& actor = *static_cast<Actor*>(actorPtr);
     if ((gPlayState == nullptr) || (actor.id != SamusBeam_GetActorId()) ||
+        (actor.params == SAMUS_SHOT_REFLECTED_ICE_BEAM) ||
         (Actor_WorldDistXYZToActor(&actor, &GET_PLAYER(gPlayState)->actor) > OWN_SHOT_RANGE)) {
         return;
     }

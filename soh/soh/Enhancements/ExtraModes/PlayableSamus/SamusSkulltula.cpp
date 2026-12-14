@@ -22,6 +22,10 @@ void func_80B0DB00(EnSw* skullwalltula, PlayState* play);
 void func_80B0DC7C(EnSw* skullwalltula, PlayState* play);
 }
 
+// Vanilla's sway after a shell hit: a pendulum this long, swinging timer * 7/15 degrees either way, 0xA28 a frame.
+static constexpr f32 SWAY_LENGTH = 200.0f;
+static constexpr f32 SWAY_DEGREES_PER_FRAME = 7.0f / 15.0f;
+static constexpr s16 SWAY_ANGLE_STEP = 0xA28;
 // Vanilla drops a Skulltula at 10 a frame.
 static constexpr f32 DROP_VELOCITY = -15.0f;
 static constexpr f32 DROP_ANIM_SPEED = 1.5f;
@@ -63,6 +67,31 @@ static void DropFaster(void* actorPtr) {
     if (skulltula.takeDamageSpinTimer == 0) {
         skulltula.skelAnime.playSpeed = DROP_ANIM_SPEED;
     }
+}
+
+// A shell hit swings it away from Samus and back into her, rather than side to side, so its touch answers the hit.
+// Vanilla's EnSt_Sway along its facing instead of across it, pitching rather than rolling.
+static void SwingBackAndForth(EnSt& skulltula) {
+    Actor& actor = skulltula.actor;
+    skulltula.swayAngle += SWAY_ANGLE_STEP;
+    if (--skulltula.swayTimer == 0) {
+        skulltula.swayAngle = 0;
+    }
+    const s16 swing = static_cast<s16>(Math_SinS(skulltula.swayAngle) *
+                                       (skulltula.swayTimer * SWAY_DEGREES_PER_FRAME * (65536.0f / 360.0f)));
+    const s16 absSwing = ABS(swing);
+    if ((skulltula.absPrevSwayAngle >= absSwing) && (skulltula.playSwayFlag == 0)) {
+        Audio_PlayActorSound2(&actor, NA_SE_EN_STALTU_WAVE);
+        skulltula.playSwayFlag = 1;
+    }
+    if (skulltula.absPrevSwayAngle < absSwing) {
+        skulltula.playSwayFlag = 0;
+    }
+    skulltula.absPrevSwayAngle = absSwing;
+    const f32 forward = Math_SinS(swing) * -SWAY_LENGTH;
+    actor.world.pos.x = skulltula.ceilingPos.x + Math_SinS(actor.world.rot.y) * forward;
+    actor.world.pos.z = skulltula.ceilingPos.z + Math_CosS(actor.world.rot.y) * forward;
+    actor.shape.rot.x = static_cast<s16>(swing * 2);
 }
 
 // Gold Skulltulas (any type but 0) are token checks and stay vanilla.
@@ -192,6 +221,10 @@ static void RegisterSamusSkulltula() {
     const bool active = IsActive();
     RestoreAll();
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_ST, active, DropFaster);
+    COND_VB_SHOULD(VB_SKULLTULA_SWAY, active, {
+        SwingBackAndForth(*va_arg(args, EnSt*));
+        *should = false;
+    });
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_SW, active, UpdateSkullwalltula);
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_SW, active,
                  [](void* actor) { sWallStates.erase(static_cast<const Actor*>(actor)); });

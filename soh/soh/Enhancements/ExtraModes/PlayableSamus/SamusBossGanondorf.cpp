@@ -39,7 +39,7 @@ static constexpr s16 BALL_SENT_BACK_PAST_HIM = 3;
 static constexpr s16 BALL_HE_RETURNS = 2;
 // Each throw's ball flies 1 faster than the last one's (vanilla always 12), up to 2 faster, and every return adds 1
 // (vanilla adds nothing). The speed-up stops at 18, under the 19 where he'd start reaching farther for it, so her parry
-// and beam keep up.
+// keeps up.
 static constexpr f32 THROW_START_STEP = 1.0f;
 static constexpr s32 MAX_THROW_STEPS = 2;
 static constexpr f32 RETURN_SPEED_BONUS = 1.0f;
@@ -156,7 +156,7 @@ static void UpdateGanonActor(void* actorPtr) {
     }
 }
 
-// Fanned balls can't be sent back: her parry or a beam bursts one, as does the floor. Otherwise they end as vanilla
+// Fanned balls can't be sent back: her parry bursts one, as does the floor. Otherwise they end as vanilla
 // balls do, but without ending his tennis.
 static void BeforeBallUpdate(void* actorPtr, bool* result) {
     Actor* actor = static_cast<Actor*>(actorPtr);

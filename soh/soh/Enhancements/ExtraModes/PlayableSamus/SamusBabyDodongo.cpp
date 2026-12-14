@@ -6,6 +6,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusContactDamage.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnemyBlast.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -13,12 +14,10 @@ extern "C" {
 #include "z64.h"
 #include "macros.h"
 #include "functions.h"
-#include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include "overlays/actors/ovl_En_Dodojr/z_en_dodojr.h"
 extern PlayState* gPlayState;
 void EnDodojr_CrawlTowardsTarget(EnDodojr* babyDodongo, PlayState* play);
 void EnDodojr_JumpAttackBounce(EnDodojr* babyDodongo, PlayState* play);
-void EnDodojr_DropItem(EnDodojr* babyDodongo, PlayState* play);
 void EnDodojr_SetupJumpAttackBounce(EnDodojr* babyDodongo);
 }
 
@@ -42,9 +41,6 @@ static constexpr f32 MAX_LEAD_DISTANCE = 50.0f;
 static constexpr s16 LUNGE_BOUNCES = 3;
 // A quarter heart for its bite and lunge (vanilla half). Touching it otherwise does nothing more.
 static constexpr u8 BITE_DAMAGE = 4;
-// Its death blast grows 12 a frame instead of 8 (to 120 instead of 80): EnBom adds shape.rot.z to the growth.
-static constexpr s16 BLAST_GROWTH_BONUS = 4;
-static constexpr f32 SPAWN_MATCH_DISTANCE = 1.0f;
 
 enum class Lunge : u8 { None, Windup, Flying };
 
@@ -133,19 +129,6 @@ static void UpdateCrawl(EnDodojr& babyDodongo, BabyDodongoState& state, const Pl
     }
 }
 
-// The blast spawns this frame at its body; explosives update before enemies, so it hasn't gone off yet.
-static void WidenDeathBlast(EnDodojr& babyDodongo) {
-    for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr;
-         actor = actor->next) {
-        EnBom& bomb = *reinterpret_cast<EnBom*>(actor);
-        if ((actor->id == ACTOR_EN_BOM) && (actor->params == BOMB_BODY) && (bomb.timer == 0) &&
-            (Math_Vec3f_DistXYZ(&actor->world.pos, &babyDodongo.actor.world.pos) < SPAWN_MATCH_DISTANCE)) {
-            actor->shape.rot.z = BLAST_GROWTH_BONUS;
-            return;
-        }
-    }
-}
-
 static void UpdateBabyDodongo(void* actorPtr) {
     EnDodojr& babyDodongo = *static_cast<EnDodojr*>(actorPtr);
     BabyDodongoState& state = sStates[&babyDodongo.actor];
@@ -169,9 +152,6 @@ static void UpdateBabyDodongo(void* actorPtr) {
         state.lunge = Lunge::None;
         state.cooldown = LUNGE_COOLDOWN_FRAMES;
     }
-    if ((babyDodongo.actionFunc == EnDodojr_DropItem) && (babyDodongo.timer3 == 8)) {
-        WidenDeathBlast(babyDodongo);
-    }
 }
 
 [[nodiscard]] static bool HurtsOnlyByBiting(const Actor&) {
@@ -189,6 +169,11 @@ static void RegisterSamusBabyDodongo() {
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_DODOJR, active,
                  [](void* actor) { sStates.erase(static_cast<const Actor*>(actor)); });
     COND_HOOK(OnSceneInit, active, [](int16_t) { sStates.clear(); });
+    // Vanilla's bomb reached 80; this reaches 120 and costs three energy tanks.
+    COND_VB_SHOULD(VB_SPAWN_BABY_DODONGO_DEATH_BOMB, active, {
+        SamusEnemyBlast_Spawn(gPlayState, va_arg(args, EnDodojr*)->actor.world.pos, SamusEnemyBlastKind::BabyDodongo);
+        *should = false;
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusBabyDodongo,

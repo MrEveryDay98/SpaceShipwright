@@ -18,6 +18,7 @@ extern PlayState* gPlayState;
 void EnCrow_FlyIdle(EnCrow* guay, PlayState* play);
 void EnCrow_DiveAttack(EnCrow* guay, PlayState* play);
 void EnCrow_SetupDiveAttack(EnCrow* guay);
+void EnCrow_Respawn(EnCrow* guay, PlayState* play);
 }
 
 // When a Guay dives, up to two others flying near it dive after it, one after another, so they come in as a flock of 3.
@@ -30,6 +31,9 @@ static constexpr u32 MAX_JOIN_DELAY_FRAMES = 20;
 static constexpr f32 WINGMAN_MAX_DISTANCE = 900.0f;
 // Vanilla stops diving within this of the water surface.
 static constexpr f32 WATER_CLEARANCE = -40.0f;
+// It flies 3x as fast across the ground, in every state: two more steps of its own each frame, each stopping at a wall.
+static constexpr s32 EXTRA_FLIGHT_STEPS = 2;
+static constexpr f32 STEP_WALL_TEST_HEIGHT = 20.0f;
 
 struct GuayState {
     bool diving = false;
@@ -95,6 +99,27 @@ static void TryJoinDive(EnCrow& guay, GuayState& state, const Player& player) {
     EnCrow_SetupDiveAttack(&guay);
 }
 
+static void FlyFaster(EnCrow& guay) {
+    Actor& actor = guay.actor;
+    if ((guay.actionFunc == EnCrow_Respawn) || (actor.freezeTimer != 0) ||
+        Player_InBlockingCsMode(gPlayState, GET_PLAYER(gPlayState))) {
+        return;
+    }
+    for (s32 i = 0; i < EXTRA_FLIGHT_STEPS; i++) {
+        Vec3f from = actor.world.pos;
+        from.y += STEP_WALL_TEST_HEIGHT;
+        Vec3f to = { from.x + actor.velocity.x, from.y, from.z + actor.velocity.z };
+        Vec3f hitPos;
+        CollisionPoly* poly;
+        s32 bgId;
+        if (BgCheck_EntityLineTest1(&gPlayState->colCtx, &from, &to, &hitPos, &poly, true, false, false, true, &bgId)) {
+            return;
+        }
+        actor.world.pos.x = to.x;
+        actor.world.pos.z = to.z;
+    }
+}
+
 static void UpdateGuay(void* actorPtr) {
     EnCrow& guay = *static_cast<EnCrow*>(actorPtr);
     GuayState& state = sStates[&guay.actor];
@@ -109,6 +134,7 @@ static void UpdateGuay(void* actorPtr) {
         state.wingman = false;
     }
     state.diving = diving;
+    FlyFaster(guay);
 }
 
 static void RegisterSamusGuay() {

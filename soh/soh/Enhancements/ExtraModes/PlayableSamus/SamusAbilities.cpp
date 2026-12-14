@@ -118,6 +118,10 @@ bool SamusAbilities_ShootsCratesInsteadOfRolling() {
     return CVAR_PLAYABLE_SAMUS_VALUE != 0;
 }
 
+bool SamusAbilities_EnemiesNeedSpecificWeapons() {
+    return (CVAR_PLAYABLE_SAMUS_VALUE != 0) && (CVAR_PLAYABLE_SAMUS_TOUGHER_ENEMIES_VALUE != 0);
+}
+
 SamusSwordPower SamusAbilities_GetSwordPower() {
     return sSwordPower;
 }

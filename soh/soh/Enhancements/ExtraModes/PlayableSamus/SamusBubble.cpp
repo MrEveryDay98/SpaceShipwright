@@ -22,6 +22,9 @@ void EnBb_FaceWaypoint(EnBb* bubble);
 }
 
 static constexpr f32 SPEED_SCALE = 1.5f;
+// Every Bubble bites 3x as hard (vanilla 8).
+static constexpr u8 VANILLA_BITE_DAMAGE = 8;
+static constexpr u8 BITE_DAMAGE_SCALE = 3;
 // EnBb's BBRED_ATTACK: out of the lava and bouncing.
 static constexpr s16 RED_ATTACK_STATE = 1;
 // Gravity 2.25x and launches 1.5x reach vanilla's bounce height and length in two-thirds the time.
@@ -172,6 +175,17 @@ static void UpdateGreen(EnBb& bubble, BubbleState& state) {
     state.prevBobPhase = bubble.bobPhase;
 }
 
+[[nodiscard]] static bool IsBubble(const Actor& actor) {
+    return (actor.id == ACTOR_EN_BB) && (actor.params < ENBB_FLAME_TRAIL);
+}
+
+static void SharpenBite(void* actorPtr) {
+    EnBb& bubble = *static_cast<EnBb*>(actorPtr);
+    if (IsBubble(bubble.actor)) {
+        bubble.collider.elements[0].info.toucher.damage = VANILLA_BITE_DAMAGE * BITE_DAMAGE_SCALE;
+    }
+}
+
 static void UpdateBubble(void* actorPtr) {
     EnBb& bubble = *static_cast<EnBb*>(actorPtr);
     BubbleState& state = sStates[&bubble.actor];
@@ -195,14 +209,19 @@ static void UpdateBubble(void* actorPtr) {
     }
 }
 
-// White Bubbles still in the scene bite without ice again when this turns off.
-static void RestoreWhiteBites() {
+// Bubbles still in the scene bite as in vanilla again when this turns off.
+static void RestoreVanillaBites() {
     if (gPlayState == nullptr) {
         return;
     }
     for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_ENEMY].head; actor != nullptr; actor = actor->next) {
-        if ((actor->id == ACTOR_EN_BB) && (actor->params == ENBB_WHITE)) {
-            reinterpret_cast<EnBb*>(actor)->collider.elements[0].info.toucher.effect = HIT_SPECIAL_EFFECT_NONE;
+        if (!IsBubble(*actor)) {
+            continue;
+        }
+        ColliderInfo& bite = reinterpret_cast<EnBb*>(actor)->collider.elements[0].info;
+        bite.toucher.damage = VANILLA_BITE_DAMAGE;
+        if (actor->params == ENBB_WHITE) {
+            bite.toucher.effect = HIT_SPECIAL_EFFECT_NONE;
         }
     }
 }
@@ -211,8 +230,9 @@ static void RegisterSamusBubble() {
     const bool active = IsActive();
     sStates.clear();
     if (!active) {
-        RestoreWhiteBites();
+        RestoreVanillaBites();
     }
+    COND_ID_HOOK(OnActorInit, ACTOR_EN_BB, active, SharpenBite);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_BB, active, UpdateBubble);
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_BB, active,
                  [](void* actor) { sStates.erase(static_cast<const Actor*>(actor)); });

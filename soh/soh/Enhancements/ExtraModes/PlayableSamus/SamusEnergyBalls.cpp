@@ -1,9 +1,9 @@
+#include <algorithm>
 #include <cmath>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
-#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusParry.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPrismLens.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -18,8 +18,9 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-// Ganondorf's and Phantom Ganon's energy balls return only to Samus's parry or a beam shot (not a missile). Either
-// reads to the ball as a sword hit, since its toucher lacks the shield flag that would only block it.
+// Ganondorf's and Phantom Ganon's energy balls return only to Samus's parry (or a raised Prism Lens); her shots pass
+// them by. The parry reads to the ball as a sword hit, since its toucher lacks the shield flag that would only block
+// it.
 static constexpr f32 PARRY_BALL_RANGE = 100.0f;
 static constexpr s16 PARRY_BALL_HALF_ANGLE = 0x3000;
 static constexpr f32 CHEST_HEIGHT = 40.0f;
@@ -52,22 +53,32 @@ static ColliderInfo sParryHitInfo;
     return nullptr;
 }
 
+// A fast ball can cross the whole reach in one step, so the step it's about to take counts too.
+[[nodiscard]] static bool WithinReach(const Vec3f& chest, const Actor& ball) {
+    const Vec3f& from = ball.world.pos;
+    const Vec3f step = ball.velocity;
+    const f32 stepSq = SQ(step.x) + SQ(step.y) + SQ(step.z);
+    f32 t = 0.0f;
+    if (stepSq > 0.0f) {
+        t = ((chest.x - from.x) * step.x + (chest.y - from.y) * step.y + (chest.z - from.z) * step.z) / stepSq;
+        t = std::clamp(t, 0.0f, 1.0f);
+    }
+    Vec3f nearest = { from.x + step.x * t, from.y + step.y * t, from.z + step.z * t };
+    Vec3f target = chest;
+    return Math_Vec3f_DistXYZ(&target, &nearest) <= PARRY_BALL_RANGE;
+}
+
 [[nodiscard]] static bool IsParryingBall(const Player& player, const Actor& ball) {
     if (!SamusParry_IsWindowOpen() && !SamusPrismLens_IsRaised()) {
         return false;
     }
     Vec3f chest = { player.actor.world.pos.x, player.actor.world.pos.y + CHEST_HEIGHT, player.actor.world.pos.z };
     Vec3f ballPos = ball.world.pos;
-    if (Math_Vec3f_DistXYZ(&chest, &ballPos) > PARRY_BALL_RANGE) {
+    if (!WithinReach(chest, ball)) {
         return false;
     }
     const s16 yawToBall = Math_Vec3f_Yaw(&chest, &ballPos);
     return std::abs(static_cast<s16>(yawToBall - player.actor.shape.rot.y)) < PARRY_BALL_HALF_ANGLE;
-}
-
-[[nodiscard]] static bool IsBeamShot(const Actor* attacker) {
-    return (attacker != nullptr) && (attacker->id == SamusBeam_GetActorId()) &&
-           (attacker->params != SAMUS_SHOT_MISSILE) && (attacker->params != SAMUS_SHOT_SUPER_MISSILE);
 }
 
 // Runs just before the ball's update, after this frame's collision check.
@@ -79,11 +90,13 @@ static void ReturnBallsOnlyToParry(void* actorPtr, bool* result) {
         return;
     }
 
-    const bool beamHit = (collider->base.acFlags & AC_HIT) && IsBeamShot(collider->base.ac);
     collider->base.acFlags &= ~AC_HIT;
-    if (beamHit || IsParryingBall(*player, ball)) {
+    if (IsParryingBall(*player, ball)) {
+        // A whole hit, element included: Samus's damage rules drop hits whose element wasn't struck.
         collider->base.acFlags |= AC_HIT;
         collider->base.ac = &player->actor;
+        collider->info.bumperFlags |= BUMP_HIT;
+        collider->info.acHit = &player->shieldQuad.base;
         collider->info.acHitInfo = &sParryHitInfo;
     }
 }

@@ -31,9 +31,15 @@ static constexpr s32 SIGHT_HOLD_FRAMES = 30;
 // Vanilla fires for 300 frames after 5 to start up.
 static constexpr s32 FIRING_TIMER_MAX = 300;
 static constexpr f32 TARGET_HEIGHT = 20.0f;
+// It only spots her inside vanilla's view cone, and sweeps that cone around 2.5x as fast as vanilla's 0x1F4 a frame.
+static constexpr s16 SPOT_HALF_ARC = 0x2710;
+static constexpr s16 VANILLA_SCAN_STEP = 0x1F4;
+static constexpr f32 SCAN_SPEED_SCALE = 2.5f;
+static constexpr s16 EXTRA_SCAN_STEP = static_cast<s16>(VANILLA_SCAN_STEP * (SCAN_SPEED_SCALE - 1.0f));
 
 struct BeamosState {
     bool seesHer = false;
+    bool scanned = false;
 };
 
 static std::unordered_map<const Actor*, BeamosState> sStates;
@@ -61,25 +67,26 @@ static std::unordered_map<const Actor*, BeamosState> sStates;
     return (beamos.actionFunc == EnVm_Attack) && (beamos.timer > 0) && (beamos.timer <= FIRING_TIMER_MAX);
 }
 
-// In sight, it spots her from twice as far and from any direction, so its head turns straight to her.
+// In sight, it spots her from twice as far, but only once its sweeping head faces her.
 [[nodiscard]] static bool SpotsHer(const EnVm& beamos, s16 pitch) {
     const Actor& actor = beamos.actor;
-    return SeesHer(beamos) && (actor.xzDistToPlayer <= beamos.beamSightRange * SIGHT_RANGE_SCALE) &&
-           (pitch >= SPOT_MIN_PITCH) && (actor.yDistToPlayer <= SIGHT_MAX_ABOVE) &&
-           (actor.yDistToPlayer >= SIGHT_MAX_BELOW);
+    const s16 headToHer = static_cast<s16>(actor.yawTowardsPlayer - beamos.headRotY - actor.shape.rot.y);
+    return SeesHer(beamos) && (ABS(headToHer) <= SPOT_HALF_ARC) &&
+           (actor.xzDistToPlayer <= beamos.beamSightRange * SIGHT_RANGE_SCALE) && (pitch >= SPOT_MIN_PITCH) &&
+           (actor.yDistToPlayer <= SIGHT_MAX_ABOVE) && (actor.yDistToPlayer >= SIGHT_MAX_BELOW);
 }
 
 static void BeforeBeamosUpdate(void* actorPtr, bool* result) {
     EnVm& beamos = *static_cast<EnVm*>(actorPtr);
     BeamosState& state = sStates[&beamos.actor];
     state.seesHer = *result && (beamos.actor.colChkInfo.health != 0) && HasLineOfSight(beamos, *GET_PLAYER(gPlayState));
+    state.scanned = false;
     if (state.seesHer && IsFiring(beamos) && (beamos.timer < SIGHT_HOLD_FRAMES)) {
         beamos.timer = SIGHT_HOLD_FRAMES;
     }
 }
 
-static void TrackWhileFiring(void* actorPtr) {
-    EnVm& beamos = *static_cast<EnVm*>(actorPtr);
+static void TrackWhileFiring(EnVm& beamos) {
     if (!IsFiring(beamos) || !SeesHer(beamos)) {
         return;
     }
@@ -91,11 +98,20 @@ static void TrackWhileFiring(void* actorPtr) {
     Math_ScaledStepToS(&beamos.beamRot.x, pitch, TRACK_STEP);
 }
 
+static void AfterBeamosUpdate(void* actorPtr) {
+    EnVm& beamos = *static_cast<EnVm*>(actorPtr);
+    auto state = sStates.find(&beamos.actor);
+    if ((state != sStates.end()) && state->second.scanned) {
+        beamos.headRotY -= EXTRA_SCAN_STEP;
+    }
+    TrackWhileFiring(beamos);
+}
+
 static void RegisterSamusBeamos() {
     const bool active = IsActive();
     sStates.clear();
     COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_VM, active, BeforeBeamosUpdate);
-    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_VM, active, TrackWhileFiring);
+    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_VM, active, AfterBeamosUpdate);
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_VM, active,
                  [](void* actor) { sStates.erase(static_cast<const Actor*>(actor)); });
     COND_HOOK(OnSceneInit, active, [](int16_t) { sStates.clear(); });
@@ -103,6 +119,8 @@ static void RegisterSamusBeamos() {
         const EnVm* beamos = va_arg(args, EnVm*);
         const s16 pitch = static_cast<s16>(va_arg(args, s32));
         *should = *should || SpotsHer(*beamos, pitch);
+        // Not spotting her, vanilla turns its head one scan step.
+        sStates[&beamos->actor].scanned = !*should;
     });
     // In sight, it keeps aiming and firing down to half vanilla's slope.
     COND_VB_SHOULD(VB_BEAMOS_STOP_LASER_AIMED_TOO_FLAT, active, {

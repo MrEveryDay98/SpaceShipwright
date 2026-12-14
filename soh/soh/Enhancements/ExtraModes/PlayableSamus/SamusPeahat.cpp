@@ -58,10 +58,14 @@ struct PeahatGuard {
     s32 lastState = -1;
 };
 
+namespace {
+
 struct LarvaState {
     std::optional<u8> slot;
     s16 yawBeforeUpdate = 0;
 };
+
+} // namespace
 
 static std::unordered_map<const Actor*, PeahatGuard> sPeahats;
 static std::unordered_map<const Actor*, LarvaState> sLarvae;

@@ -870,6 +870,11 @@ bool Logic::CanKillEnemy(RandomizerEnemy enemy, EnemyDistance distance, bool wal
             }
             return killed;
         case RE_DODONGO:
+            // Samus's Dodongo dies only to a bomb or missile it swallows, or once the Ice Beam freezes it.
+            if (SamusAbilities_EnemiesNeedSpecificWeapons()) {
+                return CanUse(RG_BOMB_BAG) || CanUse(RG_FAIRY_BOW) || CanUse(RG_MEGATON_HAMMER) ||
+                       CanUse(RG_ICE_ARROWS);
+            }
             return CanUseSword() || CanUse(RG_MEGATON_HAMMER) || (quantity <= 5 && CanUse(RG_STICKS)) ||
                    HasExplosives() || CanUse(RG_FAIRY_SLINGSHOT) || CanUse(RG_FAIRY_BOW);
         case RE_LIZALFOS:
@@ -981,6 +986,10 @@ bool Logic::CanKillEnemy(RandomizerEnemy enemy, EnemyDistance distance, bool wal
         case RE_MEG:
             return CanUse(RG_FAIRY_BOW) || CanUse(RG_HOOKSHOT) || HasExplosives();
         case RE_ARMOS:
+            if (SamusAbilities_EnemiesNeedSpecificWeapons()) {
+                return HasExplosives() || CanUse(RG_FAIRY_BOW) || CanUse(RG_MEGATON_HAMMER) ||
+                       CanUse(RG_GOLDEN_GAUNTLETS);
+            }
             return BlastOrSmash() || CanUse(RG_MASTER_SWORD) || CanUse(RG_BIGGORON_SWORD) || CanUse(RG_STICKS) ||
                    CanUse(RG_FAIRY_BOW) ||
                    ((CanUse(RG_NUTS) || CanUse(RG_HOOKSHOT) || CanUse(RG_BOOMERANG)) &&
@@ -1000,6 +1009,10 @@ bool Logic::CanKillEnemy(RandomizerEnemy enemy, EnemyDistance distance, bool wal
         case RE_TORCH_SLUG:
             return CanJumpslash() || HasExplosives() || CanUse(RG_FAIRY_BOW);
         case RE_FREEZARD:
+            // Samus's Freezard only takes missiles (Bow), Super Missiles (Hammer) and the Fire Beam.
+            if (SamusAbilities_EnemiesNeedSpecificWeapons()) {
+                return CanUse(RG_FAIRY_BOW) || CanUse(RG_MEGATON_HAMMER) || CanUse(RG_FIRE_ARROWS);
+            }
             return CanUse(RG_MASTER_SWORD) || CanUse(RG_BIGGORON_SWORD) || CanUse(RG_MEGATON_HAMMER) ||
                    CanUse(RG_STICKS) || HasExplosives() || CanUse(RG_HOOKSHOT) || CanUse(RG_DINS_FIRE) ||
                    CanUse(RG_FIRE_ARROWS);

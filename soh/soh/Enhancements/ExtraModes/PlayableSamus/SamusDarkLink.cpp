@@ -108,6 +108,8 @@ static ColliderQuadInit sWaveColliderInit = {
 };
 
 enum class Mirror { Neutral, Retreat, Advance };
+namespace {
+
 enum class Leap { None, Pending, Airborne, Slashing };
 
 struct DarkLinkState {
@@ -132,6 +134,8 @@ struct DarkLinkState {
     PlayerActionFunc previousAction = nullptr;
     std::vector<std::pair<const Actor*, u32>> landingShots;
 };
+
+} // namespace
 
 typedef struct DarkLinkWave {
     Actor actor;

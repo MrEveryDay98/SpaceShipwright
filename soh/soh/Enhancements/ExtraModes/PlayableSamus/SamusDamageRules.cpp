@@ -75,7 +75,6 @@ struct PoiseState {
 }
 
 static constexpr WeaponMask UNCHARGED_BEAM = Mask(SamusWeapon::Beam);
-static constexpr WeaponMask ALL_BEAMS = Mask(SamusWeapon::Beam) | Mask(SamusWeapon::ChargedBeam);
 static constexpr s16 CLUB_MOBLIN = 0;
 
 // A Stalfos holds its shield up unless it's attacking, recoiling, hurt, rising or has had its shield knocked aside.
@@ -134,9 +133,7 @@ static const DamageRule sRules[] = {
       .guarded = UNCHARGED_BEAM,
       .isGuarding = StalfosIsGuarding,
       .multipliers = Scale() },
-    { .actorId = ACTOR_EN_AM, .guarded = ALL_BEAMS, .multipliers = Scale() },
     { .actorId = ACTOR_EN_VM, .multipliers = Scale({ { SamusWeapon::Beam, 0.0f } }) },
-    { .actorId = ACTOR_EN_DODONGO, .poise = 2, .guarded = ALL_BEAMS, .guardMultiplier = 0.5f, .multipliers = Scale() },
     { .actorId = ACTOR_EN_ZF,
       .params = ENZF_TYPE_DINOLFOS,
       .poise = 3,

@@ -56,6 +56,8 @@ enum class SamusSwordPower : uint8_t {
 [[nodiscard]] bool SamusAbilities_BeamsReplaceMagicArrows();
 // Samus has no roll, so large crates take a shot instead (randomizer logic).
 [[nodiscard]] bool SamusAbilities_ShootsCratesInsteadOfRolling();
+// With Tougher Enemies, some enemies only fall to certain weapons (randomizer logic).
+[[nodiscard]] bool SamusAbilities_EnemiesNeedSpecificWeapons();
 // The tier Samus has absorbed so far, which her beam uses. A file starts with what its swords give.
 [[nodiscard]] SamusSwordPower SamusAbilities_GetSwordPower();
 void SamusAbilities_SetSwordPower(SamusSwordPower power);

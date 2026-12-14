@@ -69,6 +69,7 @@ static constexpr SamusShotInfo sShotInfo[SAMUS_SHOT_MAX] = {
     { FIRE_BEAM_FLAGS, 10.0f, 50.0f, { 255, 220, 90 }, { 255, 40, 0 }, 220, 110, 200 },
     { FIRE_BEAM_FLAGS, 25.0f, 120.0f, { 255, 245, 170 }, { 255, 80, 0 }, 320, 180, 450 },
     { DMG_ARROW_LIGHT | BEAM_FLAGS, 8.0f, 60.0f, { 255, 255, 240 }, { 255, 230, 120 }, 260, 140, 220 },
+    { DMG_UNBLOCKABLE, 10.0f, 80.0f, { 230, 250, 255 }, { 60, 160, 255 }, 220, 90, 160 },
 };
 
 [[nodiscard]] static constexpr SamusShotInfo WithColors(SamusShotInfo info, Color_RGB8 primColor, Color_RGB8 envColor) {
@@ -126,6 +127,8 @@ static constexpr s32 CHARGED_FIRE_TRAIL_EMBERS = 5;
 static constexpr s32 FIRE_IMPACT_PUFFS = 5;
 static constexpr s32 CHARGED_FIRE_IMPACT_PUFFS = 10;
 static constexpr s16 WOUND_FLASH_FRAMES = 8;
+// Half a heart, as a Freezard's breath does.
+static constexpr u8 REFLECTED_ICE_DAMAGE = 8;
 
 static ColliderQuadInit sColliderInit = {
     {
@@ -189,8 +192,13 @@ static constexpr Cylinder16 SUPER_MISSILE_BLAST_DIM = { 90, 90, -45, { 0, 0, 0 }
     return (beam.actor.params == SAMUS_SHOT_MISSILE) || (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE);
 }
 
+[[nodiscard]] static bool IsReflected(const SamusBeam& beam) {
+    return beam.actor.params == SAMUS_SHOT_REFLECTED_ICE_BEAM;
+}
+
 [[nodiscard]] static bool IsIceShot(const SamusBeam& beam) {
-    return (beam.actor.params == SAMUS_SHOT_ICE_BEAM) || (beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM);
+    return (beam.actor.params == SAMUS_SHOT_ICE_BEAM) || (beam.actor.params == SAMUS_SHOT_CHARGED_ICE_BEAM) ||
+           IsReflected(beam);
 }
 
 [[nodiscard]] static bool IsFireShot(const SamusBeam& beam) {
@@ -478,6 +486,7 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
             SamusBeam_SpawnIceImpactEffects(beam, play);
             break;
         case SAMUS_SHOT_ICE_BEAM:
+        case SAMUS_SHOT_REFLECTED_ICE_BEAM:
             EffectSsHitMark_SpawnCustomScale(play, 0, 150, &beam.actor.world.pos);
             SamusBeam_SpawnIceImpactEffects(beam, play);
             break;
@@ -565,7 +574,7 @@ static void SamusBeam_UpdateCollider(SamusBeam& beam, PlayState* play, const Vec
 }
 
 static void SamusBeam_ApplyHitEffects(SamusBeam& beam, PlayState* play, Actor* target) {
-    if (IsIceShot(beam) && (target != &beam.actor)) {
+    if (IsIceShot(beam) && !IsReflected(beam) && (target != &beam.actor)) {
         SamusFreeze_TryFreeze(*target, play);
     }
 }
@@ -592,6 +601,11 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
         if (beam.actor.params == SAMUS_SHOT_SUPER_MISSILE) {
             quad->info.toucher.damage *= SAMUS_SUPER_MISSILE_DAMAGE_MULTIPLIER;
         }
+        if (IsReflected(beam)) {
+            quad->base.atFlags = AT_ON | AT_TYPE_ENEMY;
+            quad->info.toucher.effect = HIT_SPECIAL_EFFECT_ICE;
+            quad->info.toucher.damage = REFLECTED_ICE_DAMAGE;
+        }
     }
     Collider_InitCylinder(play, &beam.blastCollider);
     Collider_SetCylinder(play, &beam.blastCollider, &beam.actor, &sBlastColliderInit);
@@ -605,7 +619,9 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
     beam.lightNode = LightContext_InsertLight(play, &play->lightCtx, &beam.lightInfo);
     SamusBeam_UpdateFlightLight(beam);
 
-    beam.timer = (IsMissile(beam) || SamusAbilities_Owns(SamusAbility::LongBeam)) ? BEAM_LIFETIME : SHORT_BEAM_LIFETIME;
+    beam.timer = (IsMissile(beam) || IsReflected(beam) || SamusAbilities_Owns(SamusAbility::LongBeam))
+                     ? BEAM_LIFETIME
+                     : SHORT_BEAM_LIFETIME;
     if (IsLightShot(beam)) {
         // The same reach in fewer frames: the first frame holds at the muzzle and the last one ends the shot.
         const f32 flightFrames = static_cast<f32>(beam.timer - 2) * BEAM_SPEED / LIGHT_BEAM_SPEED;
@@ -958,7 +974,7 @@ static void ProcessShotHits() {
     std::vector<Actor*> scaled;
     for (Actor* actor = gPlayState->actorCtx.actorLists[ACTORCAT_ITEMACTION].head; actor != nullptr;
          actor = actor->next) {
-        if (actor->id != beamId) {
+        if ((actor->id != beamId) || (actor->params == SAMUS_SHOT_REFLECTED_ICE_BEAM)) {
             continue;
         }
         const SamusBeam& beam = *reinterpret_cast<SamusBeam*>(actor);
@@ -994,6 +1010,13 @@ static void RegisterSamusBeam() {
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusBeam, { CVAR_PLAYABLE_SAMUS_NAME });
+
+void SamusBeam_SpawnReflectedIce(const Vec3f& from, const Vec3f& target) {
+    Vec3f start = from;
+    Vec3f end = target;
+    Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusBeam_GetActorId(), from.x, from.y, from.z,
+                Math_Vec3f_Pitch(&start, &end), Math_Vec3f_Yaw(&start, &end), 0, SAMUS_SHOT_REFLECTED_ICE_BEAM);
+}
 
 s16 SamusBeam_GetActorId() {
     static std::optional<s16> sActorId;

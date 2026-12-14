@@ -61,6 +61,8 @@ static constexpr f32 SKATE_FRAMES_PER_UNIT = 0.15f;
 static constexpr f32 SKATE_WALL_HEIGHT = 10.0f;
 static constexpr f32 WATER_HOP_SCALE = 1.5f;
 
+namespace {
+
 enum class Leap : u8 { None, Hop, Lunge, AntiAir };
 
 struct TektiteState {
@@ -73,6 +75,8 @@ struct TektiteState {
     bool fromWater = false;
     s16 antiAirCooldown = 0;
 };
+
+} // namespace
 
 static std::unordered_map<const Actor*, TektiteState> sStates;
 

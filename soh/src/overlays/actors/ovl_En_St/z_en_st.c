@@ -1040,7 +1040,7 @@ void EnSt_Update(Actor* thisx, PlayState* play) {
         } else if (this->stunTimer != 0) {
             // decrement the stun timer.
             EnSt_DecrStunTimer(this);
-        } else {
+        } else if (GameInteractor_Should(VB_SKULLTULA_SWAY, true, this)) {
             // sway the Skulltula.
             EnSt_Sway(this);
         }

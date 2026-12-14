@@ -42,9 +42,13 @@ static constexpr f32 MIN_LEAP_VELOCITY = 6.0f;
 static constexpr f32 MAX_LEAP_VELOCITY = 20.0f;
 static constexpr f32 MAX_LEAD_DISTANCE = 120.0f;
 
+namespace {
+
 struct LarvaState {
     EnGomaActionFunc previousFunc = nullptr;
 };
+
+} // namespace
 
 static std::unordered_map<const Actor*, LarvaState> sStates;
 

@@ -14,7 +14,6 @@ extern "C" {
 #include "z64.h"
 #include "macros.h"
 #include "functions.h"
-#include "overlays/actors/ovl_En_Clear_Tag/z_en_clear_tag.h"
 extern PlayState* gPlayState;
 }
 
@@ -55,14 +54,13 @@ static constexpr f32 ANUBIS_HEAD_RANGE = 150.0f;
     return Actor_FindNearby(gPlayState, &fireball, ACTOR_EN_ANUBICE, ACTORCAT_ENEMY, ANUBIS_HEAD_RANGE) != nullptr;
 }
 
-static constexpr std::array<ProjectileRule, 9> RULES = { {
+static constexpr std::array<ProjectileRule, 8> RULES = { {
     { ACTOR_EN_OKUTA, OKUTA_ROCK_PARAMS, Launch::Speed, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
     { ACTOR_EN_NUTSBALL, MAD_SCRUB_NUT_PARAMS, Launch::Speed, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
     { ACTOR_EN_NUTSBALL, HINT_SCRUB_NUT_PARAMS, Launch::Speed, SCRUB_SPEED_SCALE, 0.0f, nullptr },
     { ACTOR_EN_NUTSBALL, BUSINESS_SCRUB_NUT_PARAMS, Launch::Speed, SCRUB_SPEED_SCALE, 0.0f, nullptr },
     { ACTOR_EN_SKJNEEDLE, ANY_PARAMS, Launch::Speed, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
     { ACTOR_EN_ANUBICE_FIRE, ANY_PARAMS, Launch::Velocity, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, FiredByAnubis },
-    { ACTOR_EN_CLEAR_TAG, CLEAR_TAG_LASER, Launch::Velocity, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
     { ACTOR_EN_YUKABYUN, ANY_PARAMS, Launch::Speed, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
     { ACTOR_EN_TUBO_TRAP, ANY_PARAMS, Launch::Speed, LEAD_SPEED_SCALE, MAX_LEAD_FRAMES, nullptr },
 } };

@@ -360,12 +360,12 @@ static void DrawGlow(SamusPowerBomb& bomb, PlayState* play, s32 layer, f32 scale
     return sVertices;
 }
 
-// A flat, translucent yellow shell, seen from inside or out.
-static void DrawSphere(SamusPowerBomb& bomb, PlayState* play, const Vec3f& center, u8 alpha) {
+void SamusPowerBomb_DrawShell(PlayState* play, const void* owner, const Vec3f& center, f32 radius,
+                              const Color_RGBA8& color) {
     const auto& vertices = SphereVertices();
-    const f32 scale = bomb.sphereRadius / SPHERE_MODEL_RADIUS;
+    const f32 scale = radius / SPHERE_MODEL_RADIUS;
 
-    FrameInterpolation_RecordOpenChild(&bomb, 2);
+    FrameInterpolation_RecordOpenChild(owner, 2);
     OPEN_DISPS(play->state.gfxCtx);
 
     Matrix_Push();
@@ -375,7 +375,7 @@ static void DrawSphere(SamusPowerBomb& bomb, PlayState* play, const Vec3f& cente
     gDPSetCombineMode(POLY_XLU_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPSetRenderMode(POLY_XLU_DISP++, G_RM_ZB_XLU_SURF, G_RM_ZB_XLU_SURF2);
     gSPClearGeometryMode(POLY_XLU_DISP++, G_CULL_BOTH | G_LIGHTING | G_FOG);
-    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 225, 60, alpha);
+    gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, color.r, color.g, color.b, color.a);
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     for (s32 ring = 0; ring < SPHERE_RINGS; ring++) {
         gSPVertex(POLY_XLU_DISP++,
@@ -416,7 +416,8 @@ static void SamusPowerBomb_Draw(Actor* thisx, PlayState* play) {
     DrawGlow(bomb, play, 0, scale, spin, { 255, 230, 120, static_cast<u8>(200 * fade) }, { 255, 120, 0 });
     DrawGlow(bomb, play, 1, scale * 0.7f, static_cast<s16>(-spin), { 255, 255, 255, static_cast<u8>(230 * fade) },
              { 255, 230, 160 });
-    DrawSphere(bomb, play, center, static_cast<u8>(SPHERE_ALPHA * fade));
+    SamusPowerBomb_DrawShell(play, &bomb, center, bomb.sphereRadius,
+                             { 255, 225, 60, static_cast<u8>(SPHERE_ALPHA * fade) });
 }
 
 static s16 SamusPowerBomb_GetActorId() {

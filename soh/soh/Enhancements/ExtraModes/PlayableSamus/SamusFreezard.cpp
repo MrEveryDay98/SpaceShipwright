@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <unordered_map>
@@ -5,6 +6,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -13,6 +16,7 @@ extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "overlays/actors/ovl_En_Fz/z_en_fz.h"
+#include "overlays/effects/ovl_Effect_Ss_HitMark/z_eff_ss_hitmark.h"
 extern PlayState* gPlayState;
 void EnFz_MoveTowardsPlayer(EnFz* freezard, PlayState* play);
 void EnFz_BlowSmoke(EnFz* freezard, PlayState* play);
@@ -58,6 +62,7 @@ static constexpr s16 SHARD_LIFE = 20;
 static constexpr u8 SHARD_DAMAGE = 8;
 static constexpr s16 SHARD_RADIUS = 12;
 static constexpr s16 SHARD_HEIGHT = 24;
+static constexpr f32 CHEST_HEIGHT = 40.0f;
 // Its outer cylinder bounces slingshot seeds and plain arrows, and every Power Beam shot carries both, so the shot
 // that stands for the Master Sword never hurt it. Without them, beams reach the body as the sword does.
 static constexpr u32 BEAM_BOUNCE_FLAGS = DMG_SLINGSHOT | DMG_ARROW_NORMAL;
@@ -224,6 +229,47 @@ static void UpdateShards(Actor& freezard) {
     }
 }
 
+[[nodiscard]] static bool IsShot(const Actor* attacker, std::initializer_list<s16> types) {
+    return (attacker != nullptr) && (attacker->id == SamusBeam_GetActorId()) &&
+           (std::find(types.begin(), types.end(), attacker->params) != types.end());
+}
+
+static void ReflectAsIce(const Vec3f& from) {
+    const Player* player = GET_PLAYER(gPlayState);
+    const Vec3f chest = { player->actor.world.pos.x, player->actor.world.pos.y + CHEST_HEIGHT,
+                          player->actor.world.pos.z };
+    SamusBeam_SpawnReflectedIce(from, chest);
+}
+
+// Only missiles and the Fire Beam (with the charged Fire Beam's Din's Fire blast) hurt it. Other hits ricochet, and
+// Power Beam shots fly back at her as freezing ice. A shot its hard shell bounced is left to vanilla.
+static void BeforeFreezardUpdate(void* actorPtr, bool* result) {
+    EnFz& freezard = *static_cast<EnFz*>(actorPtr);
+    ColliderCylinder& body = freezard.collider1;
+    if (!*result || !(body.base.acFlags & AC_HIT) || (freezard.collider2.base.acFlags & AC_BOUNCED)) {
+        return;
+    }
+    const Actor* attacker = body.base.ac;
+    if (((attacker != nullptr) && (attacker->id == ACTOR_MAGIC_FIRE)) ||
+        IsShot(attacker,
+               { SAMUS_SHOT_MISSILE, SAMUS_SHOT_SUPER_MISSILE, SAMUS_SHOT_FIRE_BEAM, SAMUS_SHOT_CHARGED_FIRE_BEAM })) {
+        return;
+    }
+    Vec3f hitPos = { static_cast<f32>(body.info.bumper.hitPos.x), static_cast<f32>(body.info.bumper.hitPos.y),
+                     static_cast<f32>(body.info.bumper.hitPos.z) };
+    body.base.acFlags &= ~AC_HIT;
+    body.info.bumperFlags &= ~BUMP_HIT;
+    freezard.actor.colChkInfo.damage = 0;
+    freezard.actor.colChkInfo.damageEffect = 0;
+    if (IsShot(attacker, { SAMUS_SHOT_POWER_BEAM, SAMUS_SHOT_CHARGED_BEAM })) {
+        ReflectAsIce(hitPos);
+    }
+    EffectSsHitMark_SpawnFixedScale(gPlayState, EFFECT_HITMARK_METAL, &hitPos);
+    if (!SamusAudio_Play(SamusSfx::DudShot)) {
+        Audio_PlayActorSound2(&freezard.actor, NA_SE_IT_SHIELD_REFLECT_SW);
+    }
+}
+
 static void AfterFreezardUpdate(void* actorPtr) {
     EnFz& freezard = *static_cast<EnFz*>(actorPtr);
     EnFzActionFunc& lastAction = sLastActions[&freezard.actor];
@@ -271,6 +317,7 @@ static void RegisterSamusFreezard() {
     }
     COND_ID_HOOK(OnActorInit, ACTOR_EN_FZ, samus,
                  [](void* actor) { SetShellBouncesBeams(*static_cast<EnFz*>(actor), false); });
+    COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_FZ, active, BeforeFreezardUpdate);
     COND_ID_HOOK(OnActorUpdate, ACTOR_EN_FZ, active, AfterFreezardUpdate);
     COND_ID_HOOK(OnActorDestroy, ACTOR_EN_FZ, active, ForgetFreezard);
     COND_HOOK(OnSceneInit, active, [](int16_t) {

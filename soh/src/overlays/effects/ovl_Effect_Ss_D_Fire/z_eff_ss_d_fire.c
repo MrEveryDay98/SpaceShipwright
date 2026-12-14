@@ -6,6 +6,7 @@
 
 #include "z_eff_ss_d_fire.h"
 #include "objects/object_dodongo/object_dodongo.h"
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
 
 #define rScale regs[0]
 #define rTexIdx regs[1]
@@ -31,7 +32,9 @@ u32 EffectSsDFire_Init(PlayState* play, u32 index, EffectSs* this, void* initPar
     EffectSsDFireInitParams* initParams = (EffectSsDFireInitParams*)initParamsx;
     s32 objBankIndex = Object_GetIndex(&play->objectCtx, OBJECT_DODONGO);
 
-    if (objBankIndex >= 0 || CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), false)) {
+    if (GameInteractor_Should(VB_SPAWN_DODONGO_FIRE,
+                              objBankIndex >= 0 || CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), false),
+                              this)) {
         this->pos = initParams->pos;
         this->velocity = initParams->velocity;
         this->accel = initParams->accel;
@@ -73,8 +76,10 @@ void EffectSsDFire_Draw(PlayState* play, u32 index, EffectSs* this) {
 
     OPEN_DISPS(gfxCtx);
 
-    if (Object_GetIndex(&play->objectCtx, OBJECT_DODONGO) > -1 ||
-        CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), false)) {
+    if (GameInteractor_Should(VB_DRAW_DODONGO_FIRE,
+                              Object_GetIndex(&play->objectCtx, OBJECT_DODONGO) > -1 ||
+                                  CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), false),
+                              this)) {
         gSegments[6] = VIRTUAL_TO_PHYSICAL(object);
         gSPSegment(POLY_XLU_DISP++, 0x06, object);
         scale = this->rScale / 100.0f;
