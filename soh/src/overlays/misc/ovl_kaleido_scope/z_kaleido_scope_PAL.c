@@ -3556,7 +3556,8 @@ void KaleidoScope_Draw(PlayState* play) {
         }
     }
 
-    if ((pauseCtx->state >= 0xB) && (pauseCtx->state <= 0x11)) {
+    if ((pauseCtx->state >= 0xB) && (pauseCtx->state <= 0x11) &&
+        GameInteractor_Should(VB_KALEIDO_DRAW_GAME_OVER, true, play)) {
         KaleidoScope_DrawGameOver(play);
     }
 

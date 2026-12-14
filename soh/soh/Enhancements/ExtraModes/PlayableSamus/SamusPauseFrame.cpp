@@ -11,6 +11,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPauseUi.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
 #include "soh/frame_interpolation.h"
 
@@ -40,6 +41,30 @@ static constexpr Color_RGBA8 INNER_EDGE_COLOR = { 29, 158, 117, 255 };
 static constexpr Color_RGBA8 TAB_FILL_COLOR = { 42, 26, 4, 255 };
 static constexpr Color_RGB8 TAB_TEXT_COLOR = { 250, 199, 117 };
 
+namespace {
+
+struct FramePalette {
+    Color_RGBA8 panel;
+    Color_RGBA8 grid;
+    Color_RGBA8 edge;
+    Color_RGBA8 innerEdge;
+    Color_RGBA8 accent;
+    Color_RGBA8 tabFill;
+    Color_RGB8 tabText;
+};
+
+} // namespace
+
+static constexpr FramePalette FRAME_COLORS = {
+    SAMUS_PAUSE_PANEL_COLOR, SAMUS_PAUSE_GRID_COLOR, EDGE_COLOR,     INNER_EDGE_COLOR,
+    SAMUS_PAUSE_AMBER_COLOR, TAB_FILL_COLOR,         TAB_TEXT_COLOR,
+};
+// The game over screens tint the save page's frame red.
+static constexpr FramePalette GAME_OVER_FRAME_COLORS = {
+    { 26, 6, 8, 255 },     { 58, 12, 16, 255 }, { 232, 84, 76, 255 }, { 170, 34, 40, 255 },
+    { 255, 110, 70, 255 }, { 48, 8, 6, 255 },   { 255, 160, 140 },
+};
+
 // The CRT filter covers the map page inside the frame.
 static constexpr f32 CRT_LEFT = -114.0f;
 static constexpr f32 CRT_RIGHT = 114.0f;
@@ -54,6 +79,20 @@ static constexpr s32 NOISE_SIZE = 64;
 static constexpr s32 NOISE_FRAMES = 4;
 static constexpr s32 NOISE_FRAME_LENGTH = 3;
 static constexpr Color_RGBA8 NOISE_COLOR = { 200, 255, 230, 30 };
+
+// Samus's GAME OVER logo replaces vanilla's at its size and place, three 64 x 32 tiles, under the same CRT filter in
+// warm colors. The filter only covers the letters.
+static constexpr std::array<const char*, 3> GAME_OVER_TEXTURES = {
+    "__OTR__textures/samus/gSamusGameOver1Tex",
+    "__OTR__textures/samus/gSamusGameOver2Tex",
+    "__OTR__textures/samus/gSamusGameOver3Tex",
+};
+static constexpr s32 GAME_OVER_TILE_WIDTH = 64;
+static constexpr s32 GAME_OVER_HEIGHT = 32;
+static constexpr Color_RGB8 GAME_OVER_COLOR = { 255, 60, 50 };
+static constexpr f32 GAME_OVER_FADE_FRAMES = 30.0f;
+static constexpr Color_RGB8 GAME_OVER_ROLL_BAR_COLOR = { 255, 226, 214 };
+static constexpr Color_RGB8 GAME_OVER_NOISE_COLOR = { 255, 214, 200 };
 
 [[nodiscard]] static std::array<SamusPausePoint, 8> Octagon(f32 inset) {
     const f32 left = PAGE_LEFT + inset;
@@ -96,34 +135,34 @@ static constexpr Color_RGBA8 NOISE_COLOR = { 200, 255, 230, 30 };
     return std::nullopt;
 }
 
-static void DrawPanel(SamusPauseCanvas& canvas) {
+static void DrawPanel(SamusPauseCanvas& canvas, const FramePalette& colors) {
     const std::array<SamusPausePoint, 8> edge = Octagon(0.0f);
-    canvas.Rect(edge[0].x, PAGE_TOP, edge[1].x, PAGE_BOTTOM, SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Rect(PAGE_LEFT, edge[7].y, edge[0].x, edge[6].y, SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Rect(edge[1].x, edge[2].y, PAGE_RIGHT, edge[3].y, SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Triangle(edge[0], edge[7], { edge[0].x, edge[7].y }, SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Triangle(edge[1], { edge[1].x, edge[2].y }, edge[2], SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Triangle({ edge[5].x, edge[6].y }, edge[6], edge[5], SAMUS_PAUSE_PANEL_COLOR);
-    canvas.Triangle({ edge[4].x, edge[3].y }, edge[4], edge[3], SAMUS_PAUSE_PANEL_COLOR);
+    canvas.Rect(edge[0].x, PAGE_TOP, edge[1].x, PAGE_BOTTOM, colors.panel);
+    canvas.Rect(PAGE_LEFT, edge[7].y, edge[0].x, edge[6].y, colors.panel);
+    canvas.Rect(edge[1].x, edge[2].y, PAGE_RIGHT, edge[3].y, colors.panel);
+    canvas.Triangle(edge[0], edge[7], { edge[0].x, edge[7].y }, colors.panel);
+    canvas.Triangle(edge[1], { edge[1].x, edge[2].y }, edge[2], colors.panel);
+    canvas.Triangle({ edge[5].x, edge[6].y }, edge[6], edge[5], colors.panel);
+    canvas.Triangle({ edge[4].x, edge[3].y }, edge[4], edge[3], colors.panel);
 
     // Grid lines run right of and below their unit, so they land on whole pixels in the pause preview image.
     for (f32 x = -SAMUS_PAUSE_GRID_STEP * 6; x <= SAMUS_PAUSE_GRID_STEP * 6; x += SAMUS_PAUSE_GRID_STEP) {
-        canvas.Rect(x, PAGE_TOP - 8.0f, x + 1.0f, PAGE_BOTTOM + 8.0f, SAMUS_PAUSE_GRID_COLOR);
+        canvas.Rect(x, PAGE_TOP - 8.0f, x + 1.0f, PAGE_BOTTOM + 8.0f, colors.grid);
     }
     for (f32 y = -SAMUS_PAUSE_GRID_STEP * 4; y <= SAMUS_PAUSE_GRID_STEP * 4; y += SAMUS_PAUSE_GRID_STEP) {
-        canvas.Rect(PAGE_LEFT + 8.0f, y, PAGE_RIGHT - 8.0f, y - 1.0f, SAMUS_PAUSE_GRID_COLOR);
+        canvas.Rect(PAGE_LEFT + 8.0f, y, PAGE_RIGHT - 8.0f, y - 1.0f, colors.grid);
     }
 
     const std::array<SamusPausePoint, 8> outer = Octagon(1.0f);
     const std::array<SamusPausePoint, 8> inner = Octagon(5.0f);
-    canvas.Outline(outer.data(), outer.size(), 2.0f, EDGE_COLOR);
-    canvas.Outline(inner.data(), inner.size(), 1.0f, INNER_EDGE_COLOR);
+    canvas.Outline(outer.data(), outer.size(), 2.0f, colors.edge);
+    canvas.Outline(inner.data(), inner.size(), 1.0f, colors.innerEdge);
 
-    canvas.Rect(PAGE_LEFT, 14.0f, PAGE_LEFT + 4.0f, -14.0f, SAMUS_PAUSE_AMBER_COLOR);
-    canvas.Rect(PAGE_RIGHT - 4.0f, 14.0f, PAGE_RIGHT, -14.0f, SAMUS_PAUSE_AMBER_COLOR);
+    canvas.Rect(PAGE_LEFT, 14.0f, PAGE_LEFT + 4.0f, -14.0f, colors.accent);
+    canvas.Rect(PAGE_RIGHT - 4.0f, 14.0f, PAGE_RIGHT, -14.0f, colors.accent);
 }
 
-static void DrawTitleTab(SamusPauseCanvas& canvas, std::string_view title) {
+static void DrawTitleTab(SamusPauseCanvas& canvas, std::string_view title, const FramePalette& colors) {
     const f32 half = SamusPauseUi_LabelWidth(title) * 0.5f + TAB_PADDING;
     const f32 middle = (TAB_TOP + TAB_BOTTOM) * 0.5f;
     const std::array<SamusPausePoint, 6> tab = { {
@@ -134,10 +173,10 @@ static void DrawTitleTab(SamusPauseCanvas& canvas, std::string_view title) {
         { -half + TAB_POINT, TAB_BOTTOM },
         { -half, middle },
     } };
-    canvas.Rect(tab[0].x, TAB_TOP, tab[1].x, TAB_BOTTOM, TAB_FILL_COLOR);
-    canvas.Triangle(tab[0], tab[5], tab[4], TAB_FILL_COLOR);
-    canvas.Triangle(tab[1], tab[3], tab[2], TAB_FILL_COLOR);
-    canvas.Outline(tab.data(), tab.size(), 1.0f, SAMUS_PAUSE_AMBER_COLOR);
+    canvas.Rect(tab[0].x, TAB_TOP, tab[1].x, TAB_BOTTOM, colors.tabFill);
+    canvas.Triangle(tab[0], tab[5], tab[4], colors.tabFill);
+    canvas.Triangle(tab[1], tab[3], tab[2], colors.tabFill);
+    canvas.Outline(tab.data(), tab.size(), 1.0f, colors.accent);
 }
 
 // The vanilla Quest Status slots (left, top, width, height): medallions, songs, stones, the Stone of Agony, the
@@ -162,15 +201,15 @@ static void AddQuestSockets(SamusPauseCanvas& canvas) {
     }
 }
 
-static void DrawFrame(PlayState* play, std::string_view title, bool questPage) {
+static void DrawFrame(PlayState* play, std::string_view title, bool questPage, const FramePalette& colors) {
     SamusPauseCanvas canvas(play);
-    DrawPanel(canvas);
-    DrawTitleTab(canvas, title);
+    DrawPanel(canvas, colors);
+    DrawTitleTab(canvas, title, colors);
     if (questPage) {
         AddQuestSockets(canvas);
     }
     canvas.Flush();
-    SamusPauseUi_DrawLabel(play, title, 0, TAB_LABEL_TOP, TAB_TEXT_COLOR.r, TAB_TEXT_COLOR.g, TAB_TEXT_COLOR.b);
+    SamusPauseUi_DrawLabel(play, title, 0, TAB_LABEL_TOP, colors.tabText.r, colors.tabText.g, colors.tabText.b);
 
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
@@ -244,6 +283,115 @@ static void DrawCrtFilter(PlayState* play) {
     DrawNoise(play);
 }
 
+[[nodiscard]] static bool GameOverLogoInstalled() {
+    static const bool sInstalled = std::all_of(GAME_OVER_TEXTURES.begin(), GAME_OVER_TEXTURES.end(),
+                                               [](const char* path) { return ResourceMgr_FileExists(path) != 0; });
+    return sInstalled;
+}
+
+// How far the logo has faded in: it starts over whenever it wasn't drawn on the frame before.
+[[nodiscard]] static f32 GameOverLogoFade(PlayState* play) {
+    static u32 sStartFrame = 0;
+    static u32 sLastFrame = 0;
+    const u32 frame = play->state.frames;
+    if ((frame - sLastFrame) > 1) {
+        sStartFrame = frame;
+    }
+    sLastFrame = frame;
+    return std::min(static_cast<f32>(frame - sStartFrame) / GAME_OVER_FADE_FRAMES, 1.0f);
+}
+
+// A strip of the tile at (x, y), rows `top` to `bottom`, sampling the tile's own rows so its letters mask it.
+static void DrawLogoRows(PlayState* play, s32 x, s32 y, s32 top, s32 bottom) {
+    OPEN_DISPS(play->state.gfxCtx);
+    gSPTextureRectangle(POLY_OPA_DISP++, x << 2, (y + top) << 2, (x + GAME_OVER_TILE_WIDTH) << 2, (y + bottom) << 2,
+                        G_TX_RENDERTILE, 0, top << 5, 1 << 10, 1 << 10);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void DrawGameOverTile(PlayState* play, const char* texture, s32 tile, f32 fade) {
+    const s32 x = VREG(87) + tile * GAME_OVER_TILE_WIDTH;
+    const s32 y = VREG(88);
+    const u32 frame = play->state.frames / NOISE_FRAME_LENGTH;
+    const s32 noiseS = static_cast<s32>(((frame * 37u) % NOISE_SIZE) + tile * GAME_OVER_TILE_WIDTH);
+    const s32 noiseT = static_cast<s32>((frame * 23u) % NOISE_SIZE);
+    const f32 span = GAME_OVER_HEIGHT + ROLL_BAR_HEIGHT;
+    const s32 barBottom = static_cast<s32>(fmodf(play->state.frames * ROLL_BAR_SPEED, span));
+    const s32 barTop = std::max(barBottom - static_cast<s32>(ROLL_BAR_HEIGHT), 0);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCycleType(POLY_OPA_DISP++, G_CYC_1CYCLE);
+    gDPSetRenderMode(POLY_OPA_DISP++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, GAME_OVER_COLOR.r, GAME_OVER_COLOR.g, GAME_OVER_COLOR.b,
+                    static_cast<u8>(255 * fade));
+    gDPLoadTextureBlock(POLY_OPA_DISP++, texture, G_IM_FMT_RGBA, G_IM_SIZ_32b, GAME_OVER_TILE_WIDTH, GAME_OVER_HEIGHT,
+                        0, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                        G_TX_NOLOD);
+    CLOSE_DISPS(play->state.gfxCtx);
+    DrawLogoRows(play, x, y, 0, GAME_OVER_HEIGHT);
+
+    // Scanlines and the roll bar take the letters' alpha as their own.
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
+                      PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, SCANLINE_COLOR.r, SCANLINE_COLOR.g, SCANLINE_COLOR.b,
+                    static_cast<u8>(SCANLINE_COLOR.a * fade));
+    CLOSE_DISPS(play->state.gfxCtx);
+    for (s32 row = 1; row < GAME_OVER_HEIGHT; row += static_cast<s32>(SCANLINE_PITCH)) {
+        DrawLogoRows(play, x, y, row, row + 1);
+    }
+    if (barTop < std::min(barBottom, GAME_OVER_HEIGHT)) {
+        OPEN_DISPS(play->state.gfxCtx);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, GAME_OVER_ROLL_BAR_COLOR.r, GAME_OVER_ROLL_BAR_COLOR.g,
+                        GAME_OVER_ROLL_BAR_COLOR.b, static_cast<u8>(ROLL_BAR_COLOR.a * fade));
+        CLOSE_DISPS(play->state.gfxCtx);
+        DrawLogoRows(play, x, y, barTop, std::min(barBottom, GAME_OVER_HEIGHT));
+    }
+
+    // The static: the noise on the second tile, masked by the letters on the first.
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCycleType(POLY_OPA_DISP++, G_CYC_2CYCLE);
+    gDPSetRenderMode(POLY_OPA_DISP++, G_RM_PASS, G_RM_XLU_SURF2);
+    gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, COMBINED, 0, 0, 0,
+                      COMBINED);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, GAME_OVER_NOISE_COLOR.r, GAME_OVER_NOISE_COLOR.g, GAME_OVER_NOISE_COLOR.b,
+                    static_cast<u8>(NOISE_COLOR.a * fade));
+    gDPLoadMultiBlock(POLY_OPA_DISP++, texture, 0, G_TX_RENDERTILE, G_IM_FMT_RGBA, G_IM_SIZ_32b, GAME_OVER_TILE_WIDTH,
+                      GAME_OVER_HEIGHT, 0, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK,
+                      G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    gDPLoadMultiBlock(POLY_OPA_DISP++, const_cast<u8*>(NoiseFrame(static_cast<s32>(frame % NOISE_FRAMES))), 256, 1,
+                      G_IM_FMT_I, G_IM_SIZ_8b, NOISE_SIZE, NOISE_SIZE, 0, G_TX_NOMIRROR | G_TX_WRAP,
+                      G_TX_NOMIRROR | G_TX_WRAP, 6, 6, G_TX_NOLOD, G_TX_NOLOD);
+    gDPSetTileSize(POLY_OPA_DISP++, 1, noiseS << 2, noiseT << 2, (noiseS + GAME_OVER_TILE_WIDTH - 1) << 2,
+                   (noiseT + GAME_OVER_HEIGHT - 1) << 2);
+    CLOSE_DISPS(play->state.gfxCtx);
+    DrawLogoRows(play, x, y, 0, GAME_OVER_HEIGHT);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCycleType(POLY_OPA_DISP++, G_CYC_1CYCLE);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void DrawGameOverLogo(PlayState* play) {
+    const f32 fade = GameOverLogoFade(play);
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx_SetupDL_39Opa(play->state.gfxCtx);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
+    CLOSE_DISPS(play->state.gfxCtx);
+    for (s32 tile = 0; tile < static_cast<s32>(GAME_OVER_TEXTURES.size()); tile++) {
+        DrawGameOverTile(play, GAME_OVER_TEXTURES[tile], tile, fade);
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 // The info panel under the page, in its own screen-space units: the plate replaces the stone texture behind the
 // vanilla item name and button prompts.
 static void DrawNamePanel(PlayState* play) {
@@ -279,7 +427,8 @@ static void RegisterSamusPauseFrame() {
         // The page sections are written through the returned pointer, so the frame is drawn there too.
         GraphicsContext* gfxCtx = gPlayState->state.gfxCtx;
         gfxCtx->polyOpa.p = *gfx;
-        DrawFrame(gPlayState, *title, vertices == gPlayState->pauseCtx.questPageVtx);
+        const FramePalette& colors = IsGameOverPage(gPlayState->pauseCtx) ? GAME_OVER_FRAME_COLORS : FRAME_COLORS;
+        DrawFrame(gPlayState, *title, vertices == gPlayState->pauseCtx.questPageVtx, colors);
         *gfx = gfxCtx->polyOpa.p;
         *should = false;
     });
@@ -287,6 +436,13 @@ static void RegisterSamusPauseFrame() {
         PlayState* play = va_arg(args, PlayState*);
         if (SamusPauseActive(play)) {
             DrawNamePanel(play);
+            *should = false;
+        }
+    });
+    COND_VB_SHOULD(VB_KALEIDO_DRAW_GAME_OVER, CVAR_PLAYABLE_SAMUS_VALUE, {
+        PlayState* play = va_arg(args, PlayState*);
+        if (SamusPauseActive(play) && GameOverLogoInstalled()) {
+            DrawGameOverLogo(play);
             *should = false;
         }
     });

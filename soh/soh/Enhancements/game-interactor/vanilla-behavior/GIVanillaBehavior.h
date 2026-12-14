@@ -1986,6 +1986,15 @@ typedef enum {
     // - `*PlayState`
     VB_KALEIDO_DRAW_EQUIPMENT,
 
+    // KaleidoScope_Draw: draws the GAME OVER logo on the game over screens.
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*PlayState`
+    VB_KALEIDO_DRAW_GAME_OVER,
+
     // KaleidoScope_DrawQuestStatus: draws the Quest page's heart piece icon on its loaded quad.
     // #### `result`
     // ```c
