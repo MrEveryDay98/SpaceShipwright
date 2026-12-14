@@ -1,7 +1,10 @@
+#include <unordered_map>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAura.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusContactDamage.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -21,6 +24,24 @@ static constexpr u32 IMMUNE_STATE1 = PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_CUTSC
 
 static Actor* sTouchedEnemy = nullptr;
 
+[[nodiscard]] static std::unordered_map<s16, SamusContactHarmlessCheck>& HarmlessChecks() {
+    static std::unordered_map<s16, SamusContactHarmlessCheck> checks;
+    return checks;
+}
+
+void SamusContactDamage_SetHarmlessCheck(s16 actorId, SamusContactHarmlessCheck check) {
+    if (check == nullptr) {
+        HarmlessChecks().erase(actorId);
+    } else {
+        HarmlessChecks()[actorId] = check;
+    }
+}
+
+[[nodiscard]] static bool IsHarmless(const Actor& actor) {
+    const auto found = HarmlessChecks().find(actor.id);
+    return (found != HarmlessChecks().end()) && found->second(actor);
+}
+
 // Enemies still hiding, like a White Wolfos waiting to appear, can't be targeted and don't hurt.
 [[nodiscard]] static bool IsLivingEnemy(const Actor& actor) {
     return ((actor.category == ACTORCAT_ENEMY) || (actor.category == ACTORCAT_BOSS)) && (actor.update != nullptr) &&
@@ -39,7 +60,7 @@ static void RecordTouchedEnemy(va_list args, bool* should) {
     }
     // The screw attack and speed booster hurt the enemy instead.
     if (PlayableSamus_UsesSamusSkeleton(player.skelAnime) && (SamusAura_GetMode() == SamusAuraMode::None) &&
-        (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) && IsLivingEnemy(*body.oc)) {
+        (body.ocFlags1 & OC1_HIT) && (body.oc != nullptr) && IsLivingEnemy(*body.oc) && !IsHarmless(*body.oc)) {
         sTouchedEnemy = body.oc;
     }
 }

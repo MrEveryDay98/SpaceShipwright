@@ -152,7 +152,7 @@ Bosses are scripted, so these are cadence and window changes, not new AI.
 
 | Boss | Recommended |
 |---|---|
-| **Gohma** (built, except more larvae: she tracks exactly three) | The eye stays open for a shorter time. Only charged shots or missiles to the eye stun her; uncharged shots chip. More larvae, and she climbs faster. |
+| **Gohma** (built; more larvae as four opening eggs, since she tracks exactly three of her own) | The eye stays open for a shorter time. Charged shots or missiles to the eye stun her at once; uncharged shots take three hits. Four eggs drop as the fight starts, and she climbs faster. New attacks (built): a charging lunge (1 heart), a tail sweep (half a heart), a slam from the ceiling (1 heart under her, a half-heart shockwave ring); kept low since Samus arrives with 3 hearts and eggs dropped over Samus. |
 | **King Dodongo** (built; missiles from the front during the inhale are swallowed like bombs) | Rolls 1.3x faster and sweeps his fire breath. Bombs and missiles into the mouth stay the method (`SamusBombs.cpp` handles the inhale). |
 | **Barinade** (built) | The Biri orbit is faster, and the body sends electric arcs at range between phases. |
 | **Phantom Ganon** (built) | Painting phase: shorter windows and more fake-outs. Tennis: the ball speeds up with each volley, and later he fires spreads of three. |
