@@ -20,8 +20,8 @@ extern PlayState* gPlayState;
 
 // Ganondorf's and Phantom Ganon's energy balls return only to Samus's parry (or a raised Prism Lens); her shots pass
 // them by. The parry reads to the ball as a sword hit, since its toucher lacks the shield flag that would only block
-// it.
-static constexpr f32 PARRY_BALL_RANGE = 100.0f;
+// it. Her reach is about an arm's length plus the ball's size.
+static constexpr f32 PARRY_BALL_RANGE = 55.0f;
 static constexpr s16 PARRY_BALL_HALF_ANGLE = 0x3000;
 static constexpr f32 CHEST_HEIGHT = 40.0f;
 static constexpr s16 GANON_LIGHT_BALL_FIRST = 0x64;
