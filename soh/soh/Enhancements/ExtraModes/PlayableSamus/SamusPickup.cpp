@@ -672,7 +672,7 @@ static void SpawnMissilesAroundSamus(PlayState* play, s32 count) {
     }
 }
 
-// Volvagia takes about six Super Missile stuns, more than Samus's starting ammo, and his arena drops nothing, so each
+// Volvagia takes about five Super Missile stuns, more than Samus's starting ammo, and his arena drops nothing, so each
 // stun drops more missiles around her.
 static void DropMissilesOnVolvagiaStun(void* refActor) {
     static bool sFaceExposed = false;
