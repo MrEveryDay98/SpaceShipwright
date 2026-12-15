@@ -32,6 +32,7 @@ void EnfHG_Draw(Actor* thisx, PlayState* play);
 void BossGanondrof_SetupPaintings(BossGanondrof* phantomGanon);
 void BossGanondrof_SetupStunned(BossGanondrof* phantomGanon, PlayState* play);
 void BossGanondrof_Neutral(BossGanondrof* phantomGanon, PlayState* play);
+void BossGanondrof_SetupCharge(BossGanondrof* phantomGanon, PlayState* play);
 void BossGanondrof_Charge(BossGanondrof* phantomGanon, PlayState* play);
 void BossGanondrof_Stunned(BossGanondrof* phantomGanon, PlayState* play);
 }
@@ -60,6 +61,11 @@ struct FightState {
     BossGanondrofActionFunc lastAction = nullptr;
     s16 lastChargeState = -1;
     f32 diveSpeed = 0.0f;
+    s32 divesLeft = 0;
+    s16 finishFrames = 0;
+    bool diveDone = false;
+    bool repositioning = false;
+    Vec3f repositionTarget;
     std::optional<SamusShockwave> wave;
     SpearAttack spearAttack = SpearAttack::None;
     s16 attackFrame = 0;
@@ -82,7 +88,12 @@ static constexpr s8 LAST_PAINTING_HIT_HEALTH = 26;
 static constexpr s16 PAINTING_COUNT = 6;
 // His ride's lightning sends its floor shocks curving, a different way each charge, so the gaps between them move.
 static constexpr s16 SHOCK_SWEEP_PER_FRAME = 0x200;
-static constexpr u8 LIGHTNING_DAMAGE = 16;
+// Samus has at least 6 hearts here, and the boss hits hard enough to send her looking for fairies and energy.
+static constexpr u8 LIGHTNING_DAMAGE = 32;
+static constexpr u8 BALL_DAMAGE = 48;
+static constexpr f32 BALL_KNOCKBACK_SPEED = 8.0f;
+static constexpr f32 BALL_KNOCKBACK_Y_VELOCITY = 6.0f;
+static constexpr u32 ELECTRIC_KNOCKBACK = 3;
 // Tennis: each volley's first ball flies 1 faster than the last one's (vanilla 8), up to 4 faster, and every return
 // adds 1 more than vanilla (her +2, his +3). The speed-up stops at 18, under vanilla's 20, so her parry and beam keep
 // up.
@@ -106,24 +117,42 @@ static constexpr f32 FAN_WEIGHT = 0.25f;
 static constexpr f32 ENRAGED_DIVE_WEIGHT = 0.35f;
 static constexpr f32 ENRAGED_FAN_WEIGHT = 0.2f;
 static constexpr f32 ENRAGED_CALL_WEIGHT = 0.2f;
-// Spear dive: vanilla's charge, led onto her and faster, ending in a shockwave.
-static constexpr s16 DIVE_APPROACH_FRAMES = 60;
-static constexpr f32 DIVE_LEAD_FRAMES = 12.0f;
-static constexpr f32 DIVE_MAX_LEAD = 150.0f;
-static constexpr f32 DIVE_ACCEL = 1.0f;
-static constexpr f32 DIVE_SPEED = 18.0f;
-static constexpr s16 DIVE_TURN_STEP = 0x7D0;
+// Spear dive: vanilla's charge, led onto her and much faster, in a chain of 1 to 3 (2 to 3 below half health). He
+// passes through her and slams the floor with a shockwave; between dives he darts to another spot in the air.
+static constexpr s16 DIVE_APPROACH_FRAMES = 40;
+static constexpr s32 MIN_DIVES = 1;
+static constexpr s32 ENRAGED_MIN_DIVES = 2;
+static constexpr s32 MAX_DIVES = 3;
+static constexpr f32 DIVE_LEAD_FRAMES = 8.0f;
+static constexpr f32 DIVE_MAX_LEAD = 120.0f;
+static constexpr f32 DIVE_ACCEL = 4.0f;
+static constexpr f32 DIVE_SPEED = 30.0f;
+static constexpr s16 DIVE_TURN_STEP = 0x1000;
+static constexpr f32 GROUND_HEIGHT = 30.0f;
+static constexpr s16 FINISH_PASS_FRAMES = 6;
 static constexpr f32 SLAM_HEIGHT = 150.0f;
-static constexpr u8 SPEAR_DAMAGE = 16;
-static constexpr f32 PARRY_REACH = 50.0f;
+static constexpr s16 DIVE_AIM_FRAMES = 4;
+static constexpr f32 DIVE_LEAVE_RADIUS = 280.0f;
+static constexpr s16 DIVE_RECOVERY_FRAMES = 20;
+static constexpr s16 CHAIN_PAUSE_FRAMES = 6;
+static constexpr s16 CHAIN_WINDUP_FRAMES = 16;
+static constexpr f32 REPOSITION_DISTANCE = 260.0f;
+static constexpr f32 REPOSITION_HEIGHT = 180.0f;
+static constexpr f32 ARENA_RADIUS = 240.0f;
+static constexpr f32 REPOSITION_STEP = 35.0f;
+static constexpr u8 SPEAR_DAMAGE = 48;
+static constexpr u8 DIVE_BODY_DAMAGE = 32;
+static constexpr f32 PARRY_REACH = 35.0f;
 static constexpr s16 PARRY_HALF_ANGLE = 0x3000;
 static constexpr f32 CHEST_HEIGHT = 40.0f;
+static constexpr s16 CHARGE_WINDUP_STATE = 0;
+static constexpr s16 CHARGE_FINISH_STATE = 3;
 static constexpr SamusShockwaveStyle DIVE_WAVE_STYLE = {
     .speed = 14.0f,
     .maxRadius = 350.0f,
     .halfWidth = 25.0f,
     .hitHeight = 30.0f,
-    .damage = 8,
+    .damage = 24,
     .knockbackSpeed = 8.0f,
     .knockbackYVelocity = 8.0f,
     .color = { 170, 255, 170 },
@@ -358,6 +387,9 @@ static void EndSpearAttack(BossGanondrof& boss) {
 }
 
 static void StartDive(BossGanondrof& boss) {
+    const s32 minDives = IsEnraged(boss) ? ENRAGED_MIN_DIVES : MIN_DIVES;
+    sFight.divesLeft =
+        minDives + std::min(static_cast<s32>(Rand_ZeroOne() * (MAX_DIVES - minDives + 1)), MAX_DIVES - minDives);
     boss.flyMode = GND_FLY_CHARGE;
     boss.timers[0] = DIVE_APPROACH_FRAMES;
     boss.fwork[GND_FLOAT_SPEED] = 0.0f;
@@ -390,11 +422,25 @@ static void ChooseAttack(BossGanondrof& boss) {
 }
 
 [[nodiscard]] static bool IsDiving(const BossGanondrof& boss) {
-    return (boss.actionFunc == BossGanondrof_Charge) && (boss.work[GND_ACTION_STATE] != 0) &&
+    return (boss.actionFunc == BossGanondrof_Charge) && (boss.work[GND_ACTION_STATE] != CHARGE_WINDUP_STATE) &&
            (boss.actor.speedXZ > 2.0f);
 }
 
-// A parry as his spear reaches her stuns him, as a returned ball would.
+// How close a point comes to her chest along the step it's about to take, so a fast dive can't skip past her reach.
+[[nodiscard]] static f32 ClosestApproach(const Vec3f& chest, const Vec3f& from, const Vec3f& step) {
+    const f32 stepSq = SQ(step.x) + SQ(step.y) + SQ(step.z);
+    f32 t = 0.0f;
+    if (stepSq > 0.0f) {
+        t = std::clamp(((chest.x - from.x) * step.x + (chest.y - from.y) * step.y + (chest.z - from.z) * step.z) /
+                           stepSq,
+                       0.0f, 1.0f);
+    }
+    Vec3f nearest = { from.x + step.x * t, from.y + step.y * t, from.z + step.z * t };
+    Vec3f target = chest;
+    return Math_Vec3f_DistXYZ(&target, &nearest);
+}
+
+// A parry as his spear reaches her stuns him, as a returned ball would. At his speed that's a few frames.
 static void ParryDive(BossGanondrof& boss, PlayState* play) {
     Player* player = GET_PLAYER(play);
     if (!IsDiving(boss) || !SamusParry_IsWindowOpen() || !PlayableSamus_UsesSamusSkeleton(player->skelAnime)) {
@@ -402,8 +448,9 @@ static void ParryDive(BossGanondrof& boss, PlayState* play) {
     }
     Vec3f chest = { player->actor.world.pos.x, player->actor.world.pos.y + CHEST_HEIGHT, player->actor.world.pos.z };
     Vec3f body = boss.actor.world.pos;
-    if ((Math_Vec3f_DistXYZ(&chest, &boss.spearTip) > PARRY_REACH) &&
-        (Math_Vec3f_DistXYZ(&chest, &body) > PARRY_REACH)) {
+    const Vec3f& step = boss.actor.velocity;
+    if ((ClosestApproach(chest, boss.spearTip, step) > PARRY_REACH) &&
+        (ClosestApproach(chest, body, step) > PARRY_REACH)) {
         return;
     }
     if (std::abs(static_cast<s16>(Math_Vec3f_Yaw(&chest, &body) - player->actor.shape.rot.y)) >= PARRY_HALF_ANGLE) {
@@ -411,8 +458,10 @@ static void ParryDive(BossGanondrof& boss, PlayState* play) {
     }
     BossGanondrof_SetupStunned(&boss, play);
     boss.actor.speedXZ = 0.0f;
+    boss.actor.velocity = { 0.0f, 0.0f, 0.0f };
     boss.actor.world.rot.x = 0;
     boss.work[GND_INVINC_TIMER] = 10;
+    sFight.divesLeft = 0;
     Audio_PlayActorSound2(&boss.actor, NA_SE_EN_FANTOM_DAMAGE);
 }
 
@@ -441,42 +490,105 @@ static void AimDive(BossGanondrof& boss, const Player& player) {
         static_cast<s16>(Math_FAtan2F(target.y - from.y, sqrtf(SQ(dx) + SQ(dz))) * (0x8000 / M_PI));
 }
 
-static void Slam(BossGanondrof& boss, PlayState* play) {
-    const std::optional<f32> floorY =
-        FloorBelow(play, { boss.actor.world.pos.x, boss.actor.world.pos.y + 50.0f, boss.actor.world.pos.z });
-    if (!floorY.has_value() || (boss.actor.world.pos.y - *floorY > SLAM_HEIGHT)) {
-        return;
-    }
-    sFight.wave = SamusShockwave{ { boss.actor.world.pos.x, *floorY, boss.actor.world.pos.z } };
-    boss.actor.speedXZ = 0.0f;
-    boss.actor.velocity = { 0.0f, 0.0f, 0.0f };
+static void Slam(BossGanondrof& boss, PlayState* play, f32 floorY) {
+    sFight.wave = SamusShockwave{ { boss.actor.world.pos.x, floorY, boss.actor.world.pos.z } };
     Actor_RequestQuakeAndRumble(&boss.actor, play, 4, 10);
     Audio_PlayActorSound2(&boss.actor, NA_SE_EN_FANTOM_HIT_THUNDER);
     for (s32 i = 0; i < 8; i++) {
         const s16 yaw = static_cast<s16>(i * 0x2000);
-        const Vec3f pos = { boss.actor.world.pos.x + Math_SinS(yaw) * 40.0f, *floorY + 10.0f,
+        const Vec3f pos = { boss.actor.world.pos.x + Math_SinS(yaw) * 40.0f, floorY + 10.0f,
                             boss.actor.world.pos.z + Math_CosS(yaw) * 40.0f };
         SamusLightningArc_Spark(play, pos, SamusLightningArc_RandomYaw(), 18, 6, 1);
     }
 }
 
-// Vanilla's charge, run faster and led onto her; it ends in a slam when it comes in low.
+// The dive ends where it meets the floor (or a few frames past her): it stops there, slamming if it's low enough.
+static void EndDive(BossGanondrof& boss, PlayState* play, std::optional<f32> floorY) {
+    if (floorY.has_value() && (boss.actor.world.pos.y - *floorY <= SLAM_HEIGHT)) {
+        Slam(boss, play, *floorY);
+    }
+    boss.actor.speedXZ = 0.0f;
+    boss.actor.velocity = { 0.0f, 0.0f, 0.0f };
+    boss.work[GND_ACTION_STATE] = CHARGE_FINISH_STATE;
+    boss.timers[0] = std::max<s16>(boss.timers[0], DIVE_RECOVERY_FRAMES);
+    sFight.diveDone = true;
+    sFight.finishFrames = 0;
+}
+
+// Somewhere else around her in the air, kept over the arena.
+static void PickReposition(const Player& player) {
+    const s16 yaw = static_cast<s16>(Rand_ZeroOne() * 0x10000);
+    Vec3f target = { player.actor.world.pos.x + Math_SinS(yaw) * REPOSITION_DISTANCE,
+                     player.actor.world.pos.y + REPOSITION_HEIGHT,
+                     player.actor.world.pos.z + Math_CosS(yaw) * REPOSITION_DISTANCE };
+    const f32 dx = target.x - GND_BOSSROOM_CENTER_X;
+    const f32 dz = target.z - GND_BOSSROOM_CENTER_Z;
+    const f32 fromCenter = sqrtf(SQ(dx) + SQ(dz));
+    if (fromCenter > ARENA_RADIUS) {
+        target.x = GND_BOSSROOM_CENTER_X + dx * ARENA_RADIUS / fromCenter;
+        target.z = GND_BOSSROOM_CENTER_Z + dz * ARENA_RADIUS / fromCenter;
+    }
+    sFight.repositionTarget = target;
+    sFight.repositioning = true;
+}
+
+static void ChainDive(BossGanondrof& boss, PlayState* play) {
+    sFight.divesLeft--;
+    sFight.diveDone = false;
+    BossGanondrof_SetupCharge(&boss, play);
+    boss.timers[0] = CHAIN_WINDUP_FRAMES;
+    boss.actor.gravity = 0.0f;
+    PickReposition(*GET_PLAYER(play));
+    Audio_PlayActorSound2(&boss.actor, NA_SE_EN_FANTOM_ATTACK);
+}
+
+static void Reposition(BossGanondrof& boss) {
+    Vec3f& pos = boss.actor.world.pos;
+    const Vec3f& target = sFight.repositionTarget;
+    Math_ApproachF(&pos.x, target.x, 0.3f, REPOSITION_STEP);
+    Math_ApproachF(&pos.y, target.y, 0.3f, REPOSITION_STEP);
+    Math_ApproachF(&pos.z, target.z, 0.3f, REPOSITION_STEP);
+}
+
+// Vanilla's charge, run much faster and led onto her, chained into more dives.
 static void UpdateDive(BossGanondrof& boss, PlayState* play) {
     if (boss.actionFunc != BossGanondrof_Charge) {
         sFight.lastChargeState = -1;
+        sFight.divesLeft = 0;
+        sFight.diveDone = false;
+        sFight.repositioning = false;
         return;
     }
     const s16 chargeState = boss.work[GND_ACTION_STATE];
-    if (chargeState == 0) {
+    if (chargeState == CHARGE_WINDUP_STATE) {
         sFight.diveSpeed = 0.0f;
-    } else if (chargeState != 3) {
-        if (boss.timers[0] != 0) {
+        if (sFight.repositioning) {
+            Reposition(boss);
+        }
+    } else if (sFight.diveDone) {
+        sFight.finishFrames++;
+        if ((sFight.finishFrames >= CHAIN_PAUSE_FRAMES) && (sFight.divesLeft > 1)) {
+            ChainDive(boss, play);
+        }
+    } else {
+        sFight.repositioning = false;
+        if (sFight.lastChargeState == CHARGE_WINDUP_STATE) {
+            boss.timers[0] = std::min(boss.timers[0], DIVE_AIM_FRAMES);
+        }
+        if ((chargeState != CHARGE_FINISH_STATE) && (boss.timers[0] != 0)) {
             AimDive(boss, *GET_PLAYER(play));
         }
         sFight.diveSpeed = std::min(sFight.diveSpeed + DIVE_ACCEL, DIVE_SPEED);
         boss.actor.speedXZ = sFight.diveSpeed;
-    } else if (sFight.lastChargeState != 3) {
-        Slam(boss, play);
+        sFight.finishFrames = (chargeState == CHARGE_FINISH_STATE) ? static_cast<s16>(sFight.finishFrames + 1) : 0;
+        const std::optional<f32> floorY =
+            FloorBelow(play, { boss.actor.world.pos.x, boss.actor.world.pos.y + 50.0f, boss.actor.world.pos.z });
+        const bool grounded = floorY.has_value() && (boss.actor.world.pos.y - *floorY <= GROUND_HEIGHT);
+        const bool leaving = sqrtf(SQ(boss.actor.world.pos.x - GND_BOSSROOM_CENTER_X) +
+                                   SQ(boss.actor.world.pos.z - GND_BOSSROOM_CENTER_Z)) > DIVE_LEAVE_RADIUS;
+        if (grounded || leaving || (sFight.finishFrames >= FINISH_PASS_FRAMES)) {
+            EndDive(boss, play, floorY);
+        }
     }
     sFight.lastChargeState = chargeState;
 }
@@ -624,6 +736,7 @@ static void InitPhantomGanon(void* actorPtr) {
     BossGanondrof* boss = RealBoss(static_cast<Actor*>(actorPtr));
     if (boss != nullptr) {
         boss->colliderSpear.info.toucher.damage = SPEAR_DAMAGE;
+        boss->colliderBody.info.toucher.damage = DIVE_BODY_DAMAGE;
     }
 }
 
@@ -689,6 +802,13 @@ static void UpdateBall(EnFhgFire& ball) {
     const bool hisReturn = (state.lastFireMode == FHGFIRE_LIGHT_REFLECT) && (mode == FHGFIRE_LIGHT_GREEN);
     if (herReturn || hisReturn) {
         ball.actor.speedXZ = Boosted(ball.actor.speedXZ);
+    }
+    // A ball that reaches her bursts on her: vanilla's small knockback (1 heart) becomes a big electric one.
+    Actor* burst = ball.actor.child;
+    if ((state.killTimerBefore == 0) && (ball.work[FHGFIRE_KILL_TIMER] != 0) && (burst != nullptr) &&
+        (burst->id == ACTOR_EN_FHG_FIRE) && (burst->params == FHGFIRE_LIGHTNING_BURST)) {
+        Actor_SetPlayerKnockback(gPlayState, &ball.actor, BALL_KNOCKBACK_SPEED, ball.actor.world.rot.y,
+                                 BALL_KNOCKBACK_Y_VELOCITY, ELECTRIC_KNOCKBACK, BALL_DAMAGE);
     }
     // A fanned ball ending doesn't end a volley he has started meanwhile, as vanilla's single ball would.
     if (state.spread && (state.killTimerBefore == 0) && (ball.work[FHGFIRE_KILL_TIMER] != 0) &&
