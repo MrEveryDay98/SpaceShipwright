@@ -77,6 +77,14 @@ bool SamusSuits_GravitySuitReplacesIronBoots() {
     return CVAR_PLAYABLE_SAMUS_VALUE != 0;
 }
 
+void SamusSuits_StartWaterWalking() {
+    if (sWaterWalking || (gPlayState == nullptr) || !WearsGravitySuit(*GET_PLAYER(gPlayState))) {
+        return;
+    }
+    sWaterWalking = true;
+    Sfx_PlaySfxCentered(NA_SE_SY_CAMERA_ZOOM_UP);
+}
+
 static void ToggleWaterWalking() {
     const Player* player = GET_PLAYER(gPlayState);
     if (!WearsGravitySuit(*player)) {

@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -22,6 +24,7 @@ extern "C" {
 extern PlayState* gPlayState;
 void func_80853080(Player* thisx, PlayState* play);
 s32 Player_ActionHandler_2(Player* thisx, PlayState* play);
+void Player_UseItem(PlayState* play, Player* thisx, s32 item);
 }
 
 static constexpr u8 MORPH_FRAMES = 5;
@@ -45,6 +48,7 @@ static constexpr f32 BALL_GRAVITY = -1.0f;
 static constexpr f32 BALL_MIN_VELOCITY_Y = -20.0f;
 static constexpr f32 BALL_AIR_SPIN_DECAY = 0.99f;
 static constexpr f32 BALL_MAX_ROLL_STEP = 50.0f;
+static constexpr f32 BALL_STEEP_CARRY_FLAT = 0.3f;
 // How much of the way to upright the band turns per unit rolled.
 static constexpr f32 BALL_STABILIZE_PER_UNIT = 0.004f;
 static constexpr f32 BALL_FACING_MIN_SPEED = 1.0f;
@@ -80,6 +84,7 @@ static MorphBallView sView;
 static u8 sPhaseTimer = 0;
 static Vec3f sVelocity = { 0.0f, 0.0f, 0.0f };
 static f32 sAppliedSpeed = 0.0f;
+static Vec3f sLastCarry = { 0.0f, 0.0f, 0.0f };
 static s16 sAppliedYaw = 0;
 static f32 sImpactVelocityY = 0.0f;
 static bool sWasGrounded = true;
@@ -91,10 +96,30 @@ static Quaternion sOrientation = { 1.0f, 0.0f, 0.0f, 0.0f };
 static ActorShadowFunc sSavedShadowDraw = nullptr;
 // Frames left to roll back into the ball after a loading zone, once Samus is free to; 0 when there's nothing to resume.
 static u8 sResumeFrames = 0;
+static std::optional<Vec3f> sHoldAt;
+// The Plasma Lasso, once caught, or a weapon held ready (the grapple, the bow) stays in her hand and blocks the ball,
+// so the morph button puts it away and the ball starts once it's gone, within this many frames.
+static constexpr u8 PUT_AWAY_FRAMES = 15;
+static u8 sMorphAfterPutAwayFrames = 0;
+
+[[nodiscard]] static bool HoldsLasso(const Player& player) {
+    return (player.heldItemAction == PLAYER_IA_BOOMERANG) && (player.stateFlags1 & PLAYER_STATE1_USING_BOOMERANG) &&
+           !(player.stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN);
+}
+
+// The grapple stays out in her hand after a shot, its hook kept as her held actor.
+[[nodiscard]] static bool HoldsItemToPutAway(Player& player) {
+    return HoldsLasso(player) || (player.stateFlags1 & PLAYER_STATE1_READY_TO_FIRE) || Player_HoldsHookshot(&player) ||
+           ((player.heldActor != nullptr) && (player.heldActor->id == ACTOR_EN_ARROW));
+}
 static f32 sSavedShadowScale = 0.0f;
 
 bool MorphBall_IsActive() {
     return sView.phase != MorphBallPhase::Off;
+}
+
+void MorphBall_HoldAt(const Vec3f& center) {
+    sHoldAt = center;
 }
 
 const MorphBallView& MorphBall_GetView() {
@@ -426,6 +451,40 @@ static void UpdatePhysics(Player& player, PlayState* play, const Input& input) {
     }
 }
 
+// Carried along a path, as when something swallows it, it rolls the way it's carried, up and down as well as across.
+// Too steep to tell which way it rolls across, it keeps turning about the same axis, the other way if it turns back.
+static void RollAlongPath(const Vec3f& pos) {
+    const Vec3f move = { pos.x - sPrevPos.x, pos.y - sPrevPos.y, pos.z - sPrevPos.z };
+    const f32 distance = sqrtf(move.x * move.x + move.y * move.y + move.z * move.z);
+    sPrevPos = pos;
+    if ((distance < 0.001f) || (distance >= BALL_MAX_ROLL_STEP)) {
+        sSpinAngle = 0.0f;
+        return;
+    }
+    const f32 flat = sqrtf(move.x * move.x + move.z * move.z);
+    if (flat > BALL_STEEP_CARRY_FLAT * distance) {
+        sSpinAxis = { move.z / flat, 0.0f, -move.x / flat };
+    } else if ((move.x * sLastCarry.x + move.y * sLastCarry.y + move.z * sLastCarry.z) < 0.0f) {
+        sSpinAxis = { -sSpinAxis.x, -sSpinAxis.y, -sSpinAxis.z };
+    }
+    sLastCarry = move;
+    sSpinAngle = distance / MORPH_BALL_RADIUS;
+    sOrientation = Quaternion_Multiply(Quaternion_FromAxisAngle(sSpinAxis, sSpinAngle), sOrientation);
+    Quaternion_Normalize(sOrientation);
+}
+
+static void HoldInPlace(Player& player, PlayState* play, const Vec3f& center) {
+    player.actor.world.pos = { center.x, center.y - MORPH_BALL_RADIUS, center.z };
+    RollAlongPath(player.actor.world.pos);
+    player.actor.velocity = { 0.0f, 0.0f, 0.0f };
+    player.linearVelocity = 0.0f;
+    sVelocity = { 0.0f, 0.0f, 0.0f };
+    sAppliedSpeed = 0.0f;
+    sAppliedYaw = player.yaw;
+    sImpactVelocityY = 0.0f;
+    (void)SamusBombs_ConsumeBombJump(play, sView.center);
+}
+
 static void EnsureBallActor(const Player& player, PlayState* play) {
     if (Actor_Find(&play->actorCtx, MorphBallActor_GetActorId(), ACTORCAT_ITEMACTION) == nullptr) {
         Actor_Spawn(&play->actorCtx, play, MorphBallActor_GetActorId(), player.actor.world.pos.x,
@@ -504,6 +563,7 @@ static void UpdateMorphBall(va_list args, bool* should) {
     if (player.actor.id != ACTOR_PLAYER) {
         return;
     }
+    const std::optional<Vec3f> holdAt = std::exchange(sHoldAt, std::nullopt);
 
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
         if (MorphBall_IsActive()) {
@@ -524,9 +584,16 @@ static void UpdateMorphBall(va_list args, bool* should) {
             if (sResumeFrames > 0) {
                 sResumeFrames--;
             }
-            if (!togglePressed || !CanMorph(player, play)) {
+            if (togglePressed && HoldsItemToPutAway(player)) {
+                Player_UseItem(play, &player, ITEM_NONE);
+                sMorphAfterPutAwayFrames = PUT_AWAY_FRAMES;
+            }
+            const bool wantsMorph = togglePressed || (sMorphAfterPutAwayFrames > 0);
+            DECR(sMorphAfterPutAwayFrames);
+            if (!wantsMorph || !CanMorph(player, play)) {
                 return;
             }
+            sMorphAfterPutAwayFrames = 0;
             StartMorph(player, play, false);
         }
     } else if (MustUnmorph(player, play) && !(player.stateFlags1 & PLAYER_STATE1_LOADING)) {
@@ -548,7 +615,7 @@ static void UpdateMorphBall(va_list args, bool* should) {
                 EndMorphBall(player, play, false);
                 return;
             }
-            if (togglePressed) {
+            if (togglePressed && !holdAt.has_value()) {
                 if (HasRoomToStand(player, play)) {
                     StartUnmorph(player);
                 } else {
@@ -570,10 +637,18 @@ static void UpdateMorphBall(va_list args, bool* should) {
             break;
     }
 
-    UpdatePhysics(player, play, input);
+    const bool held = holdAt.has_value() && (sView.phase == MorphBallPhase::Rolling);
+    if (held) {
+        HoldInPlace(player, play, *holdAt);
+    } else {
+        UpdatePhysics(player, play, input);
+    }
     UpdateView(player);
     sView.lowCeiling = !HasRoomToStand(player, play);
     PinPlayerToBall(player);
+    if (held) {
+        player.actor.gravity = 0.0f;
+    }
     EnsureBallActor(player, play);
 }
 

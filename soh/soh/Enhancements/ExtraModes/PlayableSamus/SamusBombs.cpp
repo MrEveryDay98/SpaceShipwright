@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBossMorpha.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
@@ -56,6 +57,10 @@ static u32 sLastButtonFrame = 0;
     return (actor.id == ACTOR_EN_BOM) && (actor.home.rot.x == SAMUS_BOMB_MARKER);
 }
 
+bool SamusBombs_IsSamusBomb(const Actor& actor) {
+    return IsSamusBomb(actor);
+}
+
 [[nodiscard]] static s32 CountSamusBombs(PlayState* play) {
     s32 count = 0;
     for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head; actor != nullptr; actor = actor->next) {
@@ -69,7 +74,8 @@ static u32 sLastButtonFrame = 0;
 void SamusBombs_TryDrop(Player& player, PlayState* play) {
     const bool coolingDown =
         (play->gameplayFrames >= sLastDropFrame) && (play->gameplayFrames - sLastDropFrame < DROP_COOLDOWN_FRAMES);
-    if ((INV_CONTENT(ITEM_BOMB) != ITEM_BOMB) || coolingDown || (CountSamusBombs(play) >= MAX_BOMBS)) {
+    const bool hasBombs = (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB) || SamusBossMorpha_LetsBallLayBombs();
+    if (!hasBombs || coolingDown || (CountSamusBombs(play) >= MAX_BOMBS)) {
         return;
     }
 
@@ -105,7 +111,7 @@ static void SpawnChargeSparkle(const Player& player, PlayState* play) {
 void SamusBombs_UpdateDropButton(Player& player, PlayState* play) {
     // Raw input: the arm cannon masks B on the player's copy.
     const Input& input = play->state.input[0];
-    const bool bombsOn = SamusAbilities_IsOn(SamusAbility::Bombs);
+    const bool bombsOn = SamusAbilities_IsOn(SamusAbility::Bombs) || SamusBossMorpha_LetsBallLayBombs();
     const bool consecutive = play->gameplayFrames == sLastButtonFrame + 1;
     sLastButtonFrame = play->gameplayFrames;
     if (!consecutive) {

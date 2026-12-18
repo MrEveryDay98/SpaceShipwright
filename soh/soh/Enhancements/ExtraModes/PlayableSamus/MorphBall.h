@@ -30,4 +30,7 @@ struct MorphBallView {
 };
 
 [[nodiscard]] bool MorphBall_IsActive();
+// Holds the rolling ball still with its center here on the next frame, as when something swallows it. It can still lay
+// bombs, but can't unmorph.
+void MorphBall_HoldAt(const Vec3f& center);
 [[nodiscard]] const MorphBallView& MorphBall_GetView();
