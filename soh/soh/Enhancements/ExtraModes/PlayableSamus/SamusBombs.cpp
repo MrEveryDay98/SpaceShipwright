@@ -6,6 +6,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBombs.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBossBongo.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBossMorpha.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusPowerBomb.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -74,7 +75,8 @@ bool SamusBombs_IsSamusBomb(const Actor& actor) {
 void SamusBombs_TryDrop(Player& player, PlayState* play) {
     const bool coolingDown =
         (play->gameplayFrames >= sLastDropFrame) && (play->gameplayFrames - sLastDropFrame < DROP_COOLDOWN_FRAMES);
-    const bool hasBombs = (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB) || SamusBossMorpha_LetsBallLayBombs();
+    const bool hasBombs = (INV_CONTENT(ITEM_BOMB) == ITEM_BOMB) || SamusBossMorpha_LetsBallLayBombs() ||
+                          SamusBossBongo_LetsBallLayBombs();
     if (!hasBombs || coolingDown || (CountSamusBombs(play) >= MAX_BOMBS)) {
         return;
     }
@@ -111,7 +113,8 @@ static void SpawnChargeSparkle(const Player& player, PlayState* play) {
 void SamusBombs_UpdateDropButton(Player& player, PlayState* play) {
     // Raw input: the arm cannon masks B on the player's copy.
     const Input& input = play->state.input[0];
-    const bool bombsOn = SamusAbilities_IsOn(SamusAbility::Bombs) || SamusBossMorpha_LetsBallLayBombs();
+    const bool bombsOn = SamusAbilities_IsOn(SamusAbility::Bombs) || SamusBossMorpha_LetsBallLayBombs() ||
+                         SamusBossBongo_LetsBallLayBombs();
     const bool consecutive = play->gameplayFrames == sLastButtonFrame + 1;
     sLastButtonFrame = play->gameplayFrames;
     if (!consecutive) {

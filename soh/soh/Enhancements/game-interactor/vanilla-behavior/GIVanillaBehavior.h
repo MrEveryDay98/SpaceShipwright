@@ -345,6 +345,14 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // Rand_ZeroOne() < 0.5f
+    // ```
+    // #### `args`
+    // - `*BossSst` (hand holding the player; swings and throws them otherwise)
+    VB_BONGO_BONGO_CRUSH_PLAYER,
+
+    // #### `result`
+    // ```c
     // this->timer == 0
     // ```
     // or while the body darkens

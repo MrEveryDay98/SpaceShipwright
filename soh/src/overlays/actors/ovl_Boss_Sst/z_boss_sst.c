@@ -1840,7 +1840,7 @@ void BossSst_HandGrab(BossSst* this, PlayState* play) {
             this->colliderJntSph.base.atFlags &= ~(AT_ON | AT_HIT);
             this->actor.speedXZ = 0.0f;
             if (player->stateFlags2 & PLAYER_STATE2_GRABBED_BY_ENEMY) {
-                if (Rand_ZeroOne() < 0.5f) {
+                if (GameInteractor_Should(VB_BONGO_BONGO_CRUSH_PLAYER, Rand_ZeroOne() < 0.5f, this)) {
                     BossSst_HandSetupCrush(this);
                 } else {
                     BossSst_HandSetupSwing(this);

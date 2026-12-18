@@ -33,4 +33,6 @@ struct MorphBallView {
 // Holds the rolling ball still with its center here on the next frame, as when something swallows it. It can still lay
 // bombs, but can't unmorph.
 void MorphBall_HoldAt(const Vec3f& center);
+// The same, while an enemy grips her: she can morph inside the grip and the ball stays held while it forms.
+void MorphBall_GripAt(const Vec3f& center);
 [[nodiscard]] const MorphBallView& MorphBall_GetView();

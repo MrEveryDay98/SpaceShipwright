@@ -818,13 +818,8 @@ static Gfx* SamusBeam_DrawRayStrip(Gfx* gfx, PlayState* play, const Vec3f& tail,
     return gfx;
 }
 
-static void SamusBeam_DrawLightRay(const SamusBeam& beam, PlayState* play) {
-    const SamusShotInfo& info = GetShotInfo(beam);
-    const s16 fadeFrames = beam.impactTimer - (IMPACT_LIGHT_FRAMES - LIGHT_RAY_FADE_FRAMES);
-    if ((beam.impactTimer != 0) && (fadeFrames <= 0)) {
-        return;
-    }
-    const u8 alpha = (beam.impactTimer == 0) ? 255 : static_cast<u8>(255 * fadeFrames / LIGHT_RAY_FADE_FRAMES);
+void SamusBeam_DrawRay(PlayState* play, const Vec3f& tail, const Vec3f& head, f32 coreHalfWidth, f32 glowHalfWidth,
+                       const Color_RGB8& core, const Color_RGB8& glow, u8 alpha) {
     const u32 frames = play->gameplayFrames;
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -839,20 +834,29 @@ static void SamusBeam_DrawLightRay(const SamusBeam& beam, PlayState* play) {
     gSPDisplayList(POLY_XLU_DISP++,
                    Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, (frames * -40) & 511, (frames * 8) & 511, 32, 32, 1,
                                       (frames * -24) & 511, (frames * -12) & 511, 32, 32, -40, 8, -24, -12));
-    gDPSetEnvColor(POLY_XLU_DISP++, info.envColor.r, info.envColor.g, info.envColor.b, 255);
+    gDPSetEnvColor(POLY_XLU_DISP++, glow.r, glow.g, glow.b, 255);
     Matrix_Translate(0.0f, 0.0f, 0.0f, MTXMODE_NEW);
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     // The glow is broken up by the noise; the core keeps its full alpha and only shimmers in color.
     gDPSetCombineLERP(POLY_XLU_DISP++, TEXEL0, 0, TEXEL1, TEXEL0, TEXEL0, 0, SHADE, 0, PRIMITIVE, ENVIRONMENT, COMBINED,
                       ENVIRONMENT, COMBINED, 0, PRIMITIVE, 0);
-    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, beam.actor.home.pos, beam.actor.world.pos,
-                                           LIGHT_RAY_GLOW_WIDTH, info.envColor, alpha / 2);
+    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, tail, head, glowHalfWidth, glow, alpha / 2);
     gDPSetCombineLERP(POLY_XLU_DISP++, TEXEL0, 0, TEXEL1, TEXEL0, TEXEL0, 0, SHADE, SHADE, PRIMITIVE, ENVIRONMENT,
                       COMBINED, ENVIRONMENT, COMBINED, 0, PRIMITIVE, 0);
-    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, beam.actor.home.pos, beam.actor.world.pos,
-                                           LIGHT_RAY_WIDTH, info.primColor, alpha);
+    POLY_XLU_DISP = SamusBeam_DrawRayStrip(POLY_XLU_DISP, play, tail, head, coreHalfWidth, core, alpha);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void SamusBeam_DrawLightRay(const SamusBeam& beam, PlayState* play) {
+    const SamusShotInfo& info = GetShotInfo(beam);
+    const s16 fadeFrames = beam.impactTimer - (IMPACT_LIGHT_FRAMES - LIGHT_RAY_FADE_FRAMES);
+    if ((beam.impactTimer != 0) && (fadeFrames <= 0)) {
+        return;
+    }
+    const u8 alpha = (beam.impactTimer == 0) ? 255 : static_cast<u8>(255 * fadeFrames / LIGHT_RAY_FADE_FRAMES);
+    SamusBeam_DrawRay(play, beam.actor.home.pos, beam.actor.world.pos, LIGHT_RAY_WIDTH, LIGHT_RAY_GLOW_WIDTH,
+                      info.primColor, info.envColor, alpha);
 }
 
 static void SamusBeam_Draw(Actor* thisx, PlayState* play) {

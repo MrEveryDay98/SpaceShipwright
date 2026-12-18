@@ -97,6 +97,7 @@ static ActorShadowFunc sSavedShadowDraw = nullptr;
 // Frames left to roll back into the ball after a loading zone, once Samus is free to; 0 when there's nothing to resume.
 static u8 sResumeFrames = 0;
 static std::optional<Vec3f> sHoldAt;
+static bool sGripped = false;
 // The Plasma Lasso, once caught, or a weapon held ready (the grapple, the bow) stays in her hand and blocks the ball,
 // so the morph button puts it away and the ball starts once it's gone, within this many frames.
 static constexpr u8 PUT_AWAY_FRAMES = 15;
@@ -120,6 +121,11 @@ bool MorphBall_IsActive() {
 
 void MorphBall_HoldAt(const Vec3f& center) {
     sHoldAt = center;
+}
+
+void MorphBall_GripAt(const Vec3f& center) {
+    sHoldAt = center;
+    sGripped = true;
 }
 
 const MorphBallView& MorphBall_GetView() {
@@ -177,16 +183,20 @@ static void SetViewAngles(const Quaternion& q) {
     return player.actor.bgCheckFlags & BGCHECKFLAG_GROUND;
 }
 
-[[nodiscard]] static bool CanMorph(const Player& player, PlayState* play) {
-    return SamusAbilities_IsOn(SamusAbility::MorphBall) && IsGrounded(player) &&
-           !(player.stateFlags1 & MORPH_BLOCKING_STATE1) && !(player.stateFlags2 & MORPH_BLOCKING_STATE2) &&
+// Held in an enemy's grip, she can still curl up into the ball.
+[[nodiscard]] static bool CanMorph(const Player& player, PlayState* play, bool gripped) {
+    const u32 blockingState2 =
+        gripped ? (MORPH_BLOCKING_STATE2 & ~PLAYER_STATE2_GRABBED_BY_ENEMY) : MORPH_BLOCKING_STATE2;
+    return SamusAbilities_IsOn(SamusAbility::MorphBall) && (gripped || IsGrounded(player)) &&
+           !(player.stateFlags1 & MORPH_BLOCKING_STATE1) && !(player.stateFlags2 & blockingState2) &&
            (player.csAction == 0) && (player.unk_6AD == 0) && (player.meleeWeaponState == 0) &&
            (player.heldActor == nullptr) && (play->msgCtx.msgMode == MSGMODE_NONE) && !Player_InCsMode(play) &&
            !SamusParry_IsActive() && !SamusDinsFire_IsActive();
 }
 
-[[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play) {
-    return (player.stateFlags1 & FORCE_UNMORPH_STATE1) || (player.stateFlags2 & FORCE_UNMORPH_STATE2) ||
+[[nodiscard]] static bool MustUnmorph(const Player& player, PlayState* play, bool gripped) {
+    const u32 forceState2 = gripped ? (FORCE_UNMORPH_STATE2 & ~PLAYER_STATE2_GRABBED_BY_ENEMY) : FORCE_UNMORPH_STATE2;
+    return (player.stateFlags1 & FORCE_UNMORPH_STATE1) || (player.stateFlags2 & forceState2) ||
            (player.csAction != 0) || (play->msgCtx.msgMode != MSGMODE_NONE) || (gSaveContext.health <= 0);
 }
 
@@ -564,6 +574,7 @@ static void UpdateMorphBall(va_list args, bool* should) {
         return;
     }
     const std::optional<Vec3f> holdAt = std::exchange(sHoldAt, std::nullopt);
+    const bool gripped = std::exchange(sGripped, false) && holdAt.has_value();
 
     if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
         if (MorphBall_IsActive()) {
@@ -590,13 +601,13 @@ static void UpdateMorphBall(va_list args, bool* should) {
             }
             const bool wantsMorph = togglePressed || (sMorphAfterPutAwayFrames > 0);
             DECR(sMorphAfterPutAwayFrames);
-            if (!wantsMorph || !CanMorph(player, play)) {
+            if (!wantsMorph || !CanMorph(player, play, gripped)) {
                 return;
             }
             sMorphAfterPutAwayFrames = 0;
             StartMorph(player, play, false);
         }
-    } else if (MustUnmorph(player, play) && !(player.stateFlags1 & PLAYER_STATE1_LOADING)) {
+    } else if (MustUnmorph(player, play, gripped) && !(player.stateFlags1 & PLAYER_STATE1_LOADING)) {
         // Taking a loading zone counts as a cutscene; the ball rolls on through it into the next area.
         EndMorphBall(player, play, false);
         return;
@@ -637,7 +648,8 @@ static void UpdateMorphBall(va_list args, bool* should) {
             break;
     }
 
-    const bool held = holdAt.has_value() && (sView.phase == MorphBallPhase::Rolling);
+    const bool held = holdAt.has_value() && ((sView.phase == MorphBallPhase::Rolling) ||
+                                             (gripped && (sView.phase == MorphBallPhase::Morphing)));
     if (held) {
         HoldInPlace(player, play, *holdAt);
     } else {
