@@ -29,10 +29,13 @@ enum class SamusIcon : u8 {
     EnergyTankQuestFill1,
     EnergyTankQuestFill2,
     EnergyTankQuestFill3,
+    Lasso,
 };
 
 [[nodiscard]] bool SamusItems_IsCustom(s32 item);
 [[nodiscard]] bool SamusItems_IsGrapple(s32 item);
+// The Boomerang, which Samus uses as the Plasma Lasso.
+[[nodiscard]] bool SamusItems_IsLasso(s32 item);
 // Items Samus never puts on a button: absorbed into her suit, or ones she doesn't use.
 [[nodiscard]] bool SamusItems_IsUnequippable(s32 item);
 // The user's icon from the mod archive, or a vanilla stand-in when it isn't installed (nullptr for the beam icons).

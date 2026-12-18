@@ -128,6 +128,8 @@ typedef struct SamusAbsorbFlash {
         case ITEM_ARROW_ICE:
             return "Samus absorbed the %rIce Arrows%w!&The %cIce Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
+        case ITEM_BOOMERANG:
+            return "Samus absorbed the %rBoomerang%w!&The %pPlasma Lasso%w is ready to equip from the Items page.";
         default:
             return nullptr;
     }

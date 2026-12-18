@@ -90,10 +90,10 @@ static void EnterPauseSetup() {
     return CVarGetInteger(CVAR_CHEAT("TimelessEquipment"), 0);
 }
 
-// Samus has no stand-in for Deku Sticks, so she can equip them at any age; the rest follow her adult body in the
-// child era.
+// Samus has no stand-in for Deku Sticks, and the Boomerang is her Plasma Lasso, so she can equip both at any age; the
+// rest follow her adult body in the child era.
 [[nodiscard]] static bool SamusMeetsItemAgeReq(u8 item, u8 ageReq, bool vanilla) {
-    if ((item == ITEM_STICK) && (gPlayState != nullptr) &&
+    if (((item == ITEM_STICK) || (item == ITEM_BOOMERANG)) && (gPlayState != nullptr) &&
         PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
         return true;
     }
@@ -158,7 +158,8 @@ static void RegisterSamusChildEra() {
     });
     COND_VB_SHOULD(VB_SLOT_MEETS_AGE_REQ, CVAR_PLAYABLE_SAMUS_VALUE, {
         const u8 slot = static_cast<u8>(va_arg(args, int));
-        *should = SamusMeetsItemAgeReq((slot == SLOT_STICK) ? ITEM_STICK : ITEM_NONE, gSlotAgeReqs[slot], *should);
+        const u8 item = (slot == SLOT_STICK) ? ITEM_STICK : ((slot == SLOT_BOOMERANG) ? ITEM_BOOMERANG : ITEM_NONE);
+        *should = SamusMeetsItemAgeReq(item, gSlotAgeReqs[slot], *should);
     });
 }
 

@@ -62,7 +62,7 @@ static constexpr std::array<TermSwap, 7> TERM_SWAPS = { {
 } };
 
 // In the randomizer, items are named for the abilities Samus gets from them. The bigger bomb bags keep their names.
-static constexpr std::array<TermSwap, 23> ITEM_SWAPS = { {
+static constexpr std::array<TermSwap, 24> ITEM_SWAPS = { {
     { "Progressive Hookshot", "Progressive Grapple Beam" },
     { "Hookshot", "Grapple Beam" },
     { "Longshot", "Long Grapple Beam" },
@@ -86,6 +86,7 @@ static constexpr std::array<TermSwap, 23> ITEM_SWAPS = { {
     { "Light Arrow", "Light Beam" },
     { "Kokiri Sword", "Arm Cannon" },
     { "Mirror Shield", "Prism Lens" },
+    { "Boomerang", "Plasma Lasso" },
 } };
 
 [[nodiscard]] static bool IsSamus() {

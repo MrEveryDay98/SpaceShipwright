@@ -96,8 +96,8 @@ static bool sAimDrawLatched = false;
     return true;
 }
 
-// Sword, shield, hookshot, ocarina and empty hands use Samus's own limbs; other held items keep their vanilla models.
-// The Mirror Shield is the Prism Lens in her cannon, so no shield model shows.
+// Sword, shield, hookshot, lasso (boomerang), ocarina and empty hands use Samus's own limbs; other held items keep
+// their vanilla models. The Mirror Shield is the Prism Lens in her cannon, so no shield model shows.
 [[nodiscard]] static bool UsesSamusHand(const Player& player, s32 limbIndex) {
     if (limbIndex == PLAYER_LIMB_L_HAND) {
         switch (player.leftHandType) {
@@ -106,6 +106,7 @@ static bool sAimDrawLatched = false;
             case PLAYER_MODELTYPE_LH_SWORD:
             case PLAYER_MODELTYPE_LH_SWORD_2:
             case PLAYER_MODELTYPE_LH_BGS:
+            case PLAYER_MODELTYPE_LH_BOOMERANG:
                 return true;
             default:
                 return false;

@@ -21,7 +21,7 @@ struct IconTexture {
     const char* fallback;
 };
 
-static const std::array<IconTexture, 22> sIcons = { {
+static const std::array<IconTexture, 23> sIcons = { {
     { "__OTR__textures/samus/gSamusMissileIconTex", gItemIconArrowFireTex },
     { "__OTR__textures/samus/gSamusGrappleIconTex", gItemIconHookshotTex },
     { "__OTR__textures/samus/gSamusSuperMissileIconTex", gItemIconHammerTex },
@@ -44,6 +44,7 @@ static const std::array<IconTexture, 22> sIcons = { {
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill1Tex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill2Tex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill3Tex", nullptr },
+    { "__OTR__textures/samus/gSamusLassoIconTex", gItemIconBoomerangTex },
 } };
 
 bool SamusItems_IsCustom(s32 item) {
@@ -52,6 +53,10 @@ bool SamusItems_IsCustom(s32 item) {
 
 bool SamusItems_IsGrapple(s32 item) {
     return (item == ITEM_HOOKSHOT) || (item == ITEM_LONGSHOT);
+}
+
+bool SamusItems_IsLasso(s32 item) {
+    return item == ITEM_BOOMERANG;
 }
 
 // Bombs drop from the morph ball, the Bow and Hammer become missiles, the slingshot and magic arrows become beams,
@@ -102,6 +107,9 @@ const char* SamusItems_ButtonIcon(s32 item) {
     }
     if (SamusItems_IsGrapple(item)) {
         return SamusItems_Icon(SamusIcon::Grapple);
+    }
+    if (SamusItems_IsLasso(item)) {
+        return SamusItems_Icon(SamusIcon::Lasso);
     }
     return nullptr;
 }

@@ -145,6 +145,9 @@ static size_t sCursor = GRID_CELLS;
         !CHECK_AGE_REQ_SLOT(slot)) {
         return {};
     }
+    if (SamusItems_IsLasso(item)) {
+        return { true, item, SamusItems_Icon(SamusIcon::Lasso), "Plasma Lasso", slot };
+    }
     return { true, item, static_cast<const char*>(gItemIcons[item]), {}, slot };
 }
 
