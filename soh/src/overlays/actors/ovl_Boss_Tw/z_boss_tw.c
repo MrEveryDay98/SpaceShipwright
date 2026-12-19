@@ -5143,7 +5143,7 @@ void BossTw_TwinrovaChargeBlast(BossTw* this, PlayState* play) {
     Math_ApproachS(&this->actor.shape.rot.y, this->actor.yawTowardsPlayer, 5, 0x1000);
 
     if (Animation_OnFrame(&this->skelAnime, this->workf[ANIM_SW_TGT])) {
-        if ((s8)this->actor.colChkInfo.health < 10) {
+        if (GameInteractor_Should(VB_TWINROVA_RANDOMIZE_BLAST_TYPE, (s8)this->actor.colChkInfo.health < 10, this)) {
             sTwinrovaBlastType = Rand_ZeroFloat(1.99f);
         } else {
             if (GameInteractor_Should(VB_TWINROVA_SWITCH_BLAST_TYPE, ++sFixedBlatSeq >= 4, this, &sFixedBlatSeq)) {

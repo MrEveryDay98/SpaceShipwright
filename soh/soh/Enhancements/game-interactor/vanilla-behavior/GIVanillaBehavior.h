@@ -4042,9 +4042,18 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // (s8)this->actor.colChkInfo.health < 10
+    // ```
+    // Whether Twinrova picks her next blast's element at random instead of in a fixed sequence.
+    // #### `args`
+    // - `*BossTw`
+    VB_TWINROVA_RANDOMIZE_BLAST_TYPE,
+
+    // #### `result`
+    // ```c
     // ++sFixedBlatSeq >= 4
     // ```
-    // Whether Twinrova, above 10 health, switches between fire and ice blasts.
+    // Whether Twinrova, when not picking at random, switches between fire and ice blasts.
     // #### `args`
     // - `*BossTw`
     // - `*u8` (blasts of the current element so far, counting this one)

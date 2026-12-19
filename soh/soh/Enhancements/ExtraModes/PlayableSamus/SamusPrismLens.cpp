@@ -85,16 +85,18 @@ static void PlaceLensOnCannon(void* actorPtr) {
     const Vec3f up = Cross(back, side);
     const Vec3f tip = ArmCannon_GetCannonTip(player);
 
+    // At her model's scale, as vanilla's is: Twinrova's absorb glow and reflected sunlight are drawn with it.
+    const f32 scale = player.actor.scale.x;
     MtxF& mf = player.shieldMf;
-    mf.xx = side.x;
-    mf.yx = side.y;
-    mf.zx = side.z;
-    mf.xy = up.x;
-    mf.yy = up.y;
-    mf.zy = up.z;
-    mf.xz = back.x;
-    mf.yz = back.y;
-    mf.zz = back.z;
+    mf.xx = side.x * scale;
+    mf.yx = side.y * scale;
+    mf.zx = side.z * scale;
+    mf.xy = up.x * scale;
+    mf.yy = up.y * scale;
+    mf.zy = up.z * scale;
+    mf.xz = back.x * scale;
+    mf.yz = back.y * scale;
+    mf.zz = back.z * scale;
     mf.xw = tip.x;
     mf.yw = tip.y;
     mf.zw = tip.z;
