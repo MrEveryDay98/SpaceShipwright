@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBeam.h"
@@ -25,6 +26,7 @@ void BossTw_TwinrovaFly(BossTw* tw, PlayState* play);
 void BossTw_TwinrovaArriveAtTarget(BossTw* tw, PlayState* play);
 void BossTw_TwinrovaShootBlast(BossTw* tw, PlayState* play);
 void BossTw_TwinrovaDoneBlastShoot(BossTw* tw, PlayState* play);
+void BossTw_TwinrovaStun(BossTw* tw, PlayState* play);
 void BossTw_TwinrovaDeathCS(BossTw* tw, PlayState* play);
 void BossTw_AddDotEffect(PlayState* play, Vec3f* pos, Vec3f* speed, Vec3f* accel, f32 scale, s16 element, s16 count);
 f32 BossTw_GetFloorY(Vec3f* pos);
@@ -181,6 +183,13 @@ static constexpr f32 HIDDEN_Y = -2000.0f;
 static constexpr s16 RETURN_FRAMES = 24;
 static constexpr s16 RETURN_GROW_FRAMES = 12;
 
+static constexpr u8 WEAKNESS_DAMAGE = 1;
+// Her flinch, after which she gets up early at half health.
+static constexpr s16 HALF_HEALTH_STUN_FRAMES = 20;
+static constexpr f32 STUN_FOG_NEAR = 800.0f;
+static constexpr f32 STUN_FOG_PULSE = 60.0f;
+static constexpr f32 STUN_FOG_FAR = 1200.0f;
+
 static AttackState sAttack;
 static std::vector<Lance> sLances;
 static std::vector<Meteor> sMeteors;
@@ -198,6 +207,9 @@ static f32 sRecoil = 0.0f;
 static s16 sRecoilYaw = 0;
 static bool sSlippery = false;
 static u8 sHiddenShotTimer = 0;
+// The element of the last blast the lens sent back.
+static std::optional<TwinrovaElement> sReturnedElement;
+static bool sStopsAtHalf = false;
 
 static void TwinrovaLances(BossTw* tw, PlayState* play);
 static void TwinrovaMeteors(BossTw* tw, PlayState* play);
@@ -227,16 +239,21 @@ bool SamusBossTwinrovaAttacks_IsSecondHalf(const BossTw& twinrova) {
 }
 
 // The third catch flies back at her for a while, and she shouldn't be attacking meanwhile.
-[[nodiscard]] static bool IsBlastReturning(PlayState* play) {
+[[nodiscard]] static const BossTw* FindReturningBlast(PlayState* play) {
     for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_BOSS].head; actor != nullptr; actor = actor->next) {
         if ((actor->id == ACTOR_BOSS_TW) &&
             ((actor->params == FIRE_BLAST_PARAMS) || (actor->params == ICE_BLAST_PARAMS))) {
-            if (reinterpret_cast<BossTw*>(actor)->csState1 == BLAST_RETURNING_STATE) {
-                return true;
+            const BossTw* blast = reinterpret_cast<const BossTw*>(actor);
+            if (blast->csState1 == BLAST_RETURNING_STATE) {
+                return blast;
             }
         }
     }
-    return false;
+    return nullptr;
+}
+
+[[nodiscard]] static bool IsBlastReturning(PlayState* play) {
+    return FindReturningBlast(play) != nullptr;
 }
 
 static void SetSlippery(bool slippery) {
@@ -659,7 +676,48 @@ void SamusBossTwinrovaAttacks_OnNewAction(BossTw& twinrova, PlayState* play) {
         TrySplit(twinrova, play);
     } else if (action == BossTw_TwinrovaArriveAtTarget) {
         TryStartAttack(twinrova, play);
+    } else if (action == BossTw_TwinrovaStun) {
+        sStopsAtHalf = !SamusBossTwinrovaAttacks_IsSecondHalf(twinrova);
     }
+}
+
+bool SamusBossTwinrovaAttacks_IsStunnedByIce(bool vanilla) {
+    return sReturnedElement.has_value() ? (*sReturnedElement == TwinrovaElement::Ice) : vanilla;
+}
+
+void SamusBossTwinrovaAttacks_AdjustDamage(BossTw& twinrova, u32 dmgFlags, u8& damage, PlayState* play) {
+    const bool fire = (dmgFlags & DMG_FIRE) != 0;
+    const bool ice = (dmgFlags & (DMG_ARROW_ICE | DMG_MAGIC_ICE)) != 0;
+    if ((damage > 0) && (fire != ice) && sReturnedElement.has_value()) {
+        const TwinrovaElement element = fire ? TwinrovaElement::Fire : TwinrovaElement::Ice;
+        const bool opposite = element != *sReturnedElement;
+        if (opposite) {
+            damage += WEAKNESS_DAMAGE;
+            Audio_PlayActorSound2(&twinrova.actor, fire ? NA_SE_IT_EXPLOSION_FRAME : NA_SE_IT_EXPLOSION_ICE);
+        } else {
+            damage = std::max<u8>(damage - WEAKNESS_DAMAGE, 1);
+        }
+        SamusTwinrova_SpawnFlames(play, element, twinrova.actor.world.pos, opposite ? 20 : 3, 40.0f,
+                                  opposite ? 18.0f : 4.0f);
+    }
+    const s32 health = static_cast<s8>(twinrova.actor.colChkInfo.health);
+    if (sStopsAtHalf && (health - damage <= SECOND_HALF_HEALTH)) {
+        damage = static_cast<u8>(std::max(health - SECOND_HALF_HEALTH, 0));
+        twinrova.timers[0] = std::min(twinrova.timers[0], HALF_HEALTH_STUN_FRAMES);
+    }
+}
+
+// Tints her with the element that knocked her down, pulsing. Vanilla fades the tint once she's up.
+static void TintStunned(BossTw& tw) {
+    if ((tw.actionFunc != BossTw_TwinrovaStun) || !sReturnedElement.has_value()) {
+        return;
+    }
+    const Color_RGB8& color = SamusTwinrova_GlowColor(*sReturnedElement);
+    tw.fogR = color.r;
+    tw.fogG = color.g;
+    tw.fogB = color.b;
+    tw.fogNear = STUN_FOG_NEAR + STUN_FOG_PULSE * Math_SinS(static_cast<s16>(tw.work[CS_TIMER_1] * 0x0C00));
+    tw.fogFar = STUN_FOG_FAR;
 }
 
 void SamusBossTwinrovaAttacks_OnBlastThrown(bool fire) {
@@ -889,6 +947,10 @@ void SamusBossTwinrovaAttacks_AfterUpdate(BossTw& twinrova, PlayState* play) {
         ClearHazards();
         return;
     }
+    if (const BossTw* blast = FindReturningBlast(play)) {
+        sReturnedElement = (blast->blastType == 0) ? TwinrovaElement::Ice : TwinrovaElement::Fire;
+    }
+    TintStunned(twinrova);
     if ((sAttack.type != Attack::None) && !IsAttackAction(twinrova.actionFunc)) {
         // A returned blast knocked her down.
         EndAttack();
@@ -1021,6 +1083,8 @@ void SamusBossTwinrovaAttacks_Reset() {
     sBlastsSinceAttack = 0;
     sThrewSecond = false;
     sCrossfireDone = false;
+    sReturnedElement.reset();
+    sStopsAtHalf = false;
     sRecoil = 0.0f;
     sHiddenShotTimer = 0;
 }

@@ -3096,7 +3096,9 @@ void BossTw_TwinrovaUpdate(Actor* thisx, PlayState* play2) {
                     damage = 0;
                 }
 
-                BossTw_TwinrovaDamage(this, play, damage);
+                if (GameInteractor_Should(VB_TWINROVA_TAKE_DAMAGE, true, this, info, &damage)) {
+                    BossTw_TwinrovaDamage(this, play, damage);
+                }
             }
         }
     }
@@ -5282,7 +5284,7 @@ void BossTw_TwinrovaStun(BossTw* this, PlayState* play) {
     this->unk_5F8 = 1;
     this->actor.flags |= ACTOR_FLAG_HOOKSHOT_PULLS_PLAYER;
 
-    cloudType = sTwinrovaBlastType == 0 ? 3 : 2;
+    cloudType = GameInteractor_Should(VB_TWINROVA_SMOKE_ICE_WHILE_STUNNED, sTwinrovaBlastType == 0, this) ? 3 : 2;
 
     if ((this->work[CS_TIMER_1] % 8) == 0) {
         Vec3f pos;

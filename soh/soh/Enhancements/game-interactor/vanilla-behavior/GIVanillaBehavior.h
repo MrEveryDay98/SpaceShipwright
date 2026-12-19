@@ -4051,6 +4051,15 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // sTwinrovaBlastType == 0
+    // ```
+    // Whether the smoke off a stunned Twinrova is icy instead of fiery.
+    // #### `args`
+    // - `*BossTw`
+    VB_TWINROVA_SMOKE_ICE_WHILE_STUNNED,
+
+    // #### `result`
+    // ```c
     // ++sFixedBlatSeq >= 4
     // ```
     // Whether Twinrova, when not picking at random, switches between fire and ice blasts.
@@ -4058,6 +4067,17 @@ typedef enum {
     // - `*BossTw`
     // - `*u8` (blasts of the current element so far, counting this one)
     VB_TWINROVA_SWITCH_BLAST_TYPE,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // Whether a hit on a stunned Twinrova hurts her.
+    // #### `args`
+    // - `*BossTw`
+    // - `*ColliderInfo` (what hit her)
+    // - `*u8` (damage)
+    VB_TWINROVA_TAKE_DAMAGE,
 
     // #### `result`
     // ```c

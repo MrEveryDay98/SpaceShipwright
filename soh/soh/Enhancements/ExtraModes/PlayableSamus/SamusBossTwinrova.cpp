@@ -154,6 +154,14 @@ static void RegisterSamusBossTwinrova() {
                  [](void* actor) { sLastActions.erase(static_cast<const Actor*>(actor)); });
     COND_HOOK(OnSceneInit, active, [](int16_t) { ResetFight(); });
     COND_VB_SHOULD(VB_TWINROVA_RANDOMIZE_BLAST_TYPE, active, { *should = false; });
+    COND_VB_SHOULD(VB_TWINROVA_SMOKE_ICE_WHILE_STUNNED, active,
+                   { *should = SamusBossTwinrovaAttacks_IsStunnedByIce(*should); });
+    COND_VB_SHOULD(VB_TWINROVA_TAKE_DAMAGE, active, {
+        BossTw* tw = va_arg(args, BossTw*);
+        const ColliderInfo* hit = va_arg(args, ColliderInfo*);
+        u8* damage = va_arg(args, u8*);
+        SamusBossTwinrovaAttacks_AdjustDamage(*tw, hit->toucher.dmgFlags, *damage, gPlayState);
+    });
     COND_VB_SHOULD(VB_TWINROVA_SWITCH_BLAST_TYPE, active, {
         va_arg(args, BossTw*);
         const u8 blastsOfElement = *va_arg(args, u8*);
