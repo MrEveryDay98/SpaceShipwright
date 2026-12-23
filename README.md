@@ -1,3 +1,15 @@
+# SpaceShipwright
+
+An unofficial fork of [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright) in which you play Ocarina of Time as Samus: arm cannon and beams, missiles, Morph Ball, parry, reworked enemies and bosses, and her own intro and ending. It also works with the randomizer.
+
+* [**Recommended controls and settings**](docs/samus-mod/CONTROLS_AND_SETTINGS.md)
+* Samus's models, icons and sounds aren't included here or in the builds, and neither is any game data. See the page above for what goes in the `mods` folder.
+* It isn't made or supported by the HarbourMasters team, so please don't report its bugs to them.
+
+The rest of this page is Ship of Harkinian's own README.
+
+---
+
 ![Ship of Harkinian](docs/shiptitle.darkmode.png#gh-dark-mode-only)
 ![Ship of Harkinian](docs/shiptitle.lightmode.png#gh-light-mode-only)
 
