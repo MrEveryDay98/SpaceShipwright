@@ -6,12 +6,12 @@ Everything here is behind **Playable Samus + Tougher Enemies** unless marked *(S
 
 | Commit | What |
 |---|---|
-| `c7026f40b` | Octoroks, Keese (3x flight, short rebound; your Keese speed slider cleared), Tektites, Wallmasters, Floormasters |
-| `2bd99455f` | Dodongos, Poes, Peahats, Leevers |
-| `7caced428` | Biri/Bari, Big Octo, Flare Dancers, Armos, Beamos |
-| `6d740d0f8` | 19 small enemies: scrubs, Deku Babas, Skull Kid, Skulltulas, Stalchildren, Gohma larvae, Baby Dodongos, Guays, Bubbles, Stingers, Anubis, Arwing, Tailpasarans, Shaboms, Jabu tentacles, Shell Blades, Spikes, Freezards, Torch Slugs |
-| `7dfadb192` | Gohma, King Dodongo, Barinade, Phantom Ganon, Volvagia, Morpha, Bongo Bongo, Twinrova |
-| `12956f7c1` | Ganondorf (tennis speeds up to 18; fans of three below 20 health, side balls burst) and Ganon (shorter waits) |
+| `c89ab0cc8` | Octoroks, Keese (3x flight, short rebound; your Keese speed slider cleared), Tektites, Wallmasters, Floormasters |
+| `18a15d681` | Dodongos, Poes, Peahats, Leevers |
+| `cfa3a8e3f` | Biri/Bari, Big Octo, Flare Dancers, Armos, Beamos |
+| `1e3979395` | 19 small enemies: scrubs, Deku Babas, Skull Kid, Skulltulas, Stalchildren, Gohma larvae, Baby Dodongos, Guays, Bubbles, Stingers, Anubis, Arwing, Tailpasarans, Shaboms, Jabu tentacles, Shell Blades, Spikes, Freezards, Torch Slugs |
+| `8f3de9344` | Gohma, King Dodongo, Barinade, Phantom Ganon, Volvagia, Morpha, Bongo Bongo, Twinrova |
+| `6dd4c4e47` | Ganondorf (tennis speeds up to 18; fans of three below 20 health, side balls burst) and Ganon (shorter waits) |
 
 ## Bugs found and fixed: Samus couldn't beat these before
 
