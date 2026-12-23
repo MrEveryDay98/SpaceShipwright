@@ -23,13 +23,14 @@ struct HudTextureSwap {
 
 // Each replacement has the vanilla texture's format and size, so the HUD keeps its own colors and layout. The
 // renderer looks textures up by path on every load and caches them by their data, so a swap shows up straight away.
-static constexpr std::array<HudTextureSwap, 7> HUD_TEXTURES = { {
+static constexpr std::array<HudTextureSwap, 8> HUD_TEXTURES = { {
     { "textures/parameter_static/gButtonBackgroundTex", "textures/samus/gSamusHudButtonTex" },
     { "textures/parameter_static/gEmptyCLeftArrowTex", "textures/samus/gSamusHudCLeftTex" },
     { "textures/parameter_static/gEmptyCDownArrowTex", "textures/samus/gSamusHudCDownTex" },
     { "textures/parameter_static/gEmptyCRightArrowTex", "textures/samus/gSamusHudCRightTex" },
     { "textures/parameter_static/gRupeeCounterIconTex", "textures/samus/gSamusHudRupeeTex" },
     { "textures/parameter_static/gDPad", "textures/samus/gSamusHudDpadTex" },
+    { "textures/icon_item_static/gItemIconLensOfTruthTex", "textures/samus/gSamusShadowVisorIconTex" },
     { "textures/icon_item_static/gItemIconBoomerangTex", "textures/samus/gSamusLassoIconTex" },
 } };
 

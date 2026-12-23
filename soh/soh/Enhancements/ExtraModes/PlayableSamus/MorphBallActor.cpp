@@ -2,6 +2,8 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <fast/resource/type/DisplayList.h>
@@ -58,6 +60,41 @@ static EffectBlureInit2 sTrailInit = {
     0, 1, 0, { 255, 200, 40, 255 },  { 255, 40, 0, 0 },    TRAIL_TYPE_REST,
 };
 
+struct BallColors {
+    Color_RGB8 core;
+    Color_RGB8 edge;
+    Color_RGB8 altCore;
+    Color_RGB8 altEdge;
+    // The morph burst's glow, and the flash light's color as it fades (it starts white).
+    Color_RGB8 burst;
+    Color_RGB8 flashFade;
+};
+
+// Matches each ball's glowing band: the Power Suit ball's yellow to orange, the Gravity Suit ball's lime to green.
+// The ribbon's combiner overflows where altCore is under 255, so the Gravity altCore keeps red low to stay green.
+static constexpr BallColors POWER_COLORS = { { 255, 220, 120 }, { 255, 120, 0 },  { 255, 200, 40 },
+                                             { 255, 40, 0 },    { 255, 150, 40 }, { 255, 200, 120 } };
+static constexpr BallColors GRAVITY_COLORS = { { 230, 246, 120 }, { 65, 164, 49 }, { 200, 255, 60 },
+                                               { 40, 150, 30 },   { 90, 200, 40 }, { 170, 240, 90 } };
+
+[[nodiscard]] static bool InGravitySuit(const Player& player) {
+    return (player.currentTunic == PLAYER_TUNIC_ZORA) &&
+           (ResourceMgr_FileExists("__OTR__" PLAYABLE_SAMUS_GRAVITY_MORPH_BALL_DL_PATH) != 0);
+}
+
+[[nodiscard]] static const BallColors& Colors(const Player& player) {
+    return InGravitySuit(player) ? GRAVITY_COLORS : POWER_COLORS;
+}
+
+static void ColorTrail(EffectBlure& trail, const BallColors& colors) {
+    trail.p1StartColor = { colors.core.r, colors.core.g, colors.core.b, 255 };
+    trail.p2StartColor = { colors.edge.r, colors.edge.g, colors.edge.b, 255 };
+    trail.p1EndColor = { colors.core.r, colors.core.g, colors.core.b, 0 };
+    trail.p2EndColor = { colors.edge.r, colors.edge.g, colors.edge.b, 0 };
+    trail.altPrimColor = { colors.altCore.r, colors.altCore.g, colors.altCore.b, 255 };
+    trail.altEnvColor = { colors.altEdge.r, colors.altEdge.g, colors.altEdge.b, 0 };
+}
+
 [[nodiscard]] static f32 EaseOutBack(f32 t) {
     constexpr f32 c1 = 1.70158f;
     constexpr f32 c3 = c1 + 1.0f;
@@ -68,8 +105,9 @@ static EffectBlureInit2 sTrailInit = {
 static void MorphBallActor_SpawnBurst(PlayState* play, const Vec3f& center) {
     Vec3f pos = center;
     Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    const Color_RGB8 burst = Colors(*GET_PLAYER(play)).burst;
     Color_RGBA8 primColor = { 255, 255, 255, 255 };
-    Color_RGBA8 envColor = { 255, 150, 40, 255 };
+    Color_RGBA8 envColor = { burst.r, burst.g, burst.b, 255 };
 
     EffectSsHitMark_SpawnCustomScale(play, 0, 250, &pos);
     EffectSsBlast_Spawn(play, &pos, &zero, &zero, &primColor, &envColor, 30, 300, 40, 8);
@@ -86,7 +124,11 @@ static void MorphBallActor_UpdateTrail(MorphBallActor& ball, PlayState* play, co
     const f32 speed = sqrtf(view.velocity.x * view.velocity.x + view.velocity.z * view.velocity.z);
     const bool rolling = (view.phase == MorphBallPhase::Morphing) || (view.phase == MorphBallPhase::Rolling);
 
-    if ((trail == nullptr) || !rolling || view.lowCeiling || (speed < TRAIL_MIN_SPEED)) {
+    if (trail == nullptr) {
+        return;
+    }
+    ColorTrail(*trail, Colors(*GET_PLAYER(play)));
+    if (!rolling || view.lowCeiling || (speed < TRAIL_MIN_SPEED)) {
         return;
     }
 
@@ -137,7 +179,7 @@ static void MorphBallActor_UpdateShadow(MorphBallActor& ball, PlayState* play, c
 }
 
 // Only the morph flash lights the scene: a steady glow from inside the ball flickered across its shading.
-static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView& view) {
+static void MorphBallActor_UpdateLight(MorphBallActor& ball, PlayState* play, const MorphBallView& view) {
     LightPoint& point = ball.lightInfo.params.point;
     point.x = static_cast<s16>(view.center.x);
     point.y = static_cast<s16>(view.center.y);
@@ -145,8 +187,10 @@ static void MorphBallActor_UpdateLight(MorphBallActor& ball, const MorphBallView
 
     if (ball.flashTimer > 0) {
         const f32 strength = static_cast<f32>(ball.flashTimer) / FLASH_FRAMES;
-        Lights_PointSetColorAndRadius(&ball.lightInfo, 255, static_cast<u8>(200 + 55 * strength),
-                                      static_cast<u8>(120 + 135 * strength),
+        const Color_RGB8 fade = Colors(*GET_PLAYER(play)).flashFade;
+        Lights_PointSetColorAndRadius(&ball.lightInfo, static_cast<u8>(fade.r + (255 - fade.r) * strength),
+                                      static_cast<u8>(fade.g + (255 - fade.g) * strength),
+                                      static_cast<u8>(fade.b + (255 - fade.b) * strength),
                                       static_cast<s16>(FLASH_LIGHT_RADIUS * strength));
     } else {
         Lights_PointSetColorAndRadius(&ball.lightInfo, 0, 0, 0, 0);
@@ -193,13 +237,14 @@ static void SmoothVertexLoad(SmoothBall& ball, Gfx* command) {
     command[1] = gsDPNoOp();
 }
 
-// The ball with its normals pointing straight out from its center, built once. The export's normals follow its coarse
-// facets, so its shading and reflections flickered as the facets rolled past the light.
-[[nodiscard]] static Gfx* SmoothBallDL() {
-    static SmoothBall sBall;
+// A ball with its normals pointing straight out from its center, built once per model. The exports' normals follow
+// their coarse facets, so the shading and reflections flickered as the facets rolled past the light.
+[[nodiscard]] static Gfx* SmoothBallDL(const char* path) {
+    static std::unordered_map<std::string, SmoothBall> sBalls;
+    SmoothBall& sBall = sBalls[path];
     if (sBall.instructions.empty()) {
         sBall.source = std::static_pointer_cast<Fast::DisplayList>(
-            Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(PLAYABLE_SAMUS_MORPH_BALL_DL_PATH));
+            Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(path));
         if (sBall.source == nullptr) {
             return nullptr;
         }
@@ -251,7 +296,7 @@ static void MorphBallActor_Update(Actor* thisx, PlayState* play) {
     DECR(ball.flashTimer);
     ball.actor.world.pos = view.center;
     MorphBallActor_UpdateTrail(ball, play, view);
-    MorphBallActor_UpdateLight(ball, view);
+    MorphBallActor_UpdateLight(ball, play, view);
     MorphBallActor_UpdateShadow(ball, play, view);
 
     if (view.phase != MorphBallPhase::Off) {
@@ -272,7 +317,8 @@ static void MorphBallActor_Draw(Actor* thisx, PlayState* play) {
     if (ResourceMgr_FileExists("__OTR__" PLAYABLE_SAMUS_MORPH_BALL_DL_PATH) == 0) {
         return;
     }
-    Gfx* dList = SmoothBallDL();
+    Gfx* dList = SmoothBallDL(InGravitySuit(*player) ? PLAYABLE_SAMUS_GRAVITY_MORPH_BALL_DL_PATH
+                                                     : PLAYABLE_SAMUS_MORPH_BALL_DL_PATH);
     if (dList == nullptr) {
         return;
     }

@@ -3,7 +3,7 @@
 #include <libultraship/libultra/types.h>
 
 inline constexpr u8 SAMUS_MISSILE_BASE_CAPACITY = 10;
-inline constexpr u8 SAMUS_MISSILE_EXPANSION = 5;
+inline constexpr u8 SAMUS_MISSILE_EXPANSION = 10;
 inline constexpr u8 SAMUS_SUPER_MISSILE_COST = 5;
 inline constexpr u8 SAMUS_POWER_BOMB_CAPACITY = 3;
 

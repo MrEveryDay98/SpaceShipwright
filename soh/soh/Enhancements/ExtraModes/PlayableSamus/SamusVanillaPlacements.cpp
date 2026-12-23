@@ -1,3 +1,5 @@
+#include <string>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
@@ -103,9 +105,14 @@ static void DrawIceBeamPickup(void* actorPtr, bool* result) {
     *result = false;
 }
 
+// The Zora Shop's Zora Tunic is a Missile Expansion for Samus. Randomizer logic can count on buying the tunic there, so
+// in the randomizer it turns into the expansion only once she owns the Gravity Suit. Shopsanity's slots are left alone.
+[[nodiscard]] static bool ShopStocksExpansion() {
+    return (gPlayState->sceneNum == SCENE_ZORA_SHOP) && IsSamus() && (!IS_RANDO || OwnsGravitySuit());
+}
+
 [[nodiscard]] static bool IsShopExpansion(const Actor& actor) {
-    return (actor.id == ACTOR_EN_GIRLA) && (actor.params == SI_ZORA_TUNIC) &&
-           (gPlayState->sceneNum == SCENE_ZORA_SHOP) && IsSamus();
+    return (actor.id == ACTOR_EN_GIRLA) && (actor.params == SI_ZORA_TUNIC) && ShopStocksExpansion();
 }
 
 static s32 CanBuyExpansion(PlayState* play, EnGirlA* item) {
@@ -149,18 +156,18 @@ static void ShrinkShopExpansion(void* actorPtr, [[maybe_unused]] bool* result) {
 }
 
 static void DescribeShopExpansion(uint16_t* textId, bool* loadFromMessageTable) {
-    if ((gPlayState->sceneNum != SCENE_ZORA_SHOP) || !IsSamus()) {
+    if (!ShopStocksExpansion()) {
         return;
     }
-    CustomMessage msg("\x08%rMissile Expansion  300 Rupees&%wRaises Samus's missile capacity by 5 and refills her "
-                      "missiles.\x09\x0A");
+    CustomMessage msg("\x08%rMissile Expansion  300 Rupees&%wRaises Samus's missile capacity by " +
+                      std::to_string(SAMUS_MISSILE_EXPANSION) + " and refills her missiles.\x09\x0A");
     msg.AutoFormat();
     msg.LoadIntoFont();
     *loadFromMessageTable = false;
 }
 
 static void PromptShopExpansion(uint16_t* textId, bool* loadFromMessageTable) {
-    if ((gPlayState->sceneNum != SCENE_ZORA_SHOP) || !IsSamus()) {
+    if (!ShopStocksExpansion()) {
         return;
     }
     CustomMessage msg("\x08Missile Expansion  300 Rupees\x09&&\x1B%gBuy&Don't buy%w");
@@ -203,10 +210,11 @@ static void RegisterSamusVanillaPlacements() {
     COND_HOOK(ShouldActorInit, active, PutHeartPieceInIceArrowsChest);
     COND_VB_SHOULD(VB_GIVE_ITEM_FROM_ITEM_00, active, { GiveIceBeamFromHeartPiece(args, should); });
     COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_ITEM00, active, DrawIceBeamPickup);
-    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_GIRLA, active, StockExpansionInZoraShop);
-    COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_GIRLA, active, ShrinkShopExpansion);
-    COND_ID_HOOK(OnOpenText, ZORA_TUNIC_DESC_TEXT_ID, active, DescribeShopExpansion);
-    COND_ID_HOOK(OnOpenText, ZORA_TUNIC_PROMPT_TEXT_ID, active, PromptShopExpansion);
+    const bool samus = CVAR_PLAYABLE_SAMUS_VALUE;
+    COND_ID_HOOK(OnActorUpdate, ACTOR_EN_GIRLA, samus, StockExpansionInZoraShop);
+    COND_ID_HOOK(ShouldActorDraw, ACTOR_EN_GIRLA, samus, ShrinkShopExpansion);
+    COND_ID_HOOK(OnOpenText, ZORA_TUNIC_DESC_TEXT_ID, samus, DescribeShopExpansion);
+    COND_ID_HOOK(OnOpenText, ZORA_TUNIC_PROMPT_TEXT_ID, samus, PromptShopExpansion);
     COND_HOOK(OnSceneInit, active, ReadyGreatFairyTexts);
     COND_HOOK(OnOpenText, active, GreetSamusAtDoubleDefenseFountain);
     // Owning the suit already, King Zora only thanks Samus.

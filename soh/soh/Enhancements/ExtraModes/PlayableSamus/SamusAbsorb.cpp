@@ -118,8 +118,8 @@ typedef struct SamusAbsorbFlash {
             return "Samus absorbed the %rFire Arrows%w!&The %rFire Beam%w is ready. Press %rA%w on them in the Items "
                    "page.";
         case ITEM_ARROW_LIGHT:
-            return "Samus absorbed the %yLight Arrows%w!&The %yLight Beam%w is ready. Press %rA%w on them in the "
-                   "Items page.";
+            return "Samus absorbed the %yLight Arrows%w!&The %yLight Beam%w is ready. Pick it on the Items page and "
+                   "hold %rB%w to charge each shot.";
         case ITEM_SWORD_KOKIRI:
             return "Samus absorbed the %gKokiri Sword%w!&Her %gArm Cannon%w is online! Press %rB%w to fire.";
         case ITEM_SHIELD_MIRROR:
@@ -130,6 +130,9 @@ typedef struct SamusAbsorbFlash {
                    "page.";
         case ITEM_BOOMERANG:
             return "Samus absorbed the %rBoomerang%w!&The %pPlasma Lasso%w is ready to equip from the Items page.";
+        case ITEM_LENS:
+            return "Samus absorbed the %pLens of Truth%w!&Her %pShadow Visor%w reveals what's hidden. Equip it from "
+                   "the Items page.";
         default:
             return nullptr;
     }
@@ -200,7 +203,8 @@ static constexpr std::array<SpellText, 4> SPELL_TEXTS = { {
     { NAYRUS_LOVE_TEXT_ID, ITEM_NAYRUS_LOVE, "You got %bNayru's Love%w!",
       "Your suit gained the %gSpeed Booster%w! Run flat out in a straight line to charge it.", false },
     { LIGHT_ARROWS_TEXT_ID, ITEM_ARROW_LIGHT, "You got the %yLight Arrows%w!",
-      "Samus absorbed the %yLight Arrows%w! The %yLight Beam%w is ready. Press %rA%w on them in the Items page.",
+      "Samus absorbed the %yLight Arrows%w! The %yLight Beam%w is ready. Pick it on the Items page and hold %rB%w to "
+      "charge each shot.",
       true },
 } };
 

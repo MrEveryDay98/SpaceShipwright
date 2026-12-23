@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <optional>
+#include <vector>
 
 #include "soh/ActorDB.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/MetroidLarva.h"
@@ -87,6 +89,13 @@ static constexpr s16 KILL_HITS = 5;
 static constexpr s16 SUPER_MISSILE_HITS = 5;
 static constexpr u32 SAME_SHOT_FRAMES = 10;
 static constexpr s32 ICE_SHARDS = 6;
+// A mild jelly wobble: the body mesh sits in a 2x2x2 lattice whose corners drift on their own slow waves, the top
+// corners further than the bottom ones. Frozen, it holds still.
+static constexpr s16 WOBBLE_STEP = 0x0280;
+static constexpr f32 WOBBLE_AMOUNT = 0.126f;
+static constexpr f32 WOBBLE_BOTTOM_SHARE = 0.4f;
+static constexpr s32 LATTICE_CORNERS = 8;
+static constexpr s32 BODY_LIMB = 1;
 
 enum class MetroidState : u8 {
     Float,
@@ -124,6 +133,7 @@ typedef struct MetroidLarva {
     s16 hits;
     s16 bobPhase;
     s16 weavePhase;
+    s32 wobbleClock;
     f32 chargeLeft;
     Vec3f wanderTarget;
     Actor* lastShot;
@@ -646,6 +656,7 @@ static void MetroidLarva_Init(Actor* thisx, PlayState* play) {
     metroid.lastShotFrame = 0;
     metroid.bobPhase = static_cast<s16>(Rand_ZeroOne() * 64.0f);
     metroid.weavePhase = static_cast<s16>(Rand_ZeroOne() * 0x10000);
+    metroid.wobbleClock = static_cast<s32>(Rand_ZeroOne() * 0x10000);
     StartFloat(metroid);
 }
 
@@ -722,6 +733,7 @@ static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
 
     if (metroid.state != MetroidState::Frozen) {
         SkelAnime_Update(&metroid.skelAnime);
+        metroid.wobbleClock += WOBBLE_STEP;
     }
     UpdateHoverPose(metroid, play);
     if (metroid.state != MetroidState::Latched) {
@@ -743,12 +755,158 @@ static void MetroidLarva_Update(Actor* thisx, PlayState* play) {
     }
 }
 
+struct BodyVertexLoad {
+    size_t index;
+    const Vtx* source;
+    u32 count;
+    u32 bufferIndex;
+};
+
+// The body's display list, kept so each larva can draw it with its own bent copy of the vertices.
+static struct {
+    const Gfx* source = nullptr;
+    std::vector<Gfx> commands;
+    std::vector<BodyVertexLoad> loads;
+    u32 vertexCount = 0;
+    Vec3f min;
+    Vec3f max;
+} sBody;
+
+static std::array<Vec3f, LATTICE_CORNERS> sCornerOffsets;
+
+static u8 Opcode(const Gfx& gfx) {
+    return static_cast<u8>((gfx.words.w0 >> 24) & 0xFF);
+}
+
+static bool ReadBody(const Gfx* dl) {
+    sBody.source = dl;
+    sBody.commands.clear();
+    sBody.loads.clear();
+    sBody.vertexCount = 0;
+    sBody.min = { FLT_MAX, FLT_MAX, FLT_MAX };
+    sBody.max = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+    for (size_t i = 0;; i++) {
+        sBody.commands.push_back(dl[i]);
+        if (Opcode(dl[i]) == G_ENDDL) {
+            break;
+        }
+        if (Opcode(dl[i]) != G_VTX_OTR_FILEPATH) {
+            continue;
+        }
+        const Gfx& counts = dl[i + 1];
+        const Vtx* vertices = ResourceMgr_LoadVtxByName(reinterpret_cast<char*>(dl[i].words.w1));
+        if (vertices == nullptr) {
+            sBody.loads.clear();
+            return false;
+        }
+        const BodyVertexLoad load = { i, vertices + (counts.words.w1 & 0xFFFF), static_cast<u32>(counts.words.w0),
+                                      static_cast<u32>(counts.words.w1 >> 16) };
+        for (u32 v = 0; v < load.count; v++) {
+            const s16* ob = load.source[v].v.ob;
+            sBody.min = { std::min(sBody.min.x, static_cast<f32>(ob[0])),
+                          std::min(sBody.min.y, static_cast<f32>(ob[1])),
+                          std::min(sBody.min.z, static_cast<f32>(ob[2])) };
+            sBody.max = { std::max(sBody.max.x, static_cast<f32>(ob[0])),
+                          std::max(sBody.max.y, static_cast<f32>(ob[1])),
+                          std::max(sBody.max.z, static_cast<f32>(ob[2])) };
+        }
+        sBody.loads.push_back(load);
+        sBody.vertexCount += load.count;
+        sBody.commands.push_back(counts);
+        i++;
+    }
+    return !sBody.loads.empty();
+}
+
+static void SetCornerOffsets(s32 clock) {
+    const Vec3f half = { (sBody.max.x - sBody.min.x) * 0.5f, (sBody.max.y - sBody.min.y) * 0.5f,
+                         (sBody.max.z - sBody.min.z) * 0.5f };
+    for (s32 corner = 0; corner < LATTICE_CORNERS; corner++) {
+        const f32 share = ((corner & 2) != 0) ? WOBBLE_AMOUNT : WOBBLE_AMOUNT * WOBBLE_BOTTOM_SHARE;
+        // Each corner and axis gets its own phase and a slightly different pace, so the wobble never quite repeats.
+        auto wave = [&](s32 axis) {
+            const s32 pace = 3 + ((corner + axis) % 3);
+            return Math_SinS(static_cast<s16>(clock * pace / 4 + corner * 0x2D00 + axis * 0x5300)) * share;
+        };
+        sCornerOffsets[corner] = { wave(0) * half.x, wave(1) * half.y, wave(2) * half.z };
+    }
+}
+
+static Vec3f LatticeOffset(f32 x, f32 y, f32 z) {
+    auto along = [](f32 value, f32 low, f32 high) {
+        return (high > low) ? std::clamp((value - low) / (high - low), 0.0f, 1.0f) : 0.5f;
+    };
+    const f32 u = along(x, sBody.min.x, sBody.max.x);
+    const f32 v = along(y, sBody.min.y, sBody.max.y);
+    const f32 w = along(z, sBody.min.z, sBody.max.z);
+    Vec3f offset = { 0.0f, 0.0f, 0.0f };
+    for (s32 corner = 0; corner < LATTICE_CORNERS; corner++) {
+        const f32 weight = (((corner & 1) != 0) ? u : 1.0f - u) * (((corner & 2) != 0) ? v : 1.0f - v) *
+                           (((corner & 4) != 0) ? w : 1.0f - w);
+        offset.x += sCornerOffsets[corner].x * weight;
+        offset.y += sCornerOffsets[corner].y * weight;
+        offset.z += sCornerOffsets[corner].z * weight;
+    }
+    return offset;
+}
+
+static Gfx* WobbledBody(PlayState* play, const Gfx* dl) {
+    if ((dl != sBody.source) && !ReadBody(dl)) {
+        return nullptr;
+    }
+    if (sBody.loads.empty()) {
+        return nullptr;
+    }
+    Gfx* commands = static_cast<Gfx*>(Graph_Alloc(play->state.gfxCtx, sizeof(Gfx) * sBody.commands.size()));
+    Vtx* vertices = static_cast<Vtx*>(Graph_Alloc(play->state.gfxCtx, sizeof(Vtx) * sBody.vertexCount));
+    std::copy(sBody.commands.begin(), sBody.commands.end(), commands);
+    Vtx* out = vertices;
+    for (const BodyVertexLoad& load : sBody.loads) {
+        for (u32 v = 0; v < load.count; v++) {
+            out[v] = load.source[v];
+            s16* ob = out[v].v.ob;
+            const Vec3f offset = LatticeOffset(ob[0], ob[1], ob[2]);
+            ob[0] = static_cast<s16>(ob[0] + lroundf(offset.x));
+            ob[1] = static_cast<s16>(ob[1] + lroundf(offset.y));
+            ob[2] = static_cast<s16>(ob[2] + lroundf(offset.z));
+        }
+        gSPVertex(&commands[load.index], reinterpret_cast<uintptr_t>(out), static_cast<s32>(load.count),
+                  static_cast<s32>(load.bufferIndex));
+        gDPNoOp(&commands[load.index + 1]);
+        out += load.count;
+    }
+    return commands;
+}
+
+// The body is drawn bent by the lattice, and the fangs, set on the body, move with the spot they're set on.
+static s32 WobbleLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, void* thisx) {
+    if (limbIndex != BODY_LIMB) {
+        if (sBody.loads.empty()) {
+            return false;
+        }
+        const Vec3f offset = LatticeOffset(pos->x, pos->y, pos->z);
+        pos->x += offset.x;
+        pos->y += offset.y;
+        pos->z += offset.z;
+        return false;
+    }
+    if (*dList == nullptr) {
+        return false;
+    }
+    Gfx* wobbled = WobbledBody(play, ResourceMgr_LoadGfxByName(reinterpret_cast<const char*>(*dList)));
+    if (wobbled != nullptr) {
+        *dList = wobbled;
+    }
+    return false;
+}
+
 static void MetroidLarva_Draw(Actor* thisx, PlayState* play) {
     MetroidLarva& metroid = *reinterpret_cast<MetroidLarva*>(thisx);
 
+    SetCornerOffsets(metroid.wobbleClock);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     SkelAnime_DrawFlexOpa(play, metroid.skelAnime.skeleton, metroid.skelAnime.jointTable, metroid.skelAnime.dListCount,
-                          nullptr, nullptr, thisx);
+                          WobbleLimb, nullptr, thisx);
 }
 
 static s16 MetroidLarva_GetActorId() {

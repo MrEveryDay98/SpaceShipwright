@@ -21,7 +21,7 @@ struct IconTexture {
     const char* fallback;
 };
 
-static const std::array<IconTexture, 23> sIcons = { {
+static const std::array<IconTexture, 25> sIcons = { {
     { "__OTR__textures/samus/gSamusMissileIconTex", gItemIconArrowFireTex },
     { "__OTR__textures/samus/gSamusGrappleIconTex", gItemIconHookshotTex },
     { "__OTR__textures/samus/gSamusSuperMissileIconTex", gItemIconHammerTex },
@@ -44,11 +44,41 @@ static const std::array<IconTexture, 23> sIcons = { {
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill1Tex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill2Tex", nullptr },
     { "__OTR__textures/samus/gSamusEnergyTankQuestFill3Tex", nullptr },
+    { "__OTR__textures/samus/gSamusCrouchIconTex", gItemIconBootsIronTex },
     { "__OTR__textures/samus/gSamusLassoIconTex", gItemIconBoomerangTex },
+    { "__OTR__textures/samus/gSamusShadowVisorIconTex", gItemIconLensOfTruthTex },
 } };
 
 bool SamusItems_IsCustom(s32 item) {
+    return SamusItems_IsMissile(item) || SamusItems_Beam(item).has_value();
+}
+
+bool SamusItems_IsMissile(s32 item) {
     return (item == SAMUS_ITEM_MISSILE) || (item == SAMUS_ITEM_SUPER_MISSILE);
+}
+
+std::optional<SamusBeamKind> SamusItems_Beam(s32 item) {
+    if ((item < SAMUS_ITEM_POWER_BEAM) || (item > SAMUS_ITEM_LIGHT_BEAM)) {
+        return std::nullopt;
+    }
+    return static_cast<SamusBeamKind>(item - SAMUS_ITEM_POWER_BEAM);
+}
+
+u8 SamusItems_BeamItem(SamusBeamKind beam) {
+    return static_cast<u8>(SAMUS_ITEM_POWER_BEAM + static_cast<u8>(beam));
+}
+
+u8 SamusItems_BeamSlot(SamusBeamKind beam) {
+    switch (beam) {
+        case SamusBeamKind::Ice:
+            return SLOT_ARROW_ICE;
+        case SamusBeamKind::Fire:
+            return SLOT_ARROW_FIRE;
+        case SamusBeamKind::Light:
+            return SLOT_ARROW_LIGHT;
+        default:
+            return SLOT_SLINGSHOT;
+    }
 }
 
 bool SamusItems_IsGrapple(s32 item) {
@@ -57,6 +87,10 @@ bool SamusItems_IsGrapple(s32 item) {
 
 bool SamusItems_IsLasso(s32 item) {
     return item == ITEM_BOOMERANG;
+}
+
+bool SamusItems_IsShadowVisor(s32 item) {
+    return item == ITEM_LENS;
 }
 
 // Bombs drop from the morph ball, the Bow and Hammer become missiles, the slingshot and magic arrows become beams,
@@ -110,6 +144,12 @@ const char* SamusItems_ButtonIcon(s32 item) {
     }
     if (SamusItems_IsLasso(item)) {
         return SamusItems_Icon(SamusIcon::Lasso);
+    }
+    if (SamusItems_IsShadowVisor(item)) {
+        return SamusItems_Icon(SamusIcon::ShadowVisor);
+    }
+    if (SamusItems_Beam(item).has_value()) {
+        return SamusItems_Icon(SamusIcon::BeamRing);
     }
     return nullptr;
 }

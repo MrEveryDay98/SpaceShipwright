@@ -67,6 +67,13 @@ struct FreezeBuildUp {
     u32 lastChangeFrame = 0;
 };
 
+enum class BuildUpResult : u8 {
+    // A second hit in the same frame, which doesn't count.
+    Repeat,
+    Building,
+    Frozen,
+};
+
 enum class FreezeSize : u8 {
     Small,
     Medium,
@@ -120,6 +127,7 @@ static std::unordered_map<const Actor*, u8> sSpawnHealth;
 // Shattering kills the enemy outright, so enemies whose defeat or grab does more than that are left alone.
 [[nodiscard]] static bool HasSpecialDefeat(const Actor& actor) {
     switch (actor.id) {
+        case ACTOR_EN_AM:
         case ACTOR_EN_BA:
         case ACTOR_EN_BIGOKUTA:
         case ACTOR_EN_DH:
@@ -127,7 +135,6 @@ static std::unordered_map<const Actor*, u8> sSpawnHealth;
         case ACTOR_EN_FD:
         case ACTOR_EN_FW:
         case ACTOR_EN_FZ:
-        case ACTOR_EN_AM:
         case ACTOR_EN_GELDB:
         case ACTOR_EN_GOMA:
         case ACTOR_EN_IK:
@@ -313,28 +320,39 @@ static void Freeze(Actor& actor, PlayState* play, std::vector<Collider*> hurtbox
     }
 }
 
-// Counts an ice hit toward the enemy's freeze: 1 hit for small enemies, 2 for medium, 3 for heavy, a charged shot
-// counting as 2. Returns true once it's enough; until then the hit lands as a plain beam hit.
+// Counts ice hits toward the enemy's freeze: 1 hit for small enemies, 2 for medium, 3 for heavy.
+[[nodiscard]] static BuildUpResult AddBuildUp(Actor& actor, u8 hits, PlayState* play) {
+    const u32 frame = play->gameplayFrames;
+    FreezeBuildUp& buildUp = sBuildUps[&actor];
+    if ((buildUp.hits > 0) && (buildUp.lastHitFrame == frame)) {
+        return BuildUpResult::Repeat;
+    }
+    buildUp.hits += hits;
+    buildUp.lastHitFrame = frame;
+    buildUp.lastChangeFrame = frame;
+    const u8 needed = HitsToFreeze(GetSize(actor));
+    if (buildUp.hits >= needed) {
+        return BuildUpResult::Frozen;
+    }
+    SpawnShards(actor, play, ICE_SHARDS * buildUp.hits / needed);
+    return BuildUpResult::Building;
+}
+
+// A charged shot counts as 2 hits. Returns true once it's enough; until then the hit lands as a plain beam hit.
 [[nodiscard]] static bool BuildUpFreeze(Actor& actor, std::span<Collider* const> hurtboxes, PlayState* play) {
     const std::optional<SamusWeapon> ice = IceHit(actor, hurtboxes);
     if (!ice.has_value()) {
         return false;
     }
-    const u32 frame = play->gameplayFrames;
-    FreezeBuildUp& buildUp = sBuildUps[&actor];
-    if ((buildUp.hits > 0) && (buildUp.lastHitFrame == frame)) {
-        return false;
+    switch (AddBuildUp(actor, (*ice == SamusWeapon::ChargedBeam) ? CHARGED_ICE_HITS : 1, play)) {
+        case BuildUpResult::Frozen:
+            return true;
+        case BuildUpResult::Building:
+            LandAsSlash(actor);
+            return false;
+        default:
+            return false;
     }
-    buildUp.hits += (*ice == SamusWeapon::ChargedBeam) ? CHARGED_ICE_HITS : 1;
-    buildUp.lastHitFrame = frame;
-    buildUp.lastChangeFrame = frame;
-    const u8 needed = HitsToFreeze(GetSize(actor));
-    if (buildUp.hits >= needed) {
-        return true;
-    }
-    LandAsSlash(actor);
-    SpawnShards(actor, play, ICE_SHARDS * buildUp.hits / needed);
-    return false;
 }
 
 static void UpdateBuildUps(PlayState* play) {
@@ -402,6 +420,39 @@ void SamusFreeze_FreezeBeforeReaction(Actor& target, PlayState* play) {
     target.colChkInfo.damage = 0;
     target.colChkInfo.damageEffect = 0;
     Freeze(target, play, std::move(hurtboxes));
+}
+
+[[nodiscard]] static bool InSight(PlayState* play, const Vec3f& from, const Vec3f& to) {
+    Vec3f start = from;
+    Vec3f end = to;
+    Vec3f hitPoint;
+    CollisionPoly* hitPoly = nullptr;
+    s32 bgId = 0;
+    return !BgCheck_ProjectileLineTest(&play->colCtx, &start, &end, &hitPoint, &hitPoly, true, true, true, true, &bgId);
+}
+
+void SamusFreeze_FreezeArea(PlayState* play, const Vec3f& center, f32 radius, const Actor* struck) {
+    Vec3f from = center;
+    for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_ENEMY].head; actor != nullptr; actor = actor->next) {
+        if ((actor == struck) || (FindFrozen(*actor) != nullptr) || IsPending(*actor) || !CanFreeze(*actor) ||
+            (Math_Vec3f_DistXYZ(&from, &actor->focus.pos) > radius) || !InSight(play, center, actor->focus.pos)) {
+            continue;
+        }
+        if (RulesActive() && (AddBuildUp(*actor, CHARGED_ICE_HITS, play) != BuildUpResult::Frozen)) {
+            continue;
+        }
+        std::vector<Collider*> hurtboxes;
+        for (const HurtboxRecord& record : sCheckedHurtboxes) {
+            if (record.actor == actor) {
+                hurtboxes.push_back(record.collider);
+            }
+        }
+        if (hurtboxes.empty()) {
+            sPending.push_back({ actor, MAX_PENDING_FRAMES });
+            continue;
+        }
+        Freeze(*actor, play, std::move(hurtboxes));
+    }
 }
 
 static void RecordCheckedHurtboxes() {

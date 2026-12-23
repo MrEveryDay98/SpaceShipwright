@@ -115,6 +115,11 @@ static constexpr s32 ICE_TRAIL_SPARKLES = 2;
 static constexpr s32 CHARGED_ICE_TRAIL_SPARKLES = 5;
 static constexpr s32 ICE_IMPACT_SHARDS = 7;
 static constexpr s32 CHARGED_ICE_IMPACT_SHARDS = 16;
+// A charged Ice Beam shot bursts where it lands, freezing enemies around it.
+static constexpr f32 ICE_BURST_RADIUS = 120.0f;
+static constexpr s32 ICE_BURST_RING_SHARDS = 24;
+// The burst is centered this far back along the shot, off the wall it hit, so its sight lines start in the open.
+static constexpr f32 ICE_BURST_PULLBACK = 10.0f;
 static constexpr f32 ICE_HALO_SCALE = 1.7f;
 static constexpr u8 ICE_HALO_ALPHA = 110;
 // The flame display list points up from its base; it's laid along the shot with the base at the head. Relative to the
@@ -476,7 +481,38 @@ static void SamusBeam_Fizzle(SamusBeam& beam, PlayState* play) {
     }
 }
 
-static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
+static void SamusBeam_IceBurst(SamusBeam& beam, PlayState* play, const Actor* struck) {
+    static Color_RGBA8 blastPrimColor = { 235, 250, 255, 255 };
+    static Color_RGBA8 blastEnvColor = { 60, 150, 255, 255 };
+    static Color_RGBA8 shardPrimColor = { 155, 255, 255, 255 };
+    static Color_RGBA8 shardEnvColor = { 200, 200, 200, 255 };
+    Vec3f zero = { 0.0f, 0.0f, 0.0f };
+    Vec3f center = beam.actor.world.pos;
+    const f32 dx = beam.actor.world.pos.x - beam.actor.prevPos.x;
+    const f32 dy = beam.actor.world.pos.y - beam.actor.prevPos.y;
+    const f32 dz = beam.actor.world.pos.z - beam.actor.prevPos.z;
+    const f32 length = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (length > ICE_BURST_PULLBACK) {
+        center.x -= dx / length * ICE_BURST_PULLBACK;
+        center.y -= dy / length * ICE_BURST_PULLBACK;
+        center.z -= dz / length * ICE_BURST_PULLBACK;
+    }
+
+    EffectSsBlast_Spawn(play, &center, &zero, &zero, &blastPrimColor, &blastEnvColor, 150, 700, 45, 12);
+    for (s32 i = 0; i < ICE_BURST_RING_SHARDS; i++) {
+        const s16 yaw = static_cast<s16>(i * (0x10000 / ICE_BURST_RING_SHARDS));
+        Vec3f velocity = { 12.0f * Math_SinS(yaw), Rand_ZeroFloat(4.0f) + 2.0f, 12.0f * Math_CosS(yaw) };
+        Vec3f accel = { 0.0f, -0.8f, 0.0f };
+        EffectSsEnIce_Spawn(play, &center, Rand_CenteredFloat(0.2f) + 0.6f, &velocity, &accel, &shardPrimColor,
+                            &shardEnvColor, static_cast<s32>(Rand_CenteredFloat(5.0f)) + 14);
+    }
+    SoundSource_PlaySfxAtFixedWorldPos(play, &center, 20, NA_SE_IT_EXPLOSION_ICE);
+    SamusFreeze_FreezeArea(play, center, ICE_BURST_RADIUS, struck);
+}
+
+// `struck` is the actor the shot hit, or null when it hit a wall.
+static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, const Actor* struck) {
+    const bool hitActor = struck != nullptr;
     switch (beam.actor.params) {
         case SAMUS_SHOT_CHARGED_BEAM:
             SamusBeam_SpawnChargedImpactEffects(beam, play);
@@ -484,6 +520,7 @@ static void SamusBeam_Impact(SamusBeam& beam, PlayState* play, bool hitActor) {
         case SAMUS_SHOT_CHARGED_ICE_BEAM:
             SamusBeam_SpawnChargedImpactEffects(beam, play);
             SamusBeam_SpawnIceImpactEffects(beam, play);
+            SamusBeam_IceBurst(beam, play, struck);
             break;
         case SAMUS_SHOT_ICE_BEAM:
         case SAMUS_SHOT_REFLECTED_ICE_BEAM:
@@ -654,7 +691,7 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
             beam.actor.world.pos = target->focus.pos;
         }
         if (beam.impactTimer == 0) {
-            SamusBeam_Impact(beam, play, true);
+            SamusBeam_Impact(beam, play, target);
             return;
         }
     }
@@ -704,7 +741,7 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
             SamusBeam_UpdateCollider(beam, play, end);
         }
         beam.actor.world.pos = hitPoint;
-        SamusBeam_Impact(beam, play, false);
+        SamusBeam_Impact(beam, play, nullptr);
         return;
     }
 

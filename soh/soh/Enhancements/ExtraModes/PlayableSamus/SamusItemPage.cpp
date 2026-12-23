@@ -148,6 +148,9 @@ static size_t sCursor = GRID_CELLS;
     if (SamusItems_IsLasso(item)) {
         return { true, item, SamusItems_Icon(SamusIcon::Lasso), "Plasma Lasso", slot };
     }
+    if (SamusItems_IsShadowVisor(item)) {
+        return { true, item, SamusItems_Icon(SamusIcon::ShadowVisor), "Shadow Visor", slot };
+    }
     return { true, item, static_cast<const char*>(gItemIcons[item]), {}, slot };
 }
 
@@ -187,8 +190,9 @@ static size_t sCursor = GRID_CELLS;
 }
 
 [[nodiscard]] static EntryInfo BeamInfo(SamusBeamKind beam) {
-    static constexpr std::array<std::string_view, 4> ON = { "Power Beam: on", "Ice Beam: on", "Fire Beam: on",
-                                                            "Light Beam: on" };
+    static constexpr std::array<std::string_view, 4> ON = { "Power Beam: on", "Ice Beam: A to switch off",
+                                                            "Fire Beam: A to switch off",
+                                                            "Light Beam: A to switch off" };
     static constexpr std::array<std::string_view, 4> OFF = { "Power Beam: A to switch on", "Ice Beam: A to switch on",
                                                              "Fire Beam: A to switch on",
                                                              "Light Beam: A to switch on" };
@@ -196,7 +200,8 @@ static size_t sCursor = GRID_CELLS;
         return {};
     }
     const size_t index = static_cast<size_t>(beam);
-    return { true, ITEM_NONE, nullptr, (SamusAbilities_GetBeam() == beam) ? ON[index] : OFF[index] };
+    return { true, SamusItems_BeamItem(beam), nullptr, (SamusAbilities_GetBeam() == beam) ? ON[index] : OFF[index],
+             SamusItems_BeamSlot(beam) };
 }
 
 [[nodiscard]] static EntryInfo DpadInfo(s32 index) {
@@ -266,8 +271,16 @@ static void KeepCursorOnShownEntry() {
     }
 }
 
+// Beams go on C with their icons, which have no vanilla stand-in.
+[[nodiscard]] static bool CanEquip(const Entry& entry) {
+    if (entry.kind == EntryKind::Beam) {
+        return SamusItems_IsIconInstalled(SamusIcon::BeamRing) && SamusItems_IsIconInstalled(SamusIcon::BeamCore);
+    }
+    return entry.kind == EntryKind::Item;
+}
+
 static void TryEquip(PlayState* play, const Entry& entry, const EntryInfo& info) {
-    if (entry.kind != EntryKind::Item) {
+    if (!CanEquip(entry)) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
@@ -283,7 +296,7 @@ static void TryEquip(PlayState* play, const Entry& entry, const EntryInfo& info)
 
 static void Select(PlayState* play, const Entry& entry) {
     if (entry.kind == EntryKind::Beam) {
-        SamusAbilities_SetBeam(static_cast<SamusBeamKind>(entry.index));
+        SamusAbilities_ToggleBeam(static_cast<SamusBeamKind>(entry.index));
     } else if ((entry.kind != EntryKind::Warp) || !UseWarpPoint(play, entry.index)) {
         SamusPauseUi_PlaySfx(NA_SE_SY_ERROR);
         return;
@@ -371,6 +384,10 @@ static void DrawBackdrop(PlayState* play, const std::array<EntryInfo, ENTRIES.si
                 SamusPauseUi_AddSquare(canvas, entry.left, entry.top, CELL_SIZE, 2.0f,
                                        { color.r, color.g, color.b, static_cast<u8>(140 + 115 * pulse) });
             }
+            if (IsOnCButton(info)) {
+                SamusPauseUi_AddSquare(canvas, entry.left + 2.0f, entry.top - 2.0f, CELL_SIZE - 4.0f, 1.0f,
+                                       EQUIPPED_COLOR);
+            }
         } else if (entry.kind == EntryKind::Warp) {
             AddWarpMark(canvas, entry);
         } else if ((entry.kind == EntryKind::Item) && IsOnCButton(info)) {
@@ -415,9 +432,10 @@ static void DrawAmmoCount(PlayState* play, const Entry& entry, s32 count, bool f
     } else {
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx.alpha);
     }
-    const s32 digits[] = { (count / 10) % 10, count % 10 };
-    for (s32 i = (count >= 10) ? 0 : 1; i < 2; i++) {
-        Vtx* vtx = SamusPauseUi_IconQuad(play, entry.left + 3.0f + i * 6.0f, entry.top + AMMO_DIGIT_TOP,
+    const s32 digitCount = (count >= 100) ? 3 : (count >= 10) ? 2 : 1;
+    const s32 digits[] = { (count / 100) % 10, (count / 10) % 10, count % 10 };
+    for (s32 i = 3 - digitCount; i < 3; i++) {
+        Vtx* vtx = SamusPauseUi_IconQuad(play, entry.left + 3.0f + (i - 1) * 6.0f, entry.top + AMMO_DIGIT_TOP,
                                          AMMO_DIGIT_SIZE, static_cast<s16>(AMMO_DIGIT_SIZE));
         gSPVertex(POLY_OPA_DISP++, reinterpret_cast<uintptr_t>(vtx), 4, 0);
         gDPLoadTextureBlock(POLY_OPA_DISP++, const_cast<char*>(_gAmmoDigit0Tex[digits[i]]), G_IM_FMT_IA, G_IM_SIZ_8b, 8,

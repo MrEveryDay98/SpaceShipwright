@@ -1,5 +1,9 @@
 #pragma once
 
+extern "C" {
+#include "z64math.h"
+}
+
 struct Actor;
 struct PlayState;
 
@@ -13,3 +17,6 @@ void SamusFreeze_FreezeBeforeReaction(Actor& target, PlayState* play);
 // Deals this frame's hits on frozen enemies and keeps their hurtboxes registered; called once a frame by the beam.
 void SamusFreeze_UpdateFrozenEnemies(PlayState* play);
 [[nodiscard]] bool SamusFreeze_IsFrozen(const Actor& actor);
+// A charged Ice Beam shot's burst: every enemy within the radius and in sight of the center takes a charged ice hit
+// toward its freeze, except the one the shot itself struck.
+void SamusFreeze_FreezeArea(PlayState* play, const Vec3f& center, f32 radius, const Actor* struck);

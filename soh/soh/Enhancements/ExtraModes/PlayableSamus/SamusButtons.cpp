@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/libultraship.h>
@@ -29,6 +30,7 @@ int16_t OTRGetRectDimensionFromRightEdge(float v);
 extern PlayState* gPlayState;
 void Interface_DrawItemIconTexture(PlayState* play, void* texture, s16 button);
 void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha);
+extern const char* _gAmmoDigit0Tex[];
 Gfx* Gfx_TextureIA8(Gfx* displayListHead, void* texture, s16 textureWidth, s16 textureHeight, s16 rectLeft, s16 rectTop,
                     s16 rectWidth, s16 rectHeight, u16 dsdx, u16 dtdy);
 }
@@ -92,9 +94,11 @@ static void RemoveUnequippableItemsFromButtons() {
 
     for (size_t button = 1; button < ARRAY_COUNT(gSaveContext.equips.buttonItems); button++) {
         const u8 item = gSaveContext.equips.buttonItems[button];
+        const std::optional<SamusBeamKind> beam = SamusItems_Beam(item);
         if (IsAbilityDpadButton(static_cast<s32>(button)) || SamusItems_IsUnequippable(item) || IsDpadItem(item) ||
             ((item == SAMUS_ITEM_MISSILE) && !SamusAbilities_Owns(SamusAbility::Missiles)) ||
-            ((item == SAMUS_ITEM_SUPER_MISSILE) && !SamusAbilities_Owns(SamusAbility::SuperMissile))) {
+            ((item == SAMUS_ITEM_SUPER_MISSILE) && !SamusAbilities_Owns(SamusAbility::SuperMissile)) ||
+            (beam.has_value() && !SamusAbilities_OwnsBeam(*beam))) {
             gSaveContext.equips.buttonItems[button] = ITEM_NONE;
             gSaveContext.equips.cButtonSlots[button - 1] = SLOT_NONE;
         }
@@ -236,6 +240,78 @@ static void DrawActiveModeHighlight(PlayState* play, const char* icon, s32 butto
     CLOSE_DISPS(gfxCtx);
 }
 
+// A count the ammo count hook reports in place of the button item's own.
+static std::optional<s16> sAmmoCountOverride;
+
+[[nodiscard]] static const Gfx* FirstTexRect(const Gfx* start, const Gfx* end) {
+    for (const Gfx* cmd = start; cmd < end; cmd++) {
+        if (((cmd->words.w0 >> 24) & 0xFF) == G_TEXRECT_WIDE) {
+            return cmd;
+        }
+    }
+    return nullptr;
+}
+
+// The HUD count has two digits, so a missile count past 99 is drawn here: a measuring two-digit count gives the HUD's
+// digit spot, and the three digits are centered on it.
+static void DrawMissileCount(PlayState* play, s32 button, s16 alpha) {
+    static constexpr s32 DIGIT_SIZE = 8;
+    static constexpr s32 DIGIT_PITCH = 6;
+    const s32 count = SamusMissiles_GetCount();
+    if (count < 100) {
+        Interface_DrawAmmoCount(play, static_cast<s16>(button), alpha);
+        return;
+    }
+
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
+    Gfx* start = gfxCtx->overlay.p;
+    sAmmoCountOverride = 11;
+    Interface_DrawAmmoCount(play, static_cast<s16>(button), alpha);
+    sAmmoCountOverride.reset();
+    const Gfx* rect = FirstTexRect(start, gfxCtx->overlay.p);
+    const std::optional<IconRect> tens = (rect != nullptr) ? std::optional<IconRect>(ReadIconRect(rect)) : std::nullopt;
+    gfxCtx->overlay.p = start;
+    if (!tens.has_value()) {
+        return;
+    }
+
+    const s32 left = (tens->left >> 2) - DIGIT_PITCH / 2;
+    const s32 top = tens->top >> 2;
+    const s32 digits[] = { (count / 100) % 10, (count / 10) % 10, count % 10 };
+    OPEN_DISPS(gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    if (SamusMissiles_IsFull()) {
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 120, 255, 0, alpha);
+    } else {
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, alpha);
+    }
+    for (s32 i = 0; i < 3; i++) {
+        OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, const_cast<char*>(_gAmmoDigit0Tex[digits[i]]), DIGIT_SIZE,
+                                      DIGIT_SIZE, static_cast<s16>(left + i * DIGIT_PITCH), static_cast<s16>(top),
+                                      DIGIT_SIZE, DIGIT_SIZE, 1 << 10, 1 << 10);
+    }
+    CLOSE_DISPS(gfxCtx);
+}
+
+// A beam's C button shows its core in the beam's color inside the ring, as B does.
+static void DrawBeamIcon(PlayState* play, SamusBeamKind beam, s32 button, s16 alpha) {
+    const Color_RGBA8 color = SamusPauseUi_BeamColor(beam);
+    OPEN_DISPS(play->state.gfxCtx);
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, color.r, color.g, color.b, alpha);
+    Interface_DrawItemIconTexture(play, const_cast<char*>(SamusItems_Icon(SamusIcon::BeamCore)),
+                                  static_cast<s16>(button));
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, alpha);
+    Interface_DrawItemIconTexture(play, const_cast<char*>(SamusItems_Icon(SamusIcon::BeamRing)),
+                                  static_cast<s16>(button));
+    gDPPipeSync(OVERLAY_DISP++);
+    gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 static void DrawSamusCButtonItem(va_list args, bool* should) {
     PlayState* play = va_arg(args, PlayState*);
     const s32 button = va_arg(args, s32);
@@ -247,6 +323,11 @@ static void DrawSamusCButtonItem(va_list args, bool* should) {
     }
 
     const s16 alpha = CButtonAlpha(play->interfaceCtx, button);
+    if (const std::optional<SamusBeamKind> beam = SamusItems_Beam(item)) {
+        DrawBeamIcon(play, *beam, button, alpha);
+        *should = false;
+        return;
+    }
     const Color_RGB8 tint = ArmCannon_GetButtonTint(static_cast<u8>(item));
     if (ArmCannon_IsActiveModeItem(static_cast<u8>(item))) {
         DrawActiveModeHighlight(play, icon, button, tint, alpha);
@@ -260,7 +341,9 @@ static void DrawSamusCButtonItem(va_list args, bool* should) {
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
     CLOSE_DISPS(play->state.gfxCtx);
 
-    if (SamusItems_IsCustom(item)) {
+    if (item == SAMUS_ITEM_MISSILE) {
+        DrawMissileCount(play, button, alpha);
+    } else if (SamusItems_IsMissile(item)) {
         Interface_DrawAmmoCount(play, static_cast<s16>(button), alpha);
     }
     *should = false;
@@ -324,6 +407,25 @@ static bool sDrawingPowerBombCount = false;
             SamusAbilities_IsOn(SamusAbility::PowerBomb));
 }
 
+// The Light Beam fires only charged, so its core sits dim, brightens as it charges and flashes white when it's ready.
+[[nodiscard]] static Color_RGBA8 BeamOnBColor(PlayState* play) {
+    static constexpr f32 LIGHT_IDLE_SHADE = 0.3f;
+    const SamusBeamKind beam = SamusAbilities_GetBeam();
+    const Color_RGBA8 color = SamusPauseUi_BeamColor(beam);
+    if (beam != SamusBeamKind::Light) {
+        return color;
+    }
+    const f32 progress = ArmCannon_GetChargeProgress();
+    if (progress >= 1.0f) {
+        const f32 flash = 0.5f + 0.5f * sinf(play->gameplayFrames * 1.2f);
+        auto whiten = [flash](u8 c) { return static_cast<u8>(c + (255 - c) * flash); };
+        return { whiten(color.r), whiten(color.g), whiten(color.b), color.a };
+    }
+    const f32 shade = LIGHT_IDLE_SHADE + (1.0f - LIGHT_IDLE_SHADE) * progress;
+    return { static_cast<u8>(color.r * shade), static_cast<u8>(color.g * shade), static_cast<u8>(color.b * shade),
+             color.a };
+}
+
 // The sword is the arm cannon, so B shows the selected beam: its core in the beam's color inside the ring.
 static void DrawBeamOnB(PlayState* play, bool* should) {
     const char* ring = SamusItems_Icon(SamusIcon::BeamRing);
@@ -333,7 +435,7 @@ static void DrawBeamOnB(PlayState* play, bool* should) {
         return;
     }
 
-    const Color_RGBA8 color = SamusPauseUi_BeamColor(SamusAbilities_GetBeam());
+    const Color_RGBA8 color = BeamOnBColor(play);
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(OVERLAY_DISP++);
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, color.r, color.g, color.b, play->interfaceCtx.bAlpha);
@@ -384,7 +486,7 @@ static void ReplaceEquipAnimationIcon(va_list args, bool* should) {
 static void ShowMissileCount(va_list args, bool* should) {
     const s16* item = va_arg(args, s16*);
 
-    if (sDrawingPowerBombCount || SamusItems_IsCustom(*item)) {
+    if (sDrawingPowerBombCount || SamusItems_IsMissile(*item)) {
         *should = true;
     }
 }
@@ -393,13 +495,16 @@ static void OverrideMissileCount(va_list args, bool* should) {
     const s16* item = va_arg(args, s16*);
     s16* ammo = va_arg(args, s16*);
 
-    if (sDrawingPowerBombCount) {
+    if (sAmmoCountOverride.has_value()) {
+        *ammo = *sAmmoCountOverride;
+        *should = false;
+    } else if (sDrawingPowerBombCount) {
         *ammo = SamusPowerBombs_GetCount();
         *should = false;
     } else if (*item == SAMUS_ITEM_SUPER_MISSILE) {
         *ammo = SamusMissiles_GetSuperCount();
         *should = false;
-    } else if (SamusItems_IsCustom(*item)) {
+    } else if (SamusItems_IsMissile(*item)) {
         *ammo = SamusMissiles_GetCount();
         *should = false;
     }
@@ -409,7 +514,7 @@ static void ColorFullMissileCount(va_list args, bool* should) {
     const s32 item = va_arg(args, s32);
 
     const bool full = (item == SAMUS_ITEM_SUPER_MISSILE) ? SamusMissiles_IsSuperFull() : SamusMissiles_IsFull();
-    if (sDrawingPowerBombCount ? SamusPowerBombs_IsFull() : (SamusItems_IsCustom(item) && full)) {
+    if (sDrawingPowerBombCount ? SamusPowerBombs_IsFull() : (SamusItems_IsMissile(item) && full)) {
         *should = true;
     }
 }

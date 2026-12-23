@@ -17,7 +17,7 @@ static constexpr uint32_t ALL_ABILITIES = (1u << static_cast<uint32_t>(SamusAbil
 static uint32_t sOwned = ALL_ABILITIES;
 static uint32_t sSwitchedOff = 0;
 static uint32_t sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
-static uint32_t sPrismLens = 0;
+static uint32_t sStanceOnR = 0;
 static SamusSwordPower sSwordPower = SamusSwordPower::None;
 
 [[nodiscard]] static uint32_t Bit(SamusAbility ability) {
@@ -84,12 +84,20 @@ void SamusAbilities_SetBeam(SamusBeamKind beam) {
     sBeam = static_cast<uint32_t>(beam);
 }
 
-bool SamusAbilities_UsesPrismLens() {
-    return (sPrismLens != 0) && CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_MIRROR);
+void SamusAbilities_ToggleBeam(SamusBeamKind beam) {
+    SamusAbilities_SetBeam((SamusAbilities_GetBeam() == beam) ? SamusBeamKind::Power : beam);
 }
 
-void SamusAbilities_TogglePrismLens() {
-    sPrismLens = !SamusAbilities_UsesPrismLens();
+bool SamusAbilities_UsesStanceOnR() {
+    return sStanceOnR != 0;
+}
+
+bool SamusAbilities_UsesPrismLens() {
+    return SamusAbilities_UsesStanceOnR() && CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_MIRROR);
+}
+
+void SamusAbilities_ToggleStanceOnR() {
+    sStanceOnR = !sStanceOnR;
 }
 
 SamusSwordPower SamusAbilities_GetOwnedSwordPower() {
@@ -135,14 +143,14 @@ static void InitAbilities(bool isDebug) {
     sOwned = ALL_ABILITIES;
     sSwitchedOff = 0;
     sBeam = static_cast<uint32_t>(SamusBeamKind::Power);
-    sPrismLens = 0;
+    sStanceOnR = 0;
 }
 
 static void LoadAbilities() {
     SaveManager::Instance->LoadData("owned", sOwned, ALL_ABILITIES);
     SaveManager::Instance->LoadData("switchedOff", sSwitchedOff, 0u);
     SaveManager::Instance->LoadData("beam", sBeam, static_cast<uint32_t>(SamusBeamKind::Power));
-    SaveManager::Instance->LoadData("prismLens", sPrismLens, 0u);
+    SaveManager::Instance->LoadData("prismLens", sStanceOnR, 0u);
     sOwned &= ALL_ABILITIES;
     sSwitchedOff &= ALL_ABILITIES;
 }
@@ -151,7 +159,7 @@ static void SaveAbilities(const SaveContext& saveContext, int sectionID, bool fu
     SaveManager::Instance->SaveData("owned", sOwned);
     SaveManager::Instance->SaveData("switchedOff", sSwitchedOff);
     SaveManager::Instance->SaveData("beam", sBeam);
-    SaveManager::Instance->SaveData("prismLens", sPrismLens);
+    SaveManager::Instance->SaveData("prismLens", sStanceOnR);
 }
 
 static void RegisterAbilitiesSave() {

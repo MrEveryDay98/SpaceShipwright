@@ -42,12 +42,16 @@
 #define PLAYABLE_SAMUS_IVAN_MATERIAL_PATH "objects/object_ivan/mat_gIvanDL_ivan1_layerOpaque"
 #define PLAYABLE_SAMUS_IVAN_TEXTURE_PATH "objects/object_ivan/Ivan1"
 #define PLAYABLE_SAMUS_MORPH_BALL_DL_PATH "objects/object_morphball/gMorphBallDL"
+#define PLAYABLE_SAMUS_GRAVITY_MORPH_BALL_DL_PATH "object_morphballgrav/gSamusGravBallSkel_gSamusBall_mesh_layer_Opaque"
 #define PLAYABLE_SAMUS_ENERGY_DL_PATH "objects/object_healthpickup/gHealthPickupDL"
+#define PLAYABLE_SAMUS_SHADOW_VISOR_DL_PATH "objects/object_shadowvisor/gShadowVisorDL"
 #define PLAYABLE_SAMUS_ENERGY_SHELL_MATERIAL_PATH "objects/object_healthpickup/mat_gHealthPickupDL_health_layerOpaque"
 
 struct SkelAnime;
 
 [[nodiscard]] bool PlayableSamus_UsesSamusSkeleton(const SkelAnime& skelAnime);
 [[nodiscard]] bool PlayableSamus_IsSamusSkeleton(const void* skeleton);
+// Whether her head was drawn this frame (it isn't in first person).
+[[nodiscard]] bool PlayableSamus_IsHeadDrawn();
 // Falls back to the base suit when the tunic's suit isn't in the mod archive.
 [[nodiscard]] const char* PlayableSamus_GetAdultSkeletonPath(int tunic);

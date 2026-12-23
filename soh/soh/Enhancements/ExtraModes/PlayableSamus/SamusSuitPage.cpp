@@ -71,7 +71,7 @@ enum class SlotKind : u8 {
     BeamPower,
     Suit,
     Parry,
-    PrismLens,
+    Stance,
     Ability,
     Upgrade,
     Absorbed,
@@ -129,15 +129,16 @@ static const std::array<AbilitySwitch, 7> ABILITIES = { {
              ABSORBED_TOP - (index / ABSORBED_COLUMNS) * ABSORBED_PITCH, ABSORBED_CELL_SIZE };
 }
 
-// The Prism Lens sits beside the parry, as the other half of a one-or-the-other choice for R.
-static constexpr Slot PRISM_LENS_SLOT = { SlotKind::PrismLens, 0, ENTRY_LEFT + UPGRADE_PITCH, PARRY_TOP, ENTRY_SIZE };
+// R's stance (the crouch, or the Prism Lens) sits beside the parry, as the other half of a one-or-the-other choice for
+// R.
+static constexpr Slot STANCE_SLOT = { SlotKind::Stance, 0, ENTRY_LEFT + UPGRADE_PITCH, PARRY_TOP, ENTRY_SIZE };
 
 // Beam power comes first: it is always owned, so the cursor can always rest there.
 static constexpr std::array<Slot, 27> SLOTS = { {
     EntrySlot(SlotKind::BeamPower, BEAM_POWER_TOP),
     EntrySlot(SlotKind::Suit, SUIT_TOP),
     EntrySlot(SlotKind::Parry, PARRY_TOP),
-    PRISM_LENS_SLOT,
+    STANCE_SLOT,
     AbilitySlot(0),
     AbilitySlot(1),
     AbilitySlot(2),
@@ -196,10 +197,20 @@ static size_t sCursor = 0;
     return CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_MIRROR);
 }
 
+[[nodiscard]] static bool OwnsAnyShield() {
+    return CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_DEKU) ||
+           CHECK_OWNED_EQUIP(EQUIP_TYPE_SHIELD, EQUIP_INV_SHIELD_HYLIAN) || OwnsPrismLens();
+}
+
+// R's stance: a crouch, which the Mirror Shield turns into the Prism Lens.
+[[nodiscard]] static const char* StanceName() {
+    return OwnsPrismLens() ? "Prism Lens" : "Crouch";
+}
+
 // The label beside the pair names what R does; the plate says how to switch.
-[[nodiscard]] static std::string ModeDetail(bool lens) {
-    const char* name = lens ? "Prism Lens" : "Parry";
-    return ((SamusAbilities_UsesPrismLens() == lens) ? std::string("R: ") : std::string("A to switch R to ")) + name;
+[[nodiscard]] static std::string ModeDetail(bool stance) {
+    const char* name = stance ? StanceName() : "Parry";
+    return ((SamusAbilities_UsesStanceOnR() == stance) ? std::string("R: ") : std::string("A to switch R to ")) + name;
 }
 
 // Any shield gives the parry. Without the user's parry icon, the best shield other than the Mirror Shield stands in.
@@ -211,26 +222,23 @@ static size_t sCursor = 0;
         }
         const char* icon = SamusItems_IsIconInstalled(SamusIcon::Parry) ? SamusItems_Icon(SamusIcon::Parry)
                                                                         : ItemIcon(ITEM_SHIELD_DEKU + shield);
-        if (!OwnsPrismLens()) {
-            return { true, icon, "Parry Ability" };
-        }
-        const bool lens = SamusAbilities_UsesPrismLens();
-        return { true, icon, lens ? "Prism Lens" : "Parry", lens, ModeDetail(false) };
+        const bool stance = SamusAbilities_UsesStanceOnR();
+        return { true, icon, stance ? StanceName() : "Parry", stance, ModeDetail(false) };
     }
     return {};
 }
 
-[[nodiscard]] static SlotInfo PrismLensInfo() {
-    if (!OwnsPrismLens()) {
+[[nodiscard]] static SlotInfo StanceInfo() {
+    if (!OwnsAnyShield()) {
         return {};
     }
-    return { true, SamusItems_Icon(SamusIcon::PrismLens), "Prism Lens", !SamusAbilities_UsesPrismLens(),
-             ModeDetail(true) };
+    const char* icon = SamusItems_Icon(OwnsPrismLens() ? SamusIcon::PrismLens : SamusIcon::Crouch);
+    return { true, icon, StanceName(), !SamusAbilities_UsesStanceOnR(), ModeDetail(true) };
 }
 
 [[nodiscard]] static bool IsSelectedMode(SlotKind kind) {
-    return OwnsPrismLens() && (((kind == SlotKind::Parry) && !SamusAbilities_UsesPrismLens()) ||
-                               ((kind == SlotKind::PrismLens) && SamusAbilities_UsesPrismLens()));
+    return OwnsAnyShield() && (((kind == SlotKind::Parry) && !SamusAbilities_UsesStanceOnR()) ||
+                               ((kind == SlotKind::Stance) && SamusAbilities_UsesStanceOnR()));
 }
 
 [[nodiscard]] static SlotInfo AbilityInfo(s32 index) {
@@ -314,8 +322,8 @@ static size_t sCursor = 0;
             return SuitInfo();
         case SlotKind::Parry:
             return ParryInfo();
-        case SlotKind::PrismLens:
-            return PrismLensInfo();
+        case SlotKind::Stance:
+            return StanceInfo();
         case SlotKind::Ability:
             return AbilityInfo(slot.index);
         case SlotKind::Upgrade:
@@ -364,9 +372,9 @@ static void UpdateInput(PlayState* play) {
     if (!CHECK_BTN_ALL(play->state.input[0].press.button, BTN_A)) {
         return;
     }
-    if ((slot.kind == SlotKind::Parry) || (slot.kind == SlotKind::PrismLens)) {
-        if (OwnsPrismLens() && !IsSelectedMode(slot.kind)) {
-            SamusAbilities_TogglePrismLens();
+    if ((slot.kind == SlotKind::Parry) || (slot.kind == SlotKind::Stance)) {
+        if (OwnsAnyShield() && !IsSelectedMode(slot.kind)) {
+            SamusAbilities_ToggleStanceOnR();
             SamusPauseUi_PlaySfx(NA_SE_SY_DECIDE);
         }
         return;
@@ -402,7 +410,7 @@ static void DrawBackdrop(PlayState* play, const std::array<SlotInfo, SLOTS.size(
         if (!HasLabel(slot.kind) || !infos[i].owned) {
             continue;
         }
-        const Slot& rightmost = ((slot.kind == SlotKind::Parry) && OwnsPrismLens()) ? PRISM_LENS_SLOT : slot;
+        const Slot& rightmost = (slot.kind == SlotKind::Parry) ? STANCE_SLOT : slot;
         const f32 left = rightmost.left + rightmost.size + ENTRY_LABEL_GAP;
         SamusPauseUi_DrawLabel(play, infos[i].name, static_cast<s16>(left + SamusPauseUi_LabelWidth(infos[i].name) / 2),
                                static_cast<s16>(slot.top) - ENTRY_LABEL_DROP, ENTRY_LABEL_COLOR.r, ENTRY_LABEL_COLOR.g,

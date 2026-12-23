@@ -17,32 +17,38 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-// The Mirror Shield becomes the Prism Lens in Samus's arm cannon. While it's up she stands in the vanilla shield stance
-// with the cannon raised, and the shield's matrix and collider move to the cannon tip, facing down the barrel.
-// Sunlight, Twinrova's blasts and Anubis's fire all read that matrix, so they meet the lens and leave the way the
-// cannon points.
+// R's stance: she stands in the vanilla shield stance with the cannon raised, aiming it with the stick. Crouched, she
+// holds no shield, so nothing is blocked. With the Mirror Shield it becomes the Prism Lens in her arm cannon: the
+// shield's matrix and collider move to the cannon tip, facing down the barrel. Sunlight, Twinrova's blasts and Anubis's
+// fire all read that matrix, so they meet the lens and leave the way the cannon points.
 static constexpr f32 LENS_HALF_SIZE = 15.0f;
 static constexpr f32 AIM_YAW_RANGE_SCALE = 1.5f;
 static constexpr f32 AIM_PITCH_RANGE_SCALE = 2.0f;
 
-bool SamusPrismLens_IsRaised() {
+static bool sCrouchShieldOff = false;
+
+bool SamusPrismLens_IsStanceRaised() {
     if (gPlayState == nullptr) {
         return false;
     }
     const Player* player = GET_PLAYER(gPlayState);
-    return SamusParry_IsMirrorRaised() && (player->stateFlags1 & PLAYER_STATE1_SHIELDING) &&
+    return SamusParry_IsStanceRaised() && (player->stateFlags1 & PLAYER_STATE1_SHIELDING) &&
            PlayableSamus_UsesSamusSkeleton(player->skelAnime);
 }
 
+bool SamusPrismLens_IsRaised() {
+    return SamusPrismLens_IsStanceRaised() && SamusParry_IsMirrorRaised();
+}
+
 static void RaiseCannon() {
-    if (SamusPrismLens_IsRaised()) {
+    if (SamusPrismLens_IsStanceRaised()) {
         ArmCannon_ApplyAimPose(GET_PLAYER(gPlayState));
     }
 }
 
 // The stick tilts the shield in the vanilla stance; the lens turns further, so light reaches higher targets.
 static void WidenAim(float* yawInput, float* pitchInput) {
-    if (SamusPrismLens_IsRaised()) {
+    if (SamusPrismLens_IsStanceRaised()) {
         *yawInput *= AIM_YAW_RANGE_SCALE;
         *pitchInput *= AIM_PITCH_RANGE_SCALE;
     }
@@ -62,13 +68,33 @@ static void WidenAim(float* yawInput, float* pitchInput) {
              pos.z + (side.z * sideScale) + (up.z * upScale) };
 }
 
+// The draw registered the crouch's shield collider; switched off, its hits reach her instead.
+static void SetCrouchShieldOff(Player& player, bool off) {
+    if (off == sCrouchShieldOff) {
+        return;
+    }
+    ColliderQuad& quad = player.shieldQuad;
+    if (off) {
+        quad.base.atFlags &= ~AT_ON;
+        quad.base.acFlags &= ~AC_ON;
+    } else {
+        quad.base.atFlags |= AT_ON;
+        quad.base.acFlags |= AC_ON;
+    }
+    sCrouchShieldOff = off;
+}
+
 // Runs after the player is drawn, once the vanilla shield has set its matrix and collider from the hand.
 static void PlaceLensOnCannon(void* actorPtr) {
     Actor& actor = *static_cast<Actor*>(actorPtr);
-    if ((actor.id != ACTOR_PLAYER) || !SamusPrismLens_IsRaised()) {
+    if (actor.id != ACTOR_PLAYER) {
         return;
     }
     Player& player = reinterpret_cast<Player&>(actor);
+    SetCrouchShieldOff(player, SamusPrismLens_IsStanceRaised() && !SamusParry_IsMirrorRaised());
+    if (!SamusPrismLens_IsRaised()) {
+        return;
+    }
     const Vec3f& hand = player.bodyPartsPos[PLAYER_BODYPART_R_HAND];
     const Vec3f& forearm = player.bodyPartsPos[PLAYER_BODYPART_R_FOREARM];
     const Vec3f aim = Normalize({ hand.x - forearm.x, hand.y - forearm.y, hand.z - forearm.z });
@@ -111,6 +137,7 @@ static void PlaceLensOnCannon(void* actorPtr) {
 }
 
 static void RegisterSamusPrismLens() {
+    sCrouchShieldOff = false;
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, RaiseCannon);
     COND_HOOK(OnPlayerShieldControl, CVAR_PLAYABLE_SAMUS_VALUE, WidenAim);
     COND_HOOK(OnActorDraw, CVAR_PLAYABLE_SAMUS_VALUE, PlaceLensOnCannon);

@@ -31,10 +31,21 @@ struct OrbColors {
 static constexpr OrbColors GOLD_ORB = { { 255, 255, 220 }, { 255, 140, 0 }, { 255, 230, 60 } };
 static constexpr OrbColors MASTER_SWORD_ORB = { { 255, 230, 190 }, { 255, 80, 0 }, { 255, 130, 20 } };
 static constexpr OrbColors BIG_SWORD_ORB = { { 230, 255, 220 }, { 30, 200, 40 }, { 90, 255, 90 } };
+static constexpr OrbColors ICE_ORB = { { 235, 250, 255 }, { 60, 140, 255 }, { 120, 210, 255 } };
+static constexpr OrbColors FIRE_ORB = { { 255, 235, 170 }, { 255, 50, 0 }, { 255, 120, 20 } };
+static constexpr OrbColors LIGHT_ORB = { { 255, 255, 240 }, { 230, 200, 80 }, { 255, 245, 160 } };
 
+// The orb takes the colors of the shot the charge will fire.
 [[nodiscard]] static const OrbColors& GetOrbColors() {
-    if (SamusAbilities_GetBeam() != SamusBeamKind::Power) {
-        return GOLD_ORB;
+    switch (ArmCannon_GetChargedShotBeam()) {
+        case SamusBeamKind::Ice:
+            return ICE_ORB;
+        case SamusBeamKind::Fire:
+            return FIRE_ORB;
+        case SamusBeamKind::Light:
+            return LIGHT_ORB;
+        default:
+            break;
     }
     switch (SamusAbilities_GetSwordPower()) {
         case SamusSwordPower::MasterSword:

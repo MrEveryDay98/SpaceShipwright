@@ -166,6 +166,12 @@ static void OverrideFirstPersonLimb(const Player& player, s32 limbIndex, Gfx** d
     *dList = (aiming && cannonArm) ? GetSamusLimbDL(player.skelAnime, limbIndex) : nullptr;
 }
 
+static bool sHeadDrawn = false;
+
+bool PlayableSamus_IsHeadDrawn() {
+    return sHeadDrawn;
+}
+
 static void OverrideGameplayLimb(va_list args) {
     const s32 limbIndex = va_arg(args, s32);
     Gfx** dList = va_arg(args, Gfx**);
@@ -190,6 +196,9 @@ static void OverrideGameplayLimb(va_list args) {
         if ((limbIndex == PLAYER_LIMB_L_HAND) && HoldsOcarina(*player)) {
             *dList = TurnPalmToHelmet(play, *dList);
         }
+    }
+    if (limbIndex == PLAYER_LIMB_HEAD) {
+        sHeadDrawn = *dList != nullptr;
     }
 }
 

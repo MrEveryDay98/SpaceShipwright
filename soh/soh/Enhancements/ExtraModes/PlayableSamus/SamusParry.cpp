@@ -61,8 +61,9 @@ static s16 sShieldFrames = 0;
 static bool sShieldOverridden = false;
 static u8 sSavedShield = PLAYER_SHIELD_NONE;
 static bool sWindowOpen = false;
-static bool sMirrorRaised = false;
-static u8 sMirrorSavedShield = PLAYER_SHIELD_NONE;
+static bool sStanceRaised = false;
+static bool sStanceIsLens = false;
+static u8 sStanceSavedShield = PLAYER_SHIELD_NONE;
 static std::array<Vec3s, PLAYER_LIMB_BUF_COUNT> sNextKeyframe;
 
 bool SamusParry_IsActive() {
@@ -73,8 +74,12 @@ bool SamusParry_IsWindowOpen() {
     return sWindowOpen;
 }
 
+bool SamusParry_IsStanceRaised() {
+    return sStanceRaised;
+}
+
 bool SamusParry_IsMirrorRaised() {
-    return sMirrorRaised;
+    return sStanceRaised && sStanceIsLens;
 }
 
 [[nodiscard]] static bool OwnsParryShield() {
@@ -124,22 +129,25 @@ static void LowerParryShield(Player& player) {
     }
 }
 
-[[nodiscard]] static bool CanRaiseMirror(const Player& player) {
-    return SamusAbilities_UsesPrismLens() && !MorphBall_IsActive() && (player.heldActor == nullptr);
+[[nodiscard]] static bool CanRaiseStance(const Player& player) {
+    return SamusAbilities_UsesStanceOnR() && OwnsParryShield() && !MorphBall_IsActive() &&
+           (player.heldActor == nullptr);
 }
 
-static void RaiseMirror(Player& player) {
+// The vanilla stance needs a shield to hold; the crouch holds one whose collider SamusPrismLens switches off.
+static void RaiseStance(Player& player) {
     sShieldFrames = 0;
     LowerParryShield(player);
-    sMirrorSavedShield = player.currentShield;
-    player.currentShield = PLAYER_SHIELD_MIRROR;
-    sMirrorRaised = true;
+    sStanceSavedShield = player.currentShield;
+    sStanceIsLens = SamusAbilities_UsesPrismLens();
+    player.currentShield = sStanceIsLens ? PLAYER_SHIELD_MIRROR : PLAYER_SHIELD_DEKU;
+    sStanceRaised = true;
 }
 
-static void LowerMirror(Player& player) {
-    if (sMirrorRaised) {
-        player.currentShield = sMirrorSavedShield;
-        sMirrorRaised = false;
+static void LowerStance(Player& player) {
+    if (sStanceRaised) {
+        player.currentShield = sStanceSavedShield;
+        sStanceRaised = false;
     }
 }
 
@@ -270,7 +278,7 @@ static void UpdateParry(va_list args, bool* should) {
         sShieldFrames = 0;
         sWindowOpen = false;
         LowerParryShield(player);
-        LowerMirror(player);
+        LowerStance(player);
         return;
     }
 
@@ -279,8 +287,8 @@ static void UpdateParry(va_list args, bool* should) {
 
     HandleParriedHit(player, play);
 
-    if (sMirrorRaised && (!shieldHeld || !CanRaiseMirror(player))) {
-        LowerMirror(player);
+    if (sStanceRaised && (!shieldHeld || !CanRaiseStance(player))) {
+        LowerStance(player);
     }
 
     if (SamusParry_IsActive() && MustStopParry(player, play)) {
@@ -297,16 +305,16 @@ static void UpdateParry(va_list args, bool* should) {
         if (StepParry(player, play)) {
             *should = false;
         }
-    } else if (CanRaiseMirror(player)) {
-        if (shieldHeld && !sMirrorRaised) {
-            RaiseMirror(player);
+    } else if (CanRaiseStance(player)) {
+        if (shieldHeld && !sStanceRaised) {
+            RaiseStance(player);
         }
     } else if (parryPressed && CanParry(player, play)) {
         StartParry(player, play);
         *should = false;
     }
 
-    if (!sMirrorRaised) {
+    if (!sStanceRaised) {
         input.cur.button &= static_cast<u16>(~BTN_R);
         input.press.button &= static_cast<u16>(~BTN_R);
     }
@@ -320,7 +328,7 @@ static void ResetParry() {
     sShieldFrames = 0;
     sShieldOverridden = false;
     sWindowOpen = false;
-    sMirrorRaised = false;
+    sStanceRaised = false;
 }
 
 static void RegisterSamusParry() {
@@ -332,7 +340,7 @@ static void RegisterSamusParry() {
         }
     });
     COND_VB_SHOULD(VB_MIRRAY_REFLECT_OFF_SHIELD, CVAR_PLAYABLE_SAMUS_VALUE, {
-        if (PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime) && !sMirrorRaised) {
+        if (PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime) && !SamusParry_IsMirrorRaised()) {
             *should = false;
         }
     });

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAbilities.h"
+
 extern "C" {
 #include "z64math.h"
 #include <libultraship/color.h>
@@ -14,6 +16,8 @@ enum class ArmCannonMissileMode : u8 {
 };
 
 [[nodiscard]] bool ArmCannon_IsCharging();
+// The beam whose charged shot a full charge fires: the selected one, or the Power Beam's when it lacks its spell.
+[[nodiscard]] SamusBeamKind ArmCannon_GetChargedShotBeam();
 [[nodiscard]] f32 ArmCannon_GetChargeProgress();
 [[nodiscard]] Vec3f ArmCannon_GetCannonTip(const Player& player);
 // None while the cannon fires beams or can't fire at all.

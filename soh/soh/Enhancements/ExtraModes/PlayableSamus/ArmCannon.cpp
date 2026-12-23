@@ -39,6 +39,8 @@ static constexpr u8 CHARGE_ORB_DELAY_FRAMES = 8;
 static constexpr u8 CHARGE_FULL_FRAMES = 40;
 static constexpr s16 CHARGE_MAGIC_COST = 8;
 static constexpr s16 LIGHT_BEAM_MAGIC_COST = 8;
+// Every Light Beam shot is a short charge, so it can't be fired as fast as B is pressed.
+static constexpr u8 LIGHT_CHARGE_FRAMES = 20;
 static constexpr u8 MAGIC_STALL_FRAMES = 3;
 static constexpr f32 CANNON_TIP_OFFSET = 12.0f;
 static constexpr f32 AIM_DISTANCE = 3000.0f;
@@ -98,6 +100,14 @@ static u8 sBeamPoseCopyMap[PLAYER_LIMB_MAX] = {
     false  // PLAYER_LIMB_TORSO
 };
 
+[[nodiscard]] static bool LightBeamSelected() {
+    return SamusAbilities_GetBeam() == SamusBeamKind::Light;
+}
+
+[[nodiscard]] static u8 FullChargeFrames() {
+    return LightBeamSelected() ? LIGHT_CHARGE_FRAMES : CHARGE_FULL_FRAMES;
+}
+
 bool ArmCannon_IsCharging() {
     return sChargeFrames >= CHARGE_ORB_DELAY_FRAMES;
 }
@@ -106,8 +116,9 @@ f32 ArmCannon_GetChargeProgress() {
     if (!ArmCannon_IsCharging()) {
         return 0.0f;
     }
-    return static_cast<f32>(sChargeFrames - CHARGE_ORB_DELAY_FRAMES) /
-           static_cast<f32>(CHARGE_FULL_FRAMES - CHARGE_ORB_DELAY_FRAMES);
+    return std::min(static_cast<f32>(sChargeFrames - CHARGE_ORB_DELAY_FRAMES) /
+                        static_cast<f32>(FullChargeFrames() - CHARGE_ORB_DELAY_FRAMES),
+                    1.0f);
 }
 
 Vec3f ArmCannon_GetCannonTip(const Player& player) {
@@ -200,7 +211,7 @@ bool ArmCannon_IsCannonOnB() {
 [[nodiscard]] static bool CanFireBeam(Player* player) {
     return !(player->stateFlags1 & BEAM_BLOCKING_STATE1) && !(player->stateFlags2 & PLAYER_STATE2_CRAWLING) &&
            ((player->unk_6AD != 2) || ArmCannon_IsRidingAim(*player)) && !Player_InBlockingCsMode(gPlayState, player) &&
-           !MorphBall_IsActive() && !SamusParry_IsActive() && !SamusPrismLens_IsRaised() && !SamusDinsFire_IsActive();
+           !MorphBall_IsActive() && !SamusParry_IsActive() && !SamusDinsFire_IsActive();
 }
 
 // A randomizer seed may hand out the sword late, so missiles fire without one there; the beam still waits for it.
@@ -248,6 +259,12 @@ static void FireShot(Player* player, SamusShotType type) {
                 (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_ON_HORSE))) {
         pitch = Math_Vec3f_Pitch(&origin, &player->focusActor->focus.pos);
         yaw = Math_Vec3f_Yaw(&origin, &player->focusActor->focus.pos);
+    } else if (SamusPrismLens_IsStanceRaised()) {
+        // In R's stance the stick aims the cannon, and the shot leaves down its barrel.
+        Vec3f forearm = player->bodyPartsPos[PLAYER_BODYPART_R_FOREARM];
+        Vec3f hand = player->bodyPartsPos[PLAYER_BODYPART_R_HAND];
+        pitch = Math_Vec3f_Pitch(&forearm, &hand);
+        yaw = Math_Vec3f_Yaw(&forearm, &hand);
     }
 
     if (Actor_Spawn(&gPlayState->actorCtx, gPlayState, SamusBeam_GetActorId(), origin.x, origin.y, origin.z, pitch, yaw,
@@ -325,6 +342,19 @@ static void RequestShot(Player* player, SamusShotType type, bool armRaised) {
     }
 }
 
+SamusBeamKind ArmCannon_GetChargedShotBeam() {
+    switch (BeamShot(true)) {
+        case SAMUS_SHOT_CHARGED_ICE_BEAM:
+            return SamusBeamKind::Ice;
+        case SAMUS_SHOT_CHARGED_FIRE_BEAM:
+            return SamusBeamKind::Fire;
+        case SAMUS_SHOT_LIGHT_BEAM:
+            return SamusBeamKind::Light;
+        default:
+            return SamusBeamKind::Power;
+    }
+}
+
 bool ArmCannon_SpendMagic(s16 cost) {
     if (!gSaveContext.isMagicAcquired) {
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
@@ -337,6 +367,26 @@ bool ArmCannon_SpendMagic(s16 cost) {
     return true;
 }
 
+[[nodiscard]] static bool CanAffordCharge() {
+    return (gSaveContext.magicState == MAGIC_STATE_IDLE) && (gSaveContext.magic >= CHARGE_MAGIC_COST);
+}
+
+// A Light Beam let go before it's charged sputters out of the cannon.
+static void FizzleLightBeam(Player* player) {
+    static constexpr s32 FIZZLE_SPARKS = 6;
+    Vec3f tip = ArmCannon_GetCannonTip(*player);
+    Vec3f accel = { 0.0f, -0.3f, 0.0f };
+    Color_RGBA8 primColor = { 255, 255, 220, 255 };
+    Color_RGBA8 envColor = { 255, 200, 60, 255 };
+    for (s32 i = 0; i < FIZZLE_SPARKS; i++) {
+        Vec3f velocity = { Rand_CenteredFloat(3.0f), Rand_ZeroFloat(2.0f), Rand_CenteredFloat(3.0f) };
+        EffectSsKiraKira_SpawnDispersed(gPlayState, &tip, &velocity, &accel, &primColor, &envColor, 800, 8);
+    }
+    if (!SamusAudio_Play(SamusSfx::DudShot)) {
+        Audio_PlayActorSound2(&player->actor, NA_SE_IT_SHIELD_REFLECT_SW);
+    }
+}
+
 static void PressFire(Player* player, bool armRaised) {
     // The archery games' targets take arrows, which the plain beam counts as.
     if (InArcheryGame()) {
@@ -347,12 +397,12 @@ static void PressFire(Player* player, bool armRaised) {
         return;
     }
     if (sMode == CannonMode::Beam) {
-        const SamusShotType shot = BeamShot(false);
-        if ((shot == SAMUS_SHOT_LIGHT_BEAM) && !ArmCannon_SpendMagic(LIGHT_BEAM_MAGIC_COST)) {
-            sBeamCooldown = BEAM_COOLDOWN_FRAMES;
-            return;
+        // The Light Beam fires when its charge is released.
+        if (!LightBeamSelected()) {
+            RequestShot(player, BeamShot(false), armRaised);
+        } else if (!CanAffordCharge()) {
+            Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
         }
-        RequestShot(player, shot, armRaised);
         return;
     }
 
@@ -371,7 +421,7 @@ static void ReleaseCharge(Player* player, bool armRaised) {
         sBeamPoseTimer = 0;
         return;
     }
-    if (ArmCannon_SpendMagic(CHARGE_MAGIC_COST)) {
+    if (ArmCannon_SpendMagic((shot == SAMUS_SHOT_LIGHT_BEAM) ? LIGHT_BEAM_MAGIC_COST : CHARGE_MAGIC_COST)) {
         RequestShot(player, shot, armRaised);
     }
 }
@@ -384,22 +434,26 @@ static void ResetCharge(Player* player) {
     sChargeFrames = 0;
 }
 
-[[nodiscard]] static bool CanAffordCharge() {
-    return (gSaveContext.magicState == MAGIC_STATE_IDLE) && (gSaveContext.magic >= CHARGE_MAGIC_COST);
-}
-
 static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
-    if ((sMode != CannonMode::Beam) || !SamusAbilities_IsOn(SamusAbility::ChargeBeam) ||
-        (SamusAbilities_GetBeam() == SamusBeamKind::Light) || !CHECK_BTN_ALL(input.cur.button, BTN_B) ||
-        !CanAffordCharge()) {
-        if (sChargeFrames >= CHARGE_FULL_FRAMES) {
+    // The Light Beam charges without the Charge Beam.
+    if ((sMode != CannonMode::Beam) || (!SamusAbilities_IsOn(SamusAbility::ChargeBeam) && !LightBeamSelected()) ||
+        !CHECK_BTN_ALL(input.cur.button, BTN_B) || !CanAffordCharge()) {
+        // A charge let go early fires the beam's normal shot, once the orb shows (a tap already fired one on press).
+        const bool released = !CHECK_BTN_ALL(input.cur.button, BTN_B);
+        if (sChargeFrames >= FullChargeFrames()) {
             ReleaseCharge(player, armRaised);
+        } else if ((sMode == CannonMode::Beam) && (sChargeFrames != 0)) {
+            if (LightBeamSelected()) {
+                FizzleLightBeam(player);
+            } else if (released && ArmCannon_IsCharging()) {
+                RequestShot(player, BeamShot(false), armRaised);
+            }
         }
         ResetCharge(player);
         return;
     }
 
-    sChargeFrames = std::min<u8>(sChargeFrames + 1, CHARGE_FULL_FRAMES);
+    sChargeFrames = std::min<u8>(sChargeFrames + 1, FullChargeFrames());
     if (!ArmCannon_IsCharging()) {
         return;
     }
@@ -411,7 +465,7 @@ static void UpdateCharge(Player* player, const Input& input, bool armRaised) {
     }
 
     if (!SamusAudio_SustainLoop(SamusLoop::Charge, SamusSfx::ChargeStart, SamusSfx::ChargeLoop)) {
-        func_800F4254(&player->actor.projectedPos, (sChargeFrames >= CHARGE_FULL_FRAMES) ? 2 : 1);
+        func_800F4254(&player->actor.projectedPos, (sChargeFrames >= FullChargeFrames()) ? 2 : 1);
     }
     sBeamPoseTimer = BEAM_POSE_FRAMES;
 }
@@ -474,10 +528,32 @@ static void ToggleMode(CannonMode mode) {
     }
 }
 
-static void UseMissileItem(va_list args, bool* should) {
+// Pressing a beam's C button switches B to that beam, or back to the Power Beam if it's already firing it. In missile
+// mode it goes back to firing that beam.
+static void SelectBeam(SamusBeamKind beam) {
+    if (!SamusAbilities_OwnsBeam(beam)) {
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return;
+    }
+    if (sMode == CannonMode::Beam) {
+        SamusAbilities_ToggleBeam(beam);
+    } else {
+        SamusAbilities_SetBeam(beam);
+    }
+    sMode = CannonMode::Beam;
+    sModeFlashFrames = 0;
+    ResetCharge(GET_PLAYER(gPlayState));
+    Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_DOWN, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+}
+
+static void UseCannonItem(va_list args, bool* should) {
     const s32 item = va_arg(args, s32);
 
-    if (item == SAMUS_ITEM_MISSILE) {
+    if (const std::optional<SamusBeamKind> beam = SamusItems_Beam(item)) {
+        SelectBeam(*beam);
+        *should = false;
+    } else if (item == SAMUS_ITEM_MISSILE) {
         ToggleMode(CannonMode::Missile);
         *should = false;
     } else if (item == SAMUS_ITEM_SUPER_MISSILE) {
@@ -644,7 +720,7 @@ static void UpdateArmCannon() {
     }
     sCannonReady = true;
 
-    const bool armRaised = sBeamPoseTimer != 0;
+    const bool armRaised = (sBeamPoseTimer != 0) || SamusPrismLens_IsStanceRaised();
 
     if ((sMode != CannonMode::Beam) && !IsOnCButton(ModeItem(sMode))) {
         sMode = CannonMode::Beam;
@@ -723,7 +799,7 @@ static void RegisterArmCannon() {
     });
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
     COND_VB_SHOULD(VB_OVERRIDE_BUTTON_ITEM_USED, CVAR_PLAYABLE_SAMUS_VALUE, { SwingStickWithB(args); });
-    COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseMissileItem(args, should); });
+    COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseCannonItem(args, should); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterArmCannon, { CVAR_PLAYABLE_SAMUS_NAME });
