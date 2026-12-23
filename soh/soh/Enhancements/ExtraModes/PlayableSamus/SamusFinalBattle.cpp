@@ -13,6 +13,7 @@
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/ArmCannon.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnding.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFinalBattle.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusScreenMelt.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
@@ -29,7 +30,6 @@ extern "C" {
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "src/overlays/actors/ovl_Boss_Ganon2/z_boss_ganon2.h"
 extern PlayState* gPlayState;
-extern GameState* gGameState;
 void BossGanon2_SetObjectSegment(BossGanon2* ganon, PlayState* play, s32 objectId, u8 setRSPSegment);
 int16_t OTRGetRectDimensionFromLeftEdge(float v);
 int16_t OTRGetRectDimensionFromRightEdge(float v);
@@ -72,10 +72,11 @@ static constexpr s16 BLACK_HOLD_FRAMES = 20;
 // Time to close the menu after asking for the demo.
 static constexpr s16 DEMO_DELAY_FRAMES = 40;
 
+// Shown instead of her ending when its assets aren't installed.
 static constexpr u16 ENDING_PLACEHOLDER_TEXT_ID = 0x7E02;
 static constexpr const char* ENDING_PLACEHOLDER_TEXT = "%gEnding placeholder: Samus's escape from VRECS plays here.";
 
-enum class EndingStage { None, DemoWait, Melting, Black, Placeholder };
+enum class EndingStage { None, DemoWait, Melting, Black, Leaving, Placeholder };
 
 struct Ending {
     EndingStage stage = EndingStage::None;
@@ -395,9 +396,7 @@ static void FreezeWorld(void* actor, bool* result) {
 static void ReturnToTitle() {
     sEnding = Ending{};
     SamusScreenMelt_Stop();
-    SET_NEXT_GAMESTATE(gGameState, TitleSetup_Init, GameState);
-    gGameState->running = false;
-    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnExitGame>(gSaveContext.fileNum);
+    SamusEnding_ReturnToTitle();
 }
 
 static void UpdateEnding() {
@@ -420,6 +419,10 @@ static void UpdateEnding() {
             if ((--sEnding.timer <= 0) && sEnding.demo) {
                 sEnding = Ending{};
                 SamusScreenMelt_Stop();
+            } else if ((sEnding.timer <= 0) && SamusEnding_CanStart()) {
+                // The screen stays black until her ship's scene loads.
+                sEnding.stage = EndingStage::Leaving;
+                SamusEnding_Start();
             } else if (sEnding.timer <= 0) {
                 sEnding.stage = EndingStage::Placeholder;
                 Message_StartTextbox(gPlayState, ENDING_PLACEHOLDER_TEXT_ID, nullptr);

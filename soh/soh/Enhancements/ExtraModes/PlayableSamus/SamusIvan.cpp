@@ -14,6 +14,7 @@
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusAudio.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusIvan.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusReflection.h"
+#include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipInit.hpp"
@@ -355,6 +356,13 @@ std::optional<bool> SamusIvan_ReplaceSfx(u16 sfxId, const Vec3f* pos) {
         default:
             return std::nullopt;
     }
+}
+
+void SamusIvan_LoadSpeech(const std::string& text) {
+    CustomMessage msg("%c" + text, TEXTBOX_TYPE_BLACK, TEXTBOX_POS_TOP);
+    msg.AutoFormat();
+    msg.Replace(CustomMessage::WAIT_FOR_INPUT(), CustomMessage::WAIT_FOR_INPUT() + CustomMessage::COLOR(QM_LBLUE));
+    msg.LoadIntoFont();
 }
 
 [[nodiscard]] static f32 Lerp(f32 from, f32 to, f32 t) {

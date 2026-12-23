@@ -4,6 +4,7 @@
 #include "soh/Enhancements/AdultMasks.h"
 #include "soh/Enhancements/BunnyHood.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusEnding.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusFinalBattle.h"
 #include "soh/Enhancements/ExtraModes/PlayableSamus/SamusSfxSetup.h"
 #include "soh/Enhancements/Difficulty/EnemyTuningTable.h"
@@ -2202,6 +2203,16 @@ void SohMenu::AddMenuEnhancements() {
         .Callback([](WidgetInfo& info) { SamusFinalBattle_DemoMelt(); })
         .Options(ButtonOptions().Tooltip("Debug: two seconds after you press it, the screen melts away in green as it "
                                          "does when Samus deals Ganon the final blow, then the game resumes."));
+    AddWidget(path, "Demo Ending", WIDGET_BUTTON)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVAR_PLAYABLE_SAMUS_VALUE;
+            info.options->disabled = !SamusEnding_CanStart();
+            info.options->disabledTooltip =
+                "Available in gameplay, while not paused, with the ending's assets installed.";
+        })
+        .Callback([](WidgetInfo& info) { SamusEnding_Start(); })
+        .Options(ButtonOptions().Tooltip("Debug: plays Samus's ending in her ship, then returns to the title screen. "
+                                         "Progress since your last save is lost."));
     AddWidget(path, "Dogs Follow You Everywhere", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DogFollowsEverywhere"))
         .Options(CheckboxOptions().Tooltip("Allows dogs to follow you anywhere you go, even if you leave the Market."));

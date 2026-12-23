@@ -1,15 +1,18 @@
-"""Packs the user's intro exports (ship interior, VRECS, Samus's sitting animation) into a mod archive.
+"""Packs the user's intro and ending exports (ship interior, VRECS, Samus's animations) into a mod archive.
 
 usage: python pack_intro.py <OOTSamus export dir> <out.o2r> [scene export dir]
 Copies alt/objects/object_shipinterior and object_vrecs as-is (their references already carry objects/) and converts
-the Fast64 C animation animations/samusIntroSitting.c to a binary OANM resource, objects/object_samus/gSamusIntroSittingAnim.
+the Fast64 C animations in ANIMS to binary OANM resources.
 With a scene export dir (the HM64 Scene Exporter's export path, holding scenes/shared/besitu_scene), every file under
 its scenes/ folder goes in at the same path, replacing the Ganondorf test room.
 """
 import pathlib, re, struct, sys, zipfile
 
 OBJECTS = ["object_shipinterior", "object_vrecs"]
-ANIMS = {"samusIntroSitting.c": "objects/object_samus/gSamusIntroSittingAnim"}
+ANIMS = {
+    "samusIntroSitting.c": "objects/object_samus/gSamusIntroSittingAnim",
+    "samusEndingStandup.c": "objects/object_samus/gSamusEndingStandUpAnim",
+}
 
 
 def numbers(body):
