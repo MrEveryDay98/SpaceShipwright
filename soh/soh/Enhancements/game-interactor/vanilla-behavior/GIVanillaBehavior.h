@@ -4483,10 +4483,10 @@ typedef enum {
 
     // #### `result`
     // ```c
-    // !usingHoldTargeting
+    // nextLockOnActor != this->focusActor
     // ```
     // #### `args`
-    // - `int32_t` (usingHoldTargeting - promoted from `s32`)
+    // - `*Player`
     VB_TOGGLE_Z_TARGET_SWITCH_TARGETS,
 
     // #### `result`
