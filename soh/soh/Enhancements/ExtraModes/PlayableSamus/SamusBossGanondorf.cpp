@@ -5,6 +5,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusBossGanondorfAttacks.h"
+#include "soh/Enhancements/ExtraModes/PlayableSamus/SamusContactDamage.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -15,6 +17,9 @@ extern "C" {
 #include "overlays/actors/ovl_Boss_Ganon/z_boss_ganon.h"
 extern PlayState* gPlayState;
 void BossGanon_PlayTennis(BossGanon* dorf, PlayState* play);
+void BossGanon_HitByLightBall(BossGanon* dorf, PlayState* play);
+void BossGanon_Vulnerable(BossGanon* dorf, PlayState* play);
+void BossGanon_Damaged(BossGanon* dorf, PlayState* play);
 void BossGanonEff_SpawnLightRay(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f* accel, f32 scale, f32 arg5,
                                 s16 arg6);
 }
@@ -121,6 +126,7 @@ static void UpdateGanondorf(BossGanon& dorf) {
             SetUpNewBall(dorf, *reinterpret_cast<BossGanon*>(ball));
         }
     }
+    SamusBossGanondorfAttacks_AfterUpdate(dorf, gPlayState);
 }
 
 [[nodiscard]] static f32 Boosted(f32 speed) {
@@ -158,11 +164,7 @@ static void UpdateGanonActor(void* actorPtr) {
 
 // Fanned balls can't be sent back: her parry bursts one, as does the floor. Otherwise they end as vanilla
 // balls do, but without ending his tennis.
-static void BeforeBallUpdate(void* actorPtr, bool* result) {
-    Actor* actor = static_cast<Actor*>(actorPtr);
-    if (!*result || (actor->params != THROWN_BALL_PARAMS)) {
-        return;
-    }
+static void BeforeBallUpdate(Actor* actor) {
     auto it = sBalls.find(actor);
     BossGanon& ball = *reinterpret_cast<BossGanon*>(actor);
     if ((it == sBalls.end()) || !it->second.spread || (ball.unk_1A8 != 0)) {
@@ -182,10 +184,35 @@ static void BeforeBallUpdate(void* actorPtr, bool* result) {
     }
 }
 
+static void BeforeGanonActorUpdate(void* actorPtr, bool* result) {
+    Actor* actor = static_cast<Actor*>(actorPtr);
+    if (!*result) {
+        return;
+    }
+    if (BossGanon* dorf = Ganondorf(actor)) {
+        SamusBossGanondorfAttacks_BeforeUpdate(*dorf, gPlayState);
+    } else if (actor->params == THROWN_BALL_PARAMS) {
+        BeforeBallUpdate(actor);
+    }
+}
+
+static void DrawAttacks(void* actorPtr) {
+    if (const BossGanon* dorf = Ganondorf(static_cast<Actor*>(actorPtr))) {
+        SamusBossGanondorfAttacks_Draw(*dorf, gPlayState);
+    }
+}
+
+// Shocked or down, so the Grapple Beam can pull her to him without a bump.
+[[nodiscard]] static bool IsHelpless(const Actor& actor) {
+    const BossGanonActionFunc action = reinterpret_cast<const BossGanon&>(actor).actionFunc;
+    return (action == BossGanon_HitByLightBall) || (action == BossGanon_Vulnerable) || (action == BossGanon_Damaged);
+}
+
 static void ResetFight() {
     sBalls.clear();
     sNewBalls.clear();
     sThrows = 0;
+    SamusBossGanondorfAttacks_Reset();
 }
 
 static void NoteNewActor(void* actorPtr) {
@@ -207,10 +234,17 @@ static void RegisterSamusBossGanondorf() {
     const bool active = IsActive();
     ResetFight();
     COND_ID_HOOK(OnActorInit, ACTOR_BOSS_GANON, active, NoteNewActor);
-    COND_ID_HOOK(ShouldActorUpdate, ACTOR_BOSS_GANON, active, BeforeBallUpdate);
+    COND_ID_HOOK(ShouldActorUpdate, ACTOR_BOSS_GANON, active, BeforeGanonActorUpdate);
+    COND_ID_HOOK(OnActorDraw, ACTOR_BOSS_GANON, active, DrawAttacks);
     COND_ID_HOOK(OnActorUpdate, ACTOR_BOSS_GANON, active, UpdateGanonActor);
     COND_ID_HOOK(OnActorDestroy, ACTOR_BOSS_GANON, active, ForgetActor);
     COND_HOOK(OnSceneInit, active, [](int16_t) { ResetFight(); });
+    SamusContactDamage_SetHarmlessCheck(ACTOR_BOSS_GANON, active ? IsHelpless : nullptr);
+    COND_VB_SHOULD(VB_GANONDORF_TAKE_DAMAGE, active, {
+        BossGanon* dorf = va_arg(args, BossGanon*);
+        u8* damage = va_arg(args, u8*);
+        *should = SamusBossGanondorfAttacks_TakeDamage(*dorf, *damage, *should);
+    });
 }
 
 static RegisterShipInitFunc initFunc(RegisterSamusBossGanondorf,

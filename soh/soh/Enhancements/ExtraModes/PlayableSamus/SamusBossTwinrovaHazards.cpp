@@ -308,8 +308,11 @@ static void SetNoiseCombine(PlayState* play, bool solid) {
 }
 
 void SamusTwinrova_BeginNoise(PlayState* play, TwinrovaElement element, s32 scrollRate, bool solid) {
+    SamusTwinrova_BeginNoise(play, SamusTwinrova_GlowColor(element), scrollRate, solid);
+}
+
+void SamusTwinrova_BeginNoise(PlayState* play, const Color_RGB8& glow, s32 scrollRate, bool solid) {
     const s32 frames = static_cast<s32>(play->gameplayFrames & 0xFFFF);
-    const Color_RGB8& glow = SamusTwinrova_GlowColor(element);
     const s32 fast = -scrollRate;
     const s32 slow = -scrollRate * 2 / 3;
     const s32 drift = scrollRate / 5;

@@ -76,6 +76,7 @@ struct TwinrovaMeshPose {
 };
 
 // Sets up the scrolling noise for meshes and floors drawn after it. `solid` keeps the dark parts of the noise visible.
+void SamusTwinrova_BeginNoise(PlayState* play, const Color_RGB8& glow, s32 scrollRate, bool solid);
 void SamusTwinrova_BeginNoise(PlayState* play, TwinrovaElement element, s32 scrollRate, bool solid);
 void SamusTwinrova_DrawMesh(PlayState* play, TwinrovaMesh mesh, const TwinrovaMeshPose& pose);
 

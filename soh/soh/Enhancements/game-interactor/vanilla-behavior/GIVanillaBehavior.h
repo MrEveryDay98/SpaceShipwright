@@ -1212,6 +1212,16 @@ typedef enum {
 
     // #### `result`
     // ```c
+    // ((s8)this->actor.colChkInfo.health >= 3) || hitWithSword
+    // ```
+    // Whether a hit on Ganondorf hurts him while he's down.
+    // #### `args`
+    // - `*BossGanon`
+    // - `*u8` (damage)
+    VB_GANONDORF_TAKE_DAMAGE,
+
+    // #### `result`
+    // ```c
     // true
     // ```
     // #### `args`

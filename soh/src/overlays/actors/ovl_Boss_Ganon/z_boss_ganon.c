@@ -2796,7 +2796,8 @@ void BossGanon_UpdateDamage(BossGanon* this, PlayState* play) {
                     hitWithSword = true;
                 }
 
-                if (((s8)this->actor.colChkInfo.health >= 3) || hitWithSword) {
+                if (GameInteractor_Should(VB_GANONDORF_TAKE_DAMAGE,
+                                          ((s8)this->actor.colChkInfo.health >= 3) || hitWithSword, this, &damage)) {
                     this->actor.colChkInfo.health -= damage;
                 }
 
