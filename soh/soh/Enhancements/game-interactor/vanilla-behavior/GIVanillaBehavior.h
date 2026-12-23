@@ -1225,6 +1225,24 @@ typedef enum {
     // true
     // ```
     // #### `args`
+    // - `*BossGanon2`
+    // - `s32` (limbIndex)
+    VB_GANON_DRAW_SWORD,
+
+    // #### `result`
+    // ```c
+    // this->unk_313
+    // ```
+    // Whether Ganon's guard takes this frame's hits instead of his tail; `unk_313` is set while he faces the player.
+    // #### `args`
+    // - `*BossGanon2`
+    VB_GANON_GUARD_AGAINST_HIT,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
     // - None
     VB_GANON_HEAL_BEFORE_FIGHT,
 
@@ -1243,6 +1261,15 @@ typedef enum {
     // #### `args`
     // - `*BossGanon2`
     VB_GANON_KNOCK_AWAY_MASTER_SWORD,
+
+    // #### `result`
+    // ```c
+    // true
+    // ```
+    // #### `args`
+    // - `*BossGanon2`
+    // - `*u8` (damage)
+    VB_GANON_TAKE_TAIL_DAMAGE,
 
     // #### `result`
     // ```c

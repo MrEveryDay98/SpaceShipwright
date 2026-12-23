@@ -1966,7 +1966,7 @@ void BossGanon2_CollisionCheck(BossGanon2* this, PlayState* play) {
     }
 
     osSyncPrintf("this->look_on %d\n", this->unk_313);
-    if (this->unk_313) {
+    if (GameInteractor_Should(VB_GANON_GUARD_AGAINST_HIT, this->unk_313, this)) {
         if (this->actionFunc != func_808FFFE0) {
             if (this->unk_424.elements[0].info.bumperFlags & 2) {
                 this->unk_424.elements[0].info.bumperFlags &= ~2;
@@ -2015,7 +2015,9 @@ void BossGanon2_CollisionCheck(BossGanon2* this, PlayState* play) {
                     phi_v1_2 = 2;
                 }
             }
-            this->actor.colChkInfo.health -= phi_v1_2;
+            if (GameInteractor_Should(VB_GANON_TAKE_TAIL_DAMAGE, true, this, &phi_v1_2)) {
+                this->actor.colChkInfo.health -= phi_v1_2;
+            }
             temp_v0_4 = this->actor.colChkInfo.health;
             if ((temp_v0_4 < 0x15) && (this->unk_334 == 0)) {
                 func_80900818(this, play);
@@ -2644,7 +2646,7 @@ void BossGanon2_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s*
         func_808FD080(temp_v0, &this->unk_424, &sp4C);
     }
 
-    if ((limbIndex == 7) || (limbIndex == 13)) {
+    if (((limbIndex == 7) || (limbIndex == 13)) && GameInteractor_Should(VB_GANON_DRAW_SWORD, true, this, limbIndex)) {
         Matrix_Push();
         Matrix_Scale(this->unk_224, this->unk_224, this->unk_224, MTXMODE_APPLY);
         gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
