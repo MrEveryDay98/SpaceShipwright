@@ -664,6 +664,23 @@ static void PutKokiriSwordOnB(const Player& player) {
     Interface_LoadItemIcon1(gPlayState, 0);
 }
 
+// Climbing, crawling and swimming disable B, and the game only re-enables it with a sword there. A randomizer save can
+// fire without one: missiles need no sword, and a child can own just the Master Sword.
+static void ReenableEmptyB(bool* should) {
+    const u8 status = gSaveContext.buttonStatus[0];
+    if ((gSaveContext.equips.buttonItems[0] != ITEM_NONE) || ((status != BTN_ENABLED) && (status != BTN_DISABLED)) ||
+        !PlayableSamus_UsesSamusSkeleton(GET_PLAYER(gPlayState)->skelAnime)) {
+        return;
+    }
+    // Neither status is a stashed item, so there's nothing to put back on B.
+    *should = false;
+    if ((status == BTN_DISABLED) && (gPlayState->interfaceCtx.restrictions.bButton == 0)) {
+        gSaveContext.buttonStatus[0] = BTN_ENABLED;
+        gSaveContext.hudVisibilityMode = 0;
+        Interface_ChangeHudVisibilityMode(50);
+    }
+}
+
 bool ArmCannon_IsRidingAim(const Player& player) {
     return (player.stateFlags1 & PLAYER_STATE1_ON_HORSE) && (player.stateFlags1 & PLAYER_STATE1_FIRST_PERSON) &&
            (player.unk_6AD == 2) && UsesArmCannonOnB(player);
@@ -800,6 +817,7 @@ static void RegisterArmCannon() {
     COND_VB_SHOULD(VB_EXECUTE_PLAYER_ACTION_FUNC, CVAR_PLAYABLE_SAMUS_VALUE, { SuppressArmCannonButtons(args); });
     COND_VB_SHOULD(VB_OVERRIDE_BUTTON_ITEM_USED, CVAR_PLAYABLE_SAMUS_VALUE, { SwingStickWithB(args); });
     COND_VB_SHOULD(VB_CHANGE_HELD_ITEM_AND_USE_ITEM, CVAR_PLAYABLE_SAMUS_VALUE, { UseCannonItem(args, should); });
+    COND_VB_SHOULD(VB_TEMP_B_SHOULD_RESTORE, CVAR_PLAYABLE_SAMUS_VALUE, { ReenableEmptyB(should); });
 }
 
 static RegisterShipInitFunc initFunc(RegisterArmCannon, { CVAR_PLAYABLE_SAMUS_NAME });
