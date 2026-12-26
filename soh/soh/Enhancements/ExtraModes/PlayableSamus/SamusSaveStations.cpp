@@ -28,7 +28,8 @@ static constexpr const char* STATION_SAVE_SECTION = "playableSamusSaveStation";
 static constexpr u16 SAVE_PROMPT_TEXT_ID = 0x7E10;
 static constexpr u16 STONE_TEXT_ID = 0x2053;
 static constexpr u16 STONE_TRUTH_TEXT_ID = 0x2054;
-static constexpr s16 SPAWN_PLAYER_PARAMS = 0xDFF;
+static constexpr s16 SPAWN_PLAYER_PARAMS = 0xD00;
+static constexpr s16 NO_START_CAMERA = 0xFF;
 static constexpr s16 GLOW_FRAMES = 30;
 static constexpr f32 RING_SCALE = 6.0f;
 static constexpr f32 RING_LIFT = 2.0f;
@@ -204,12 +205,31 @@ void SamusSaveStations_ApplyLoadSpawn() {
     respawn.roomIndex = sSpawn.roomIndex;
     respawn.pos = sSpawn.pos;
     respawn.yaw = sSpawn.yaw;
-    respawn.playerParams = SPAWN_PLAYER_PARAMS;
+    respawn.playerParams = SPAWN_PLAYER_PARAMS | NO_START_CAMERA;
     respawn.data = 0;
     respawn.tempSwchFlags = 0;
     respawn.tempCollectFlags = 0;
     gSaveContext.respawnFlag = 1;
     sSpawnPending = true;
+}
+
+// The Temple of Time's exterior is the only painted area with Gossip Stones, and its backdrop only draws under its
+// fixed camera, which a spawn has to ask for.
+[[nodiscard]] static s16 FindStartCamera(PlayState* play) {
+    if ((play->sceneNum < SCENE_TEMPLE_OF_TIME_EXTERIOR_DAY) ||
+        (play->sceneNum > SCENE_TEMPLE_OF_TIME_EXTERIOR_RUINS)) {
+        return NO_START_CAMERA;
+    }
+    const CollisionHeader* colHeader = BgCheck_GetCollisionHeader(&play->colCtx, BGCHECK_SCENE);
+    if ((colHeader == nullptr) || (colHeader->cameraDataList == nullptr)) {
+        return NO_START_CAMERA;
+    }
+    for (size_t i = 0; i < colHeader->cameraDataListLen; i++) {
+        if (colHeader->cameraDataList[i].cameraSType == CAM_SET_PREREND_FIXED) {
+            return static_cast<s16>(i);
+        }
+    }
+    return NO_START_CAMERA;
 }
 
 // What FileChoose_LoadGame resets after loading a file, since Continue now starts from the save on disk.
@@ -331,6 +351,8 @@ static void RegisterSamusSaveStations() {
     COND_VB_SHOULD(VB_INFLICT_VOID_DAMAGE, samus, {
         if (sSpawnPending) {
             sSpawnPending = false;
+            // The player reads these right after this.
+            gSaveContext.respawn[RESPAWN_MODE_DOWN].playerParams = SPAWN_PLAYER_PARAMS | FindStartCamera(gPlayState);
             *should = false;
         }
     });

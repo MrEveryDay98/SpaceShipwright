@@ -18,7 +18,8 @@ void Play_SetRespawnData(PlayState* play, s32 respawnMode, s16 entranceIndex, s3
 }
 
 static constexpr s16 FARORES_WIND_MAGIC_COST = 12;
-static constexpr s32 WARP_PLAYER_PARAMS = 0x6FF;
+static constexpr s32 WARP_PLAYER_PARAMS = 0x600;
+static constexpr s32 NO_START_CAMERA = 0xFF;
 // The respawn flag that brings Samus in through the Farore's Wind warp.
 static constexpr s32 FARORES_WIND_RESPAWN_FLAG = 3;
 
@@ -59,6 +60,12 @@ bool SamusFaroresWind_IsSet() {
            (gSaveContext.magic >= FARORES_WIND_MAGIC_COST);
 }
 
+// Painted areas only draw their backdrop under their fixed camera, so the warp point brings it back.
+[[nodiscard]] static s32 WarpPlayerParams(const Camera& camera) {
+    const bool fixed = camera.setting == CAM_SET_PREREND_FIXED;
+    return WARP_PLAYER_PARAMS | (fixed ? (camera.camDataIdx & NO_START_CAMERA) : NO_START_CAMERA);
+}
+
 bool SamusFaroresWind_SetWarpPoint(PlayState* play) {
     if (!CanSet(*GET_PLAYER(play), play) || !ArmCannon_SpendMagic(FARORES_WIND_MAGIC_COST)) {
         return false;
@@ -66,7 +73,7 @@ bool SamusFaroresWind_SetWarpPoint(PlayState* play) {
     // Set directly, since Play_SetupRespawnPoint skips fairy fountains and grottos.
     Player* player = GET_PLAYER(play);
     Play_SetRespawnData(play, RESPAWN_MODE_TOP, gSaveContext.entranceIndex, play->roomCtx.curRoom.num,
-                        WARP_PLAYER_PARAMS, &player->actor.world.pos, player->actor.shape.rot.y);
+                        WarpPlayerParams(play->mainCamera), &player->actor.world.pos, player->actor.shape.rot.y);
     gSaveContext.respawn[RESPAWN_MODE_TOP].data = 1;
 
     const RespawnData& point = gSaveContext.respawn[RESPAWN_MODE_TOP];
@@ -74,7 +81,7 @@ bool SamusFaroresWind_SetWarpPoint(PlayState* play) {
     fw.set = 1;
     fw.pos = { static_cast<s32>(point.pos.x), static_cast<s32>(point.pos.y), static_cast<s32>(point.pos.z) };
     fw.yaw = point.yaw;
-    fw.playerParams = WARP_PLAYER_PARAMS;
+    fw.playerParams = point.playerParams;
     fw.entranceIndex = point.entranceIndex;
     fw.roomIndex = point.roomIndex;
     fw.tempSwchFlags = point.tempSwchFlags;
