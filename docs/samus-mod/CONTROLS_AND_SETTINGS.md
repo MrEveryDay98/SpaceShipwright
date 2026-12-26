@@ -6,7 +6,7 @@ The setup the mod is made for. Everything here can be changed; open the menu wit
 
 You need your own legally acquired Ocarina of Time ROM, as with any Ship of Harkinian build. See the [README](../../README.md).
 
-Samus's assets are **not included** in this repository or its builds. The mod reads them from archives in the `mods` folder next to `soh.exe`:
+Samus's models, textures and icons are a separate download: get `SpaceShipwright-Samus-assets.zip` from the [releases page](https://github.com/MrEveryDay98/SpaceShipwright/releases) and extract it into the folder that holds `soh.exe`. Her sounds aren't included, because they come from Super Metroid. The mod reads these archives from the `mods` folder:
 
 | Archive | Holds |
 | --- | --- |
