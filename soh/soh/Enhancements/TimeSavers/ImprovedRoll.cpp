@@ -1,5 +1,6 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 
@@ -18,8 +19,9 @@ void ImprovedRoll_Register() {
         PlayState* play = va_arg(args, PlayState*);
         Input* controlInput = va_arg(args, Input*);
         s32 floorType = va_arg(args, s32);
-        if ((player->skelAnime.curFrame >= 15.0f) && CHECK_BTN_ALL(controlInput->press.button, BTN_A) &&
-            (floorType != 7)) {
+        // Samus only rolls to land from a big fall; A is her jump.
+        if (!PlayableSamus_UsesSamusSkeleton(player->skelAnime) && (player->skelAnime.curFrame >= 15.0f) &&
+            CHECK_BTN_ALL(controlInput->press.button, BTN_A) && (floorType != 7)) {
             Player_SetupRoll(player, play);
             *should = true;
         }
