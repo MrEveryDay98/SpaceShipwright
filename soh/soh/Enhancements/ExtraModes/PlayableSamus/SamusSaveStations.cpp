@@ -18,6 +18,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "overlays/actors/ovl_Bg_Breakwall/z_bg_breakwall.h"
 extern PlayState* gPlayState;
 }
 
@@ -253,11 +254,21 @@ static void ResetForFreshLoad() {
     gSaveContext.naviTimer = 0;
 }
 
-// The file is reloaded where "Save?" would have shown, well before this; loading and switching on one frame crashes.
-static void ContinueFromSave(PlayState* play) {
+// Play_Destroy writes the old scene's flags and age back over the save, so they're matched to the reloaded ones.
+static void MatchSceneToReloadedSave(PlayState* play) {
     if (sReloadedScene == play->sceneNum) {
         gSaveContext.sceneFlags[sReloadedScene] = sReloadedSceneFlags;
+        play->actorCtx.flags.chest = sReloadedSceneFlags.chest;
+        play->actorCtx.flags.swch = sReloadedSceneFlags.swch;
+        play->actorCtx.flags.clear = sReloadedSceneFlags.clear;
+        play->actorCtx.flags.collect = sReloadedSceneFlags.collect;
     }
+    play->linkAgeOnLoad = gSaveContext.linkAge;
+}
+
+// The file is reloaded where "Save?" would have shown, well before this; loading and switching on one frame crashes.
+static void ContinueFromSave(PlayState* play) {
+    MatchSceneToReloadedSave(play);
     sReloadedScene = -1;
     ResetForFreshLoad();
     play->gameplayFrames = 0;
@@ -277,6 +288,15 @@ static void ClosePauseMenu() {
     pauseCtx.unk_1E4 = 0;
 }
 
+// Repairs saves where a game over kept this wall broken but lost its flag, which left the big skull's jaw invisible.
+static void RestoreDodongosCavernFlag(void* actorPtr) {
+    const Actor& wall = *static_cast<Actor*>(actorPtr);
+    if (IsActive() && (gPlayState->sceneNum == SCENE_DODONGOS_CAVERN) &&
+        (((wall.params >> 13) & 3) == BWALL_DC_ENTRANCE) && Flags_GetSwitch(gPlayState, wall.params & 0x3F)) {
+        Flags_SetEventChkInf(EVENTCHKINF_ENTERED_DODONGOS_CAVERN);
+    }
+}
+
 static void ResetStations() {
     sPromptStone = nullptr;
     sShowStoneText = false;
@@ -293,6 +313,7 @@ static void RegisterSamusSaveStations() {
             DrawStation(actor);
         }
     });
+    COND_ID_HOOK(OnActorInit, ACTOR_BG_BREAKWALL, samus, RestoreDodongosCavernFlag);
     COND_HOOK(OnSceneInit, samus, [](int16_t) { ResetStations(); });
     COND_HOOK(OnLoadGame, samus, [](int32_t) { SamusSaveStations_ApplyLoadSpawn(); });
 
