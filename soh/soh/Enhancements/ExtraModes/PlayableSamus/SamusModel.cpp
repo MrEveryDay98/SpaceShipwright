@@ -1,3 +1,5 @@
+#include <cstring>
+
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "soh/Enhancements/ExtraModes/PlayableSamus/PlayableSamus.h"
@@ -59,9 +61,12 @@ static void MirrorNearLodToFar(const SkelAnime& skelAnime) {
     }
 }
 
+static bool sLearningSong = false;
+
 [[nodiscard]] static bool HoldsOcarina(const Player& player) {
-    return (player.rightHandType == PLAYER_MODELTYPE_RH_OCARINA) || (player.rightHandType == PLAYER_MODELTYPE_RH_OOT) ||
-           (player.stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING);
+    return !sLearningSong &&
+           ((player.rightHandType == PLAYER_MODELTYPE_RH_OCARINA) ||
+            (player.rightHandType == PLAYER_MODELTYPE_RH_OOT) || (player.stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING));
 }
 
 [[nodiscard]] static bool InSamusFirstPersonView(PlayState* play) {
@@ -214,6 +219,53 @@ static void OverridePauseLimb(va_list args) {
     }
 }
 
+// Each source file has its own copy of an animation's path, so paths are compared by their text.
+[[nodiscard]] static bool PlaysAnim(const SkelAnime& skelAnime, const char* anim) {
+    return ResourceMgr_OTRSigCheck(static_cast<char*>(skelAnime.animation)) &&
+           (strcmp(static_cast<const char*>(skelAnime.animation), anim) == 0);
+}
+
+static void ChangeAnim(Player& player, const char* path, u8 mode) {
+    LinkAnimationHeader* anim = reinterpret_cast<LinkAnimationHeader*>(const_cast<char*>(path));
+    LinkAnimation_Change(gPlayState, &player.skelAnime, anim, 2.0f / 3.0f, 0.0f, Animation_GetLastFrame(anim), mode,
+                         -8.0f);
+}
+
+// Most songs are taught in a cutscene that cues the ocarina; Malon and the windmill man teach theirs in person.
+[[nodiscard]] static bool IsBeingTaughtSong(PlayState* play) {
+    const CutsceneContext& csCtx = play->csCtx;
+    if ((csCtx.state != CS_STATE_IDLE) && (csCtx.linkAction != nullptr) &&
+        (csCtx.linkAction->action == PLAYER_CUEID_17)) {
+        return true;
+    }
+    return (play->msgCtx.msgMode != MSGMODE_NONE) && (play->msgCtx.ocarinaAction >= OCARINA_ACTION_TEACH_MINUET) &&
+           (play->msgCtx.ocarinaAction <= OCARINA_ACTION_PLAYBACK_STORMS);
+}
+
+// Samus looks around while she learns a song instead of playing along at her helmet.
+static void LookAroundWhileLearningSong() {
+    Player& player = *GET_PLAYER(gPlayState);
+    const bool wasLearning = sLearningSong;
+    sLearningSong = false;
+    if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime)) {
+        return;
+    }
+    if (PlaysAnim(player.skelAnime, gPlayerAnim_link_normal_okarina_start) ||
+        PlaysAnim(player.skelAnime, gPlayerAnim_link_normal_okarina_swing)) {
+        if (IsBeingTaughtSong(gPlayState)) {
+            sLearningSong = true;
+            ChangeAnim(player, gPlayerAnim_link_normal_waitF_typeA_20f, ANIMMODE_LOOP);
+        }
+    } else if (wasLearning) {
+        if (PlaysAnim(player.skelAnime, gPlayerAnim_link_normal_okarina_end)) {
+            ChangeAnim(player, gPlayerAnim_link_normal_wait_free, ANIMMODE_ONCE);
+        }
+        // Her hands stay out of the ocarina pose until she's done easing back into her idle.
+        sLearningSong = PlaysAnim(player.skelAnime, gPlayerAnim_link_normal_waitF_typeA_20f) ||
+                        PlaysAnim(player.skelAnime, gPlayerAnim_link_normal_wait_free);
+    }
+}
+
 // Samus plays the ocarina with her left hand on her helmet, keeping the cannon arm at her side in the empty-handed
 // idle pose.
 static void LowerCannonArmForOcarina() {
@@ -229,7 +281,11 @@ static void LowerCannonArmForOcarina() {
 
 static void RegisterSamusModel() {
     sAimDrawLatched = false;
-    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, LowerCannonArmForOcarina);
+    sLearningSong = false;
+    COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, []() {
+        LookAroundWhileLearningSong();
+        LowerCannonArmForOcarina();
+    });
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, CVAR_PLAYABLE_SAMUS_VALUE, { OverrideGameplayLimb(args); });
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW_PAUSE, CVAR_PLAYABLE_SAMUS_VALUE, { OverridePauseLimb(args); });
     COND_VB_SHOULD(VB_DRAW_GAUNTLETS, CVAR_PLAYABLE_SAMUS_VALUE, {
