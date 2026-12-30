@@ -18,6 +18,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+extern s16 D_8015FCC6; // The camera a cutscene returns to
 GetItemEntry ItemTable_Retrieve(int16_t getItemID);
 }
 
@@ -437,9 +438,17 @@ static void StartItemCamera(Player& player) {
     Play_ChangeCameraStatus(gPlayState, sItemCamId, CAM_STAT_ACTIVE);
 }
 
+// A cutscene that starts as the item text closes (like the Ocarina of Time's) saves this camera to return to and may
+// already have its own running.
 static void StopItemCamera() {
+    if (D_8015FCC6 == sItemCamId) {
+        D_8015FCC6 = CAM_ID_MAIN;
+    }
+    const bool wasActive = gPlayState->activeCamera == sItemCamId;
     Play_ClearCamera(gPlayState, sItemCamId);
-    Play_ChangeCameraStatus(gPlayState, CAM_ID_MAIN, CAM_STAT_ACTIVE);
+    if (wasActive) {
+        Play_ChangeCameraStatus(gPlayState, CAM_ID_MAIN, CAM_STAT_ACTIVE);
+    }
     sItemCamId = SUBCAM_NONE;
 }
 
