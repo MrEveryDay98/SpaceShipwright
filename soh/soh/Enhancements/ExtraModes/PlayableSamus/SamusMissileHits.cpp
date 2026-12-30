@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <optional>
 #include <vector>
 
@@ -24,7 +25,6 @@ extern PlayState* gPlayState;
 // super missile take four times a missile's explosive damage rather than the hammer's, which the damage table would
 // pick as the higher flag.
 static constexpr s32 EXPLOSIVE_DAMAGE_INDEX = 3;
-static constexpr s32 HAMMER_SWING_DAMAGE_INDEX = 6;
 
 namespace {
 
@@ -106,7 +106,9 @@ static void UseExplosiveDamage(Collider& collider, Actor& actor) {
             (MissileShot(info.acHit) != std::optional<s16>(SAMUS_SHOT_SUPER_MISSILE))) {
             return;
         }
-        const s32 damage = actor.colChkInfo.damage - (table->table[HAMMER_SWING_DAMAGE_INDEX] & 0xF) +
+        // The hammer's entry, or the Fire Arrow's for a missile lit by a torch.
+        const s32 usedIndex = std::bit_width(info.acHitInfo->toucher.dmgFlags) - 1;
+        const s32 damage = actor.colChkInfo.damage - (table->table[usedIndex] & 0xF) +
                            (table->table[EXPLOSIVE_DAMAGE_INDEX] & 0xF) * SAMUS_SUPER_MISSILE_DAMAGE_MULTIPLIER;
         actor.colChkInfo.damage = static_cast<u8>(std::clamp(damage, 0, 0xFF));
         actor.colChkInfo.damageEffect = (table->table[EXPLOSIVE_DAMAGE_INDEX] >> 4) & 0xF;

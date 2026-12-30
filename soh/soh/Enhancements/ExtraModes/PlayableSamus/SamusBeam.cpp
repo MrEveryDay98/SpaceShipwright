@@ -25,6 +25,7 @@ extern "C" {
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_En_Okuta/z_en_okuta.h"
 #include "overlays/actors/ovl_En_Wood02/z_en_wood02.h"
+#include "overlays/actors/ovl_Obj_Syokudai/z_obj_syokudai.h"
 extern PlayState* gPlayState;
 }
 
@@ -35,10 +36,12 @@ typedef struct SamusBeam {
     ColliderCylinder blastCollider;
     LightNode* lightNode;
     LightInfo lightInfo;
+    const Actor* passedTorch;
     s16 timer;
     s16 age;
     s16 impactTimer;
     bool blastActive;
+    bool missileAlight;
 } SamusBeam;
 
 struct SamusShotInfo {
@@ -600,10 +603,58 @@ static void SamusBeam_UpdateCollider(SamusBeam& beam, PlayState* play, const Vec
     CollisionCheck_SetAT(play, &play->colChkCtx, &beam.crossCollider.base);
 }
 
-[[nodiscard]] static Actor* SamusBeam_HitActor(SamusBeam& beam) {
+[[nodiscard]] static bool IsAlight(const SamusBeam& beam) {
+    return IsFireShot(beam) || beam.missileAlight;
+}
+
+// A lit beam flies its full range even without the Long Beam, so it can reach what the torch is there to burn.
+static void SamusBeam_Ignite(SamusBeam& beam, PlayState* play) {
+    if (IsMissile(beam)) {
+        beam.missileAlight = true;
+        for (ColliderInfo* info : { &beam.collider.info, &beam.crossCollider.info, &beam.blastCollider.info }) {
+            info->toucher.dmgFlags |= DMG_ARROW_FIRE;
+        }
+    } else {
+        beam.actor.params =
+            (beam.actor.params == SAMUS_SHOT_CHARGED_BEAM) ? SAMUS_SHOT_CHARGED_FIRE_BEAM : SAMUS_SHOT_FIRE_BEAM;
+        for (ColliderQuad* quad : { &beam.collider, &beam.crossCollider }) {
+            quad->info.toucher.dmgFlags = GetShotInfo(beam).dmgFlags;
+        }
+        beam.timer = BEAM_LIFETIME;
+    }
+    SoundSource_PlaySfxAtFixedWorldPos(play, &beam.actor.world.pos, 20, NA_SE_EV_FLAME_IGNITION);
+}
+
+// A torch's flame sets Power Beam shots and missiles alight, as it does arrows. Returns whether the shot flies on past
+// the torch.
+static bool SamusBeam_PassTorch(SamusBeam& beam, PlayState* play, const ColliderQuad& quad) {
+    if ((quad.base.at == nullptr) || (quad.base.at->id != ACTOR_OBJ_SYOKUDAI)) {
+        return false;
+    }
+    if (quad.base.at == beam.passedTorch) {
+        return true;
+    }
+    const ObjSyokudai& torch = *reinterpret_cast<const ObjSyokudai*>(quad.base.at);
+    if (quad.info.atHitInfo != &torch.colliderFlame.info) {
+        return false;
+    }
+    if (torch.litTimer == 0) {
+        return !IsAlight(beam);
+    }
+    beam.passedTorch = &torch.actor;
+    if (!IsAlight(beam) && (beam.impactTimer == 0)) {
+        SamusBeam_Ignite(beam, play);
+    }
+    return true;
+}
+
+[[nodiscard]] static Actor* SamusBeam_HitActor(SamusBeam& beam, PlayState* play) {
     for (ColliderQuad* quad : { &beam.collider, &beam.crossCollider }) {
         if (quad->base.atFlags & AT_HIT) {
             quad->base.atFlags &= ~AT_HIT;
+            if (SamusBeam_PassTorch(beam, play, *quad)) {
+                continue;
+            }
             return (quad->base.at != nullptr) ? quad->base.at : &beam.actor;
         }
     }
@@ -664,9 +715,11 @@ static void SamusBeam_Init(Actor* thisx, PlayState* play) {
         const f32 flightFrames = static_cast<f32>(beam.timer - 2) * BEAM_SPEED / LIGHT_BEAM_SPEED;
         beam.timer = static_cast<s16>(2 + std::max(1.0f, ceilf(flightFrames)));
     }
+    beam.passedTorch = nullptr;
     beam.age = 0;
     beam.impactTimer = 0;
     beam.blastActive = false;
+    beam.missileAlight = false;
     beam.actor.gravity = 0.0f;
     Actor_SetProjectileSpeed(&beam.actor, IsLightShot(beam) ? LIGHT_BEAM_SPEED : BEAM_SPEED);
     beam.actor.shape.rot = { 0, 0, 0 };
@@ -685,7 +738,7 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
     SamusBeam& beam = *reinterpret_cast<SamusBeam*>(thisx);
 
     // The frame a shot hits a wall still reaches whatever is on that wall, so this can land after the impact.
-    if (Actor* target = SamusBeam_HitActor(beam)) {
+    if (Actor* target = SamusBeam_HitActor(beam, play)) {
         SamusBeam_ApplyHitEffects(beam, play, target);
         if (IsLightShot(beam) && (beam.impactTimer == 0) && (target != &beam.actor)) {
             beam.actor.world.pos = target->focus.pos;
@@ -749,7 +802,8 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
         SamusBeam_SpawnMissileTrail(beam, play);
     } else if (IsIceShot(beam)) {
         SamusBeam_SpawnIceTrail(beam, play);
-    } else if (IsFireShot(beam)) {
+    }
+    if (IsAlight(beam)) {
         SamusBeam_SpawnFireTrail(beam, play);
     }
     SamusBeam_UpdateFlightLight(beam);
@@ -1042,9 +1096,15 @@ static void ProcessShotHits() {
     SamusFreeze_UpdateFrozenEnemies(gPlayState);
 }
 
+// Charged shots and missiles aren't arrow hits, so a torch's flame has to be told to notice them.
+static void LetShotsTouchFlame(void* actorPtr) {
+    static_cast<ObjSyokudai*>(actorPtr)->colliderFlame.info.bumper.dmgFlags |= DMG_SPIN_MASTER | DMG_EXPLOSIVE;
+}
+
 static void RegisterSamusBeam() {
     sWoundedOctoroks.clear();
     COND_HOOK(OnPlayerUpdate, CVAR_PLAYABLE_SAMUS_VALUE, ProcessShotHits);
+    COND_ID_HOOK(OnActorInit, ACTOR_OBJ_SYOKUDAI, CVAR_PLAYABLE_SAMUS_VALUE, LetShotsTouchFlame);
     COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE,
               [](void* actor) { std::erase(sWoundedOctoroks, static_cast<Actor*>(actor)); });
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sWoundedOctoroks.clear(); });
