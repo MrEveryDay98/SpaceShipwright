@@ -740,7 +740,8 @@ static void SamusBeam_Update(Actor* thisx, PlayState* play) {
     // The frame a shot hits a wall still reaches whatever is on that wall, so this can land after the impact.
     if (Actor* target = SamusBeam_HitActor(beam, play)) {
         SamusBeam_ApplyHitEffects(beam, play, target);
-        if (IsLightShot(beam) && (beam.impactTimer == 0) && (target != &beam.actor)) {
+        // The Lake Hylia sun's actor stands on the island, not where it's hit.
+        if (IsLightShot(beam) && (beam.impactTimer == 0) && (target != &beam.actor) && (target->id != ACTOR_SHOT_SUN)) {
             beam.actor.world.pos = target->focus.pos;
         }
         if (beam.impactTimer == 0) {

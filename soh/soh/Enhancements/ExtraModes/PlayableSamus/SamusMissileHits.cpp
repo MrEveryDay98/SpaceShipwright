@@ -18,6 +18,7 @@ extern "C" {
 #include "functions.h"
 #include "overlays/actors/ovl_Obj_Switch/z_obj_switch.h"
 #include "overlays/actors/ovl_Obj_Kibako2/z_obj_kibako2.h"
+#include "overlays/actors/ovl_Shot_Sun/z_shot_sun.h"
 extern PlayState* gPlayState;
 }
 
@@ -141,6 +142,12 @@ static void ForgetActor(void* actor) {
 }
 
 static constexpr s16 OBJ_SWITCH_TYPE_MASK = 7;
+// The Shot_Sun types that are song fairy spots rather than the sun.
+static constexpr s16 SONG_FAIRY_SUNS = 0x40;
+static constexpr s16 SONG_FAIRY_STORMS = 0x41;
+static constexpr s16 SUN_HIT_RADIUS = 50;
+static constexpr s16 SUN_HIT_HEIGHT = 100;
+static constexpr s16 SUN_HIT_Y_SHIFT = -20;
 
 // Missiles stand in for the Bow, so eye switches take them too. The switch still needs the shot to come from in front.
 static void LetMissilesHitEyeSwitch(void* actorPtr) {
@@ -158,12 +165,26 @@ static void LetShotsBreakLargeCrate(void* actorPtr) {
     static_cast<ObjKibako2*>(actorPtr)->collider.info.bumper.dmgFlags |= DMG_SLASH_MASTER | DMG_EXPLOSIVE;
 }
 
+// The Lake Hylia sun takes any shot, as an arrow. Its hitbox is wider because the cannon fires from beside her view.
+static void LetShotsHitSun(void* actorPtr) {
+    ShotSun& sun = *static_cast<ShotSun*>(actorPtr);
+    const s16 type = sun.actor.params & 0xFF;
+    if ((type == SONG_FAIRY_SUNS) || (type == SONG_FAIRY_STORMS)) {
+        return;
+    }
+    sun.collider.info.bumper.dmgFlags |= DMG_SLASH_MASTER | DMG_EXPLOSIVE;
+    sun.collider.dim.radius = SUN_HIT_RADIUS;
+    sun.collider.dim.height = SUN_HIT_HEIGHT;
+    sun.collider.dim.yShift = SUN_HIT_Y_SHIFT;
+}
+
 static void RegisterSamusMissileHits() {
     sRecords.clear();
     COND_HOOK(OnPlayDrawBegin, CVAR_PLAYABLE_SAMUS_VALUE, RecordHurtboxes);
     COND_HOOK(ShouldActorUpdate, CVAR_PLAYABLE_SAMUS_VALUE, FilterMissileHits);
     COND_HOOK(OnActorDestroy, CVAR_PLAYABLE_SAMUS_VALUE, ForgetActor);
     COND_ID_HOOK(OnActorInit, ACTOR_OBJ_SWITCH, CVAR_PLAYABLE_SAMUS_VALUE, LetMissilesHitEyeSwitch);
+    COND_ID_HOOK(OnActorInit, ACTOR_SHOT_SUN, CVAR_PLAYABLE_SAMUS_VALUE, LetShotsHitSun);
     COND_ID_HOOK(OnActorInit, ACTOR_OBJ_KIBAKO2, CVAR_PLAYABLE_SAMUS_VALUE, LetShotsBreakLargeCrate);
     COND_HOOK(OnSceneInit, CVAR_PLAYABLE_SAMUS_VALUE, [](int16_t) { sRecords.clear(); });
 }
