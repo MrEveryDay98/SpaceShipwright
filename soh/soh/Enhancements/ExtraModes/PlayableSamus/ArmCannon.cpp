@@ -367,7 +367,15 @@ bool ArmCannon_SpendMagic(s16 cost) {
     return true;
 }
 
+// The plain charged beam is free; the elemental charges and the Light Beam cost magic.
+[[nodiscard]] static bool IsChargeFree() {
+    return BeamShot(true) == SAMUS_SHOT_CHARGED_BEAM;
+}
+
 [[nodiscard]] static bool CanAffordCharge() {
+    if (IsChargeFree()) {
+        return true;
+    }
     return (gSaveContext.magicState == MAGIC_STATE_IDLE) && (gSaveContext.magic >= CHARGE_MAGIC_COST);
 }
 
@@ -421,7 +429,8 @@ static void ReleaseCharge(Player* player, bool armRaised) {
         sBeamPoseTimer = 0;
         return;
     }
-    if (ArmCannon_SpendMagic((shot == SAMUS_SHOT_LIGHT_BEAM) ? LIGHT_BEAM_MAGIC_COST : CHARGE_MAGIC_COST)) {
+    if (IsChargeFree() ||
+        ArmCannon_SpendMagic((shot == SAMUS_SHOT_LIGHT_BEAM) ? LIGHT_BEAM_MAGIC_COST : CHARGE_MAGIC_COST)) {
         RequestShot(player, shot, armRaised);
     }
 }
