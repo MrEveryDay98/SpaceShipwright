@@ -659,6 +659,13 @@ static void ReleaseSpentMagic() {
     }
 }
 
+static void PutSwordOnB(u16 equipValue, u8 item) {
+    Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, equipValue);
+    gSaveContext.equips.buttonItems[0] = item;
+    Flags_UnsetInfTable(INFTABLE_SWORDLESS);
+    Interface_LoadItemIcon1(gPlayState, 0);
+}
+
 // Vanilla leaves the Kokiri Sword for the player to equip, but Samus absorbs it into the cannon, so it goes on B as
 // equipping it from the pause menu would. The B icon and the game re-enabling B after climbing both expect a sword
 // there.
@@ -667,10 +674,18 @@ static void PutKokiriSwordOnB(const Player& player) {
         !Flags_GetInfTable(INFTABLE_SWORDLESS) || !CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI)) {
         return;
     }
-    Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_KOKIRI);
-    gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KOKIRI;
-    Flags_UnsetInfTable(INFTABLE_SWORDLESS);
-    Interface_LoadItemIcon1(gPlayState, 0);
+    PutSwordOnB(EQUIP_VALUE_SWORD_KOKIRI, ITEM_SWORD_KOKIRI);
+}
+
+// Vanilla puts the Master Sword on B as Ganon knocks it away; Samus parries that blow, so it goes there for the final
+// one instead.
+static void PutMasterSwordOnB(const Player& player) {
+    if (!PlayableSamus_UsesSamusSkeleton(player.skelAnime) || !IsGanonAwaitingFinalBlow() ||
+        (gSaveContext.equips.buttonItems[0] == ITEM_SWORD_MASTER) ||
+        !CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER)) {
+        return;
+    }
+    PutSwordOnB(EQUIP_VALUE_SWORD_MASTER, ITEM_SWORD_MASTER);
 }
 
 // Climbing, crawling and swimming disable B, and the game only re-enables it with a sword there. A randomizer save can
@@ -716,6 +731,7 @@ static void UpdateArmCannon() {
     const Input& input = gPlayState->state.input[0];
 
     PutKokiriSwordOnB(*player);
+    PutMasterSwordOnB(*player);
 
     DECR(sBeamCooldown);
     DECR(sModeFlashFrames);
